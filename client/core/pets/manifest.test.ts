@@ -10,13 +10,13 @@ describe("the pets", () => {
     expect(DEFAULT_PET_ID).toBe("p05");
   });
 
-  test("every pet ships every clip, still, its portrait, the empty bed and its paws, and nothing else is in the folder", () => {
+  test("every pet ships every clip, still, its portrait and the empty bed, and nothing else is in the folder", () => {
     for (const pet of PET_MANIFEST) {
-      const files = [...PET_CLIPS.map((clip) => `${clip}.webp`), ...PET_STILLS.map((still) => `${still}-still.webp`), "portrait.webp", "homeless.webp", "paws.webp"];
+      const files = [...PET_CLIPS.map((clip) => `${clip}.webp`), ...PET_STILLS.map((still) => `${still}-still.webp`), "portrait.webp", "homeless.webp"];
       for (const file of files) expect(existsSync(`${ASSETS}/${pet.id}/${file}`)).toBe(true);
       expect(readdirSync(`${ASSETS}/${pet.id}`).sort()).toEqual(files.sort());
     }
-    expect(readdirSync(ASSETS).sort()).toEqual(["news.webp", ...PET_MANIFEST.map((pet) => pet.id)].sort());
+    expect(readdirSync(ASSETS).sort()).toEqual(PET_MANIFEST.map((pet) => pet.id).sort());
   });
 
   test("a clip's length is its frames' delays; the hops, attention and delivered draw on the bleed canvas", () => {

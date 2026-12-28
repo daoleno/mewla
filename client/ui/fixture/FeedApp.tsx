@@ -8,6 +8,9 @@ import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
 import { SKETCH, WIDE } from "./pictures";
+import { replyTo } from "../chat/hold/quote";
+import { brainAboutWork } from "../work/AboutWork";
+import { choosePet } from "../pets/pets";
 import { scenario } from "./scenario";
 
 const params = host.params as { feed?: string; rounds?: string; seen?: boolean; ask?: boolean; takes?: number };
@@ -65,6 +68,19 @@ const daemon = new FakeDaemon({
   assets: { "/state/feed/1.jpg": WIDE, "/state/feed/2.jpg": SKETCH },
   feed_cards: { "fc-1": TODAY[0]!.headline },
   admitsInput: { reply: "It is sold here from March." },
+});
+/** What the cat on the box lives through: `pet`, Brain at work, Brain asking, a thread long enough to read back in, what lies on the box, a suggested message in it. */
+host.on<{ pet?: string; works?: boolean; asks?: boolean; long?: boolean; lies?: "quote" | "work" | "nothing"; suggests?: string }>("feed.cat", (now) => {
+  if (now.pet) choosePet(now.pet);
+  if (now.works !== undefined) daemon.conversation({ worker: "brain-host", activity: now.works ? { id: "turn-1", status: "running", started_at: new Date().toISOString() } : null });
+  if (now.asks !== undefined) daemon.push({ type: "brain_snapshot", brain: { ...(base.brain as object), ...(now.asks ? {} : { current_work: [], open_work: [], recent_work: [] }), host_worker: { ...((base.brain as { host_worker: object }).host_worker), process_id: 4242 } } });
+  if (now.asks !== undefined) daemon.push({ type: "worker_session_list", worker_sessions: now.asks ? base.worker_sessions ?? [] : [] });
+  if (now.lies) {
+    replyTo(now.lies === "quote" ? { item: "m2", part: 0, text: "The night train leaves at 21:40 and is there at seven, with one change on the way." } as never : null);
+    brainAboutWork.set(now.lies === "work" ? { id: "w1", title: "The tide tables for the harbour, with the four winter months" } : null);
+  }
+  if (now.suggests !== undefined) daemon.suggest("brain-host", now.suggests);
+  if (now.long) daemon.conversation({ worker: "brain-host", upserts: Array.from({ length: 16 }, (_, i) => ({ id: `long-${i}`, seq: 10 + i, timestamp: at(60 * 20 - i), kind: i % 2 ? "assistant_message" : "user_message", role: i % 2 ? "assistant" : "user", body: i % 2 ? "The night train leaves at 21:40 and is there at seven. One change, and the ticket is good for the bus too." : "And the one after that?" })) });
 });
 const view = () => (feed.enabled ? feed : { enabled: false, rounds: [] });
 const real = platform();

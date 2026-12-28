@@ -424,14 +424,24 @@ screen at rest, no setting and no words that explain.
   gestures of its own): the cat's tap brings the computer page there too (12-18; the panel was drawn on the native
   apps alone, and the cat did nothing in a browser). `scripts/shots/permissions-phone.sh` and `stats-phone.sh` go through it.
 - **The cat on the box** (Labs, Feed; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
-  While the Feed is on, Brain's cat lies on the top edge of Brain's message box, its paws over the edge, and is not in the
-  header: never two. It is the same cat in the same states (`catNow`), and a tap does one thing whatever its state: it opens
-  the Feed. No press-and-hold, nothing else to learn. It stands in a row of its own, 48 high, first in the dock, so the
-  thread ends above it, whatever lies on the box (a chip, an edit) lifts it, and it takes no tap of the box; its target is
-  68 × 48. Chips then span the box, and the cat stands clear of their ×. While the person reads back it goes down behind the
-  edge to its eyes and paws. Each pet's paws are cut from its own nap (`scripts/pet-paws.py`).
-  **The newspaper** beside it says something new is there. Brain's own state comes first: the newspaper shows only while the
-  cat sleeps, Brain asks nothing, the box is empty, the keyboard is down and the person is not reading back; seen once, gone.
+  While the Feed is on, Brain's cat lies on the top edge of Brain's message box, chin and two short paws over the edge, tail
+  hanging down, and is not in the header: never two. A tap opens the Feed, whatever it does. No press-and-hold, nothing else
+  to learn. It stands in a row of its own, 56 high, first in the dock, so the thread ends above it and whatever lies on the
+  box (a chip, an edit) lifts it; its target is 86 × 48 over the edge and takes no tap of the box, 50 from the box's end,
+  clear of Send and of a chip's ×.
+  **Six poses**, the first that holds: the person reads back, it is *down* behind the edge to its eyes and paws; Brain asks, it
+  is up, looks at the person and pats the edge twice with one paw; Brain or a Worker works, it is up and watches the thread;
+  the person types, it opens one eye; something new is in the Feed, it went down, fetched a paper and sleeps on it; else it
+  sleeps. Offline it sleeps, faded. The paper is fetched only onto a free box: not while a chip, an edit, an attachment or a
+  suggested message is where it would hang; seen once, it is taken back.
+  **Drawn for that edge** (owner 12-28: the first one, cut from the header's drawings, looked "stuck on"; 12-29: drawn, not
+  felt). Every picture is a whole drawing with the edge in it, on one canvas (96 × 80 points, the edge at 56) and at one scale
+  for all six pets (the sleeping body 86 wide). Nothing is cut, moved or laid over it in the app, and no limb is longer than
+  it is asleep. Between two poses it takes the drawn way, `<from>-<to>.webp`, to its end, through sleep or from behind the box
+  where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; at work it goes on breathing and
+  blinks. The next picture is laid over the last one until it is there, so nothing blinks. Reduced motion, the app or the page
+  away, the keyboard up, or anything over the page: the pose's still, no clip.
+  **Reading back**, the thread goes out into the canvas under its head (`box-cat-fade`), so it never lies on a line.
   What the header's cat did is on the name in its place: "Brain" in the capsule opens the computer page, held it lists the
   computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
   computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
@@ -1160,6 +1170,9 @@ each pet's frame size. `laptop` is not in the pack: `client/scripts/pet-laptop.p
 `delegating` frames, framed as the stills are, with one small laptop in each pet's own place, and slowed to
 about four seconds round (it looks up once and blinks once). Adding a pet is its folder, its manifest entry,
 its place in that script and its imports.
+
+The cat on the message box has drawings of its own, `client/ui/assets/pets-lying/<id>/` (twelve ways, four loops, six stills),
+named in `ui/pets/lying.ts`; `core/pets/lying.json` has their canvas and lengths. A new pet needs these too.
 
 **One drawing path.** Every cat is drawn by `ui/pets/PetSprite.tsx`. The hops, `attention` and
 `delivered` sit on a square canvas `1 + 2 × hopBleed` the frame, centred on it, so the sprite draws them

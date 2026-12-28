@@ -1,7 +1,6 @@
 import { computed, effect, keyboardFrame, signal, untracked, View } from "nsh";
 import { brainSurface } from "../../core/brain";
 import { atLaptop, catState, deliveredSince } from "../../core/pets/cat";
-import type { PetState } from "../../core/settings/petPreview";
 import { workOfSnapshot } from "../../core/work/brainWork";
 import { PetSprite } from "../pets/PetSprite";
 import { scrolling } from "../pets/hold";
@@ -42,12 +41,6 @@ effect(() => {
     if (snapshot) unreadSeen = unread;
   });
 });
-
-/** The cat's drawing alone, as it is now; `state` is the pose it takes where it is (ui/home/BoxCat.tsx). */
-export function CatSprite(props: { state: () => PetState; size: number; canMove?: () => boolean; testID?: string }) {
-  return <PetSprite testID={props.testID} state={props.state} size={props.size} mode="once" delivered={delivered}
-    canMove={() => homeShown() && !scrolling() && keyboardFrame().height === 0 && !trayOpen() && !catOpen() && sheetsOpen() === 0 && (props.canMove?.() ?? true)} />;
-}
 
 /**
  * The header's cat: 40 pt in a 48 pt round target that opens the computer page (held on a phone, the list of computers to

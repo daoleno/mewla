@@ -1,26 +1,59 @@
 import { describe, expect, test } from "bun:test";
-import { lyingPose, newsBeside, PAWS_AT } from "./lying";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_POSES, LYING_WAYS, lyingEnd, lyingMs, lyingPose, lyingWays } from "./lying";
 import { PET_MANIFEST } from "./manifest";
 
+const quiet = { state: "idle", asks: false, typing: false, reading: false, taken: false, news: true } as const;
+
 describe("the cat on the message box", () => {
-  test("asleep it lies over the edge with its paws; at work it stands in front of it; reading back it goes down behind it", () => {
-    expect(lyingPose("idle")).toMatchObject({ paws: true });
-    expect(lyingPose("laptop")).toMatchObject({ paws: false });
-    for (const state of ["idle", "laptop", "attention", "offline"] as const) {
-      expect(lyingPose(state, true).edge).toBeLessThan(lyingPose(state).edge);
-      expect(lyingPose(state, true).paws).toBe(true);
+  test("something new is told in a quiet moment only; what Brain needs and does comes first, reading back before all", () => {
+    expect(lyingPose(quiet)).toBe("news");
+    expect(lyingPose({ ...quiet, news: false })).toBe("rest");
+    expect(lyingPose({ ...quiet, taken: true })).toBe("rest");
+    expect(lyingPose({ ...quiet, typing: true })).toBe("type");
+    for (const state of ["working", "delegating", "laptop", "waking"] as const) expect(lyingPose({ ...quiet, state, typing: true })).toBe("work");
+    expect(lyingPose({ ...quiet, state: "attention" })).toBe("ask");
+    expect(lyingPose({ ...quiet, state: "laptop", asks: true })).toBe("ask");
+    expect(lyingPose({ ...quiet, state: "offline" })).toBe("rest");
+    expect(lyingPose({ ...quiet, state: "attention", asks: true, reading: true })).toBe("down");
+  });
+
+  test("every pose is reached from every other by drawn ways that follow one another", () => {
+    for (const a of LYING_POSES) for (const b of LYING_POSES) {
+      const ways = lyingWays(a, b);
+      expect(ways.length > 0).toBe(a !== b);
+      expect(ways.length).toBeLessThanOrEqual(3);
+      let at = a;
+      for (const way of ways) {
+        const start = way.split("-")[0]!;
+        expect(start === at || (at === "type" && start === "rest")).toBe(true);
+        at = lyingEnd(way);
+      }
+      expect(at).toBe(b);
+    }
+    // The paper is fetched from behind the box, and taken back there.
+    expect(lyingWays("rest", "news")).toEqual(["rest-down", "down-news"]);
+    expect(lyingWays("news", "rest")).toEqual(["news-down", "down-rest"]);
+  });
+
+  test("every pet has every clip and still on the one canvas, and nothing else is in its folder", () => {
+    const size = (file: string) => {
+      const b = readFileSync(file);
+      const lossless = b.toString("latin1", 12, 16) === "VP8L" ? b.readUInt32LE(21) : null;
+      return lossless === null ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1] : [(lossless & 0x3fff) + 1, ((lossless >> 14) & 0x3fff) + 1];
+    };
+    for (const pet of PET_MANIFEST) {
+      const dir = `${import.meta.dir}/../../ui/assets/pets-lying/${pet.id}`;
+      const files = [...LYING_WAYS, ...LYING_LOOPS, ...LYING_POSES.map((pose) => `${pose}-still`)].map((name) => `${name}.webp`).sort();
+      expect(existsSync(dir) ? readdirSync(dir).sort() : []).toEqual(files);
+      // Bit's pixels come at three to a point, the others at two and a half; all are the one canvas.
+      const density = pet.id === "p13" ? 3 : 2.5;
+      for (const file of files) expect([file, ...size(`${dir}/${file}`)]).toEqual([file, LYING_CANVAS.width * density, LYING_CANVAS.height * density]);
+      for (const clip of [...LYING_WAYS, ...LYING_LOOPS]) expect(lyingMs(pet.id, clip)).toBeGreaterThan(0);
     }
   });
 
-  test("every pet's paws have their place", () => {
-    expect(Object.keys(PAWS_AT).sort()).toEqual(PET_MANIFEST.map((pet) => pet.id).sort());
-  });
-
-  test("the newspaper waits for a quiet moment", () => {
-    const quiet = { news: true, state: "idle", asks: false, typing: false, reading: false } as const;
-    expect(newsBeside(quiet)).toBe(true);
-    expect(newsBeside({ ...quiet, news: false })).toBe(false);
-    for (const state of ["laptop", "attention", "offline", "waking"] as const) expect(newsBeside({ ...quiet, state })).toBe(false);
-    for (const busy of ["asks", "typing", "reading"] as const) expect(newsBeside({ ...quiet, [busy]: true })).toBe(false);
+  test("its head stays in its own room over the edge", () => {
+    expect(LYING_CANVAS.edge).toBeLessThanOrEqual(LYING.height);
   });
 });

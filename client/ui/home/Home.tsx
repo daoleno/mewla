@@ -679,6 +679,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   });
   const pairAgain = () => tray().state.kind === "pair";
   const cat = () => feedOn() && !props.perch;
+  const suggested = () => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0));
   // While Brain wakes on the Mac the composer says so (`m-waking`: "Connecting…").
   const placeholder = () => changingComic() && !editor.edit() ? "What should change?" : brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
   return (
@@ -688,7 +689,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
-        suggestion={() => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
+        suggestion={suggested}
         onFiles={attach}
         attach={tools.attach}
         quote={() => <If when={replyingTo() && !editor.edit() && !changingComic()}><ComposerQuote reply={() => replyingTo()!} onRemove={() => replyTo(null)} /></If>}
@@ -698,7 +699,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         }}>
         {/* The cat lies on whatever is on top here, so it comes first (Labs, Feed). */}
         <If when={cat()}><BoxCat asks={() => requestsHere().length > 0} typing={() => Boolean(props.text.text()) || keyboardFrame().height > 0} reading={props.away}
-          besideClose={() => Boolean(editor.edit() || changingComic() || brainAboutWork() || replyingTo())} /></If>
+          taken={() => Boolean(editor.edit() || changingComic() || brainAboutWork() || replyingTo() || suggested() || tools.uploads.items().length)} /></If>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
         <If when={props.perch}><GlanceChipRow /></If>
         <If when={editor.edit()}><EditChip editor={editor} wide={cat()} /></If>

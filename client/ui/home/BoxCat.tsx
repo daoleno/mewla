@@ -1,23 +1,22 @@
-import { Image, reduceMotion, View } from "nsh";
+import { cleanup, effect, Image, type ImageAsset, keyboardFrame, lifecycle, reduceMotion, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { feedNew } from "../../core/feed/feed";
 import { bezier, motion } from "../../core/motion/tokens";
-import { atLaptop } from "../../core/pets/cat";
-import { LYING, lyingPose, newsBeside, PAWS_AT } from "../../core/pets/lying";
+import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_TIMES, LYING_WAYS, lyingEnd, type LyingLoop, lyingMs, type LyingPose, lyingPose, lyingWays } from "../../core/pets/lying";
 import { feed, openFeed } from "../feed/state";
-import { PRESS, PRESSED } from "../kit/press";
-import { NEWS, PAWS } from "../pets/paws";
+import { CanvasFade } from "../kit/CanvasFade";
+import { PRESSED } from "../kit/press";
+import { scrolling } from "../pets/hold";
+import { LYING_ART } from "../pets/lying";
 import { pet } from "../pets/pets";
-import { catNow, CatSprite } from "./Cat";
-
-/** Room round the drawing for the clips that rise past it. */
-const ROOM = 30;
+import { sheetsOpen } from "../shell/AppSheet";
+import { catOpen, homeShown, trayOpen } from "../shell/nav";
+import { catNow } from "./Cat";
 
 /**
- * Brain's cat lying on the edge of the message box, paws over it (Labs, Feed; client/DESIGN.md "The cat on the box"). It
- * is the header's cat, which is not there then, in the same states. It stands in a row of its own height at the top of the
- * dock, so the thread ends above it and it goes up with whatever is on the box. A tap opens the Feed, whatever its state;
- * the newspaper beside it, while it sleeps, says that something new is there.
+ * Brain's cat lying on the edge of the message box (Labs, Feed; client/DESIGN.md "The cat on the box"). It is the header's
+ * cat, which is not there then. It stands in a row of its own height at the top of the dock, so the thread ends above it and
+ * it goes up with whatever is on the box. A tap opens the Feed, whatever it does; something new there it has fetched itself.
  */
 export function BoxCat(props: {
   /** Brain asks something here. */
@@ -26,32 +25,137 @@ export function BoxCat(props: {
   typing: () => boolean;
   /** The person reads back in the thread. */
   reading: () => boolean;
-  /** What lies on the box has its × at that end. */
-  besideClose: () => boolean;
+  /** Something lies on the box, or a suggested message stands in it. */
+  taken: () => boolean;
 }) {
-  const pose = () => lyingPose(atLaptop(catNow()), props.reading());
-  const nap = () => pose().size === LYING.nap;
-  const news = () => newsBeside({ news: feedNew(feed()), state: catNow(), asks: props.asks(), typing: props.typing(), reading: props.reading() });
-  // What hangs below the edge: a sitting cat's feet or its laptop; a lying one's body ends at it.
-  const over = () => (pose().paws ? 0 : 8);
-  // The paws are the nap's own; under a cat that sits up behind the edge they lie in its middle.
-  const paws = () => (LYING.width - LYING.nap) / 2 - (nap() ? 0 : (PAWS_AT[pet().id] ?? 0) * LYING.nap);
+  const pose = () => lyingPose({ state: catNow(), asks: props.asks(), typing: props.typing(), reading: props.reading(), taken: props.taken(), news: feedNew(feed()) });
+  const width = LYING_CANVAS.right - LYING_CANVAS.left;
   return (
-    <View testID="box-cat-row" class="w-full items-end" style={{ height: LYING.height, zIndex: 1, overflow: "visible", pointerEvents: "box-none", paddingHorizontal: props.besideClose() ? LYING.endBesideClose : LYING.end }}>
-      <Button testID="box-cat" accessibilityLabel={news() ? "Feed, something new" : "Feed"} onPress={() => openFeed()} style={{ ...PRESS, width: LYING.width, height: LYING.height, overflow: "visible" }} activeStyle={PRESSED}
-        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
-        {/* The drawing ends at the edge: what is lower is behind the box. */}
-        <View class="absolute overflow-hidden" style={{ left: -ROOM, right: -ROOM, bottom: -over(), height: 120, pointerEvents: "none" }}>
-          <View class="absolute" style={{ left: ROOM + (LYING.width - pose().size) / 2, bottom: over(), width: pose().size, height: pose().size,
-            transform: [{ translateY: (1 - pose().edge) * pose().size }],
-            transitionProperty: "transform", transitionDuration: reduceMotion() ? 0 : motion.dur.base, transitionTimingFunction: bezier("move") }}>
-            <Each of={[pose().size]} key={(size) => size}>{(size) => <CatSprite testID="box-cat-sprite" size={size()} state={() => pose().state} />}</Each>
+    <>
+      {/* What the person reads goes out under its head, not behind it. */}
+      <View class="absolute left-0 right-0 top-0" style={{ height: LYING.height + 24, pointerEvents: "none" }}>
+        <CanvasFade testID="box-cat-fade" edge="bottom" solid={() => LYING.height + 24 - LYING.fade} fade={LYING.fade} />
+      </View>
+      <View testID="box-cat-row" class="w-full flex-row items-end justify-end" style={{ height: LYING.height, zIndex: 1, overflow: "visible", pointerEvents: "box-none", paddingRight: LYING.end }}>
+        {/* Pressed it gives on the edge it lies on, in the first frame. */}
+        <Button testID="box-cat" accessibilityLabel={pose() === "news" ? "Feed, something new" : "Feed"} onPress={() => openFeed()}
+          style={{ width, height: LYING.target, overflow: "visible", transformOrigin: "50% 100%", transitionProperty: "opacity, transform", transitionDuration: motion.dur.fast, transitionTimingFunction: bezier("exit") }}
+          activeStyle={{ ...PRESSED, ...(reduceMotion() ? { opacity: 0.7 } : { transform: [{ scaleX: 1.03 }, { scaleY: 0.94 }] }) }}
+          class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
+          <View class="absolute" style={{ left: -LYING_CANVAS.left, top: LYING.target - LYING_CANVAS.edge, width: LYING_CANVAS.width, height: LYING_CANVAS.height, pointerEvents: "none", opacity: catNow() === "offline" ? 0.5 : 1 }}>
+            <LyingSprite pose={pose} />
           </View>
-        </View>
-        <If when={news()}><Image testID="box-cat-news" src={NEWS} accessibilityElementsHidden class="absolute" style={{ width: 27, height: 21, left: -30, bottom: -6, pointerEvents: "none", transform: [{ rotate: "-6deg" }] }} /></If>
-        <If when={pose().paws}><Image testID="box-cat-paws" src={PAWS[pet().id]!} accessibilityElementsHidden class="absolute"
-          style={{ width: LYING.nap, height: LYING.nap, bottom: -(1 - 0.84) * LYING.nap, left: paws(), pointerEvents: "none", opacity: pose().state === "offline" ? 0.5 : 1 }} /></If>
-      </Button>
-    </View>
+        </Button>
+      </View>
+    </>
+  );
+}
+
+/** A clip has begun once its picture is there; one that never says so counts as begun after this. */
+const LOADS_MS = 400;
+
+/** A picture and what it is. The one before stays under it until it is there, so nothing blinks between two. */
+interface Shown {
+  key: number;
+  src: ImageAsset;
+  name: string;
+}
+
+/**
+ * The cat's pictures. From one pose to another it takes the drawn ways, each to its end; then it breathes, pats the edge or holds
+ * the last picture. Without motion (reduced motion, the app or the page away, the keyboard up, anything over the page) it is the
+ * pose's still, and no clip is loaded.
+ */
+function LyingSprite(props: { pose: () => LyingPose }) {
+  let key = 0;
+  const shown = signal<Shown[]>([]);
+  let at = untracked(props.pose);
+  let wearing = untracked(pet).id;
+  let playing: "still" | "way" | "loop" | "held" = "still";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let begun: (() => void) | null = null;
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    begun = null;
+  };
+  cleanup(stop);
+
+  const show = (name: string, src: ImageAsset, ms = 0, then?: () => void) => {
+    stop();
+    const now = untracked(shown);
+    const next = { key: ++key, src, name };
+    shown.set([...now.slice(-1), next]);
+    begun = () => {
+      stop();
+      shown.set([next]);
+      if (then) timer = setTimeout(then, ms);
+    };
+    timer = setTimeout(begun, LOADS_MS);
+  };
+  const still = () => {
+    playing = "still";
+    show(`${at}-still`, LYING_ART[wearing]!.stills[at]);
+  };
+  const settle = () => {
+    playing = "held";
+    if (!(LYING_LOOPS as readonly string[]).includes(at) || untracked(scrolling)) return;
+    const loop = at as LyingLoop;
+    playing = "loop";
+    show(loop, LYING_ART[wearing]!.clips[loop], lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : still);
+  };
+  const go = () => {
+    const way = lyingWays(at, untracked(props.pose))[0];
+    if (!way) return settle();
+    playing = "way";
+    show(way, LYING_ART[wearing]!.clips[way], lyingMs(wearing, way), () => {
+      at = lyingEnd(way);
+      go();
+    });
+  };
+
+  const live = () => !reduceMotion() && lifecycle() === "active" && homeShown() && keyboardFrame().height === 0 && !trayOpen() && !catOpen() && sheetsOpen() === 0;
+  let was = false;
+  still();
+  effect(() => {
+    const want = props.pose();
+    const on = live();
+    const id = pet().id;
+    const held = scrolling();
+    untracked(() => {
+      const changed = id !== wearing;
+      wearing = id;
+      const back = on && !was;
+      was = on;
+      if (!on) {
+        if (changed || want !== at || playing !== "still") {
+          at = want;
+          still();
+        }
+        return;
+      }
+      if (back) for (const clip of [...LYING_WAYS, ...LYING_LOOPS]) void Image.prefetch(LYING_ART[id]!.clips[clip]).catch(() => {});
+      if (changed) {
+        at = want;
+        return settleOr(still);
+      }
+      if (playing === "way") return;
+      if (want !== at) return go();
+      if (held) {
+        if (playing === "loop") still();
+      } else if (back || (at === "work" && playing !== "loop")) settleOr(still);
+    });
+  });
+  /** Breathes where the pose does, else shows its still. */
+  function settleOr(other: () => void) {
+    settle();
+    if (playing !== "loop") other();
+  }
+
+  return (
+    <Each of={shown()} key={(one) => one.key}>
+      {(one) => <Image testID={`box-cat-${one().name}`} src={one().src} fadeDuration={0} onLoad={() => one().key === key && begun?.()} accessibilityElementsHidden class="absolute"
+        style={{ left: 0, top: 0, width: LYING_CANVAS.width, height: LYING_CANVAS.height }} />}
+    </Each>
   );
 }

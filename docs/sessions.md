@@ -257,9 +257,9 @@ below. Brain's cat then lies on the message box instead of in the header, and
 **a tap on it opens the Feed**, whatever it is doing. On a keyboard, Ctrl J
 (⌘J on a Mac) opens the Feed and goes back.
 
-- A newspaper beside the sleeping cat means something new. It is there only
-  while Brain has nothing to say and you are not writing, and it is gone once
-  you have looked.
+- When there is something new, the cat fetches a newspaper and sleeps on it. It
+  does so only while Brain has nothing to say and you are not writing, and takes
+  it back once you have looked.
 - Tap a card to open the page it came from. **Discuss** asks Brain about it
   there, and the words and the answer stay under the card; they are in Brain's
   chat too. The other buttons save the card, share its headline and link, or ask

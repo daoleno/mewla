@@ -1,46 +1,78 @@
 import type { PetState } from "../settings/petPreview";
+import drawn from "./lying.json";
 
 /**
- * The cat on the edge of Brain's message box (ui/home/BoxCat.tsx; Labs, Feed): how each of its states lies there. Points.
+ * The cat on the edge of Brain's message box (ui/home/BoxCat.tsx; Labs, Feed): what it does there, and by which drawn way
+ * it gets from one pose to the next. Every picture is a whole drawing with the box's edge in it, on one canvas and at one
+ * scale for all pets (`lying.json`, in points), so nothing is moved, cut or laid over it here.
  */
-/** The press's target over the edge: it takes nothing of the box under it. */
+export type LyingPose = "rest" | "type" | "work" | "ask" | "down" | "news";
+export type LyingWay = "rest-type" | "type-rest" | "rest-work" | "work-rest" | "rest-ask" | "ask-rest" | "work-ask" | "ask-work" | "rest-down" | "down-rest" | "down-news" | "news-down";
+/** The poses that move: asleep and at work it breathes, asking it pats the edge. The others hold the last picture of the way to them. */
+export type LyingLoop = "rest" | "work" | "ask" | "news";
+
+export const LYING_POSES: readonly LyingPose[] = ["rest", "type", "work", "ask", "down", "news"];
+export const LYING_LOOPS: readonly LyingLoop[] = ["rest", "work", "ask", "news"];
+/** How often each is played before it lies still; at work it goes on. */
+export const LYING_TIMES: Record<LyingLoop, number> = { rest: 4, work: Infinity, ask: 2, news: 4 };
+export const LYING_WAYS: readonly LyingWay[] = ["rest-type", "type-rest", "rest-work", "work-rest", "rest-ask", "ask-rest", "work-ask", "ask-work", "rest-down", "down-rest", "down-news", "news-down"];
+
+/** The canvas in points: its size, the edge's height on it from the top, and where the sleeping cat's body starts and ends. */
+export const LYING_CANVAS: { width: number; height: number; edge: number; left: number; right: number } = drawn.canvas;
+
+/** How long each clip takes, once through. */
+export function lyingMs(pet: string, clip: LyingWay | LyingLoop): number {
+  return (drawn.pets as Record<string, Record<string, number>>)[pet]![clip]!;
+}
+
+/** Points. */
 export const LYING = {
-  width: 68,
-  height: 48,
-  /** From the box's end to the target. */
-  end: 20,
-  /** Where a strip over the box has its own × at that end, the cat lies clear of it. */
-  endBesideClose: 52,
-  nap: 66,
-  sit: 61,
+  /** What it stands in above the edge: the thread ends over it, and passes under its band when the person reads back. */
+  height: 56,
+  /** The press's target over the edge: it takes nothing of the box under it. */
+  target: 48,
+  /** From the box's end to its body: beside Send, clear of the × of what lies on the box. */
+  end: 50,
+  /** The band's soft end over a peeking head. */
+  fade: 22,
 } as const;
 
-export interface LyingPose {
-  state: PetState;
-  size: number;
-  /** The edge's height on the picture, as a share of it from the top: what is lower is behind the box. */
-  edge: number;
-  /** Its body behind the edge and the paws over it, or in front of the edge whole (its laptop stands on it). */
-  paws: boolean;
-}
-
-/** `down`: the person reads back in the thread, and the cat goes down behind the edge to its eyes and paws. */
-export function lyingPose(state: PetState, down = false): LyingPose {
-  const nap = state === "idle" || state === "offline";
-  const size = nap ? LYING.nap : LYING.sit;
-  if (down) return { state, size, edge: nap ? 0.66 : 0.5, paws: true };
-  if (nap) return { state, size, edge: 0.84, paws: true };
-  if (state === "waking") return { state, size, edge: 0.8, paws: true };
-  return { state, size, edge: state === "laptop" ? 0.95 : 0.93, paws: false };
-}
-
-/** The middle of each sleeping pet's paws, from the picture's middle, as a share of it. */
-export const PAWS_AT: Record<string, number> = { p05: -0.19, p11: -0.125, p12: -0.2, p13: -0.17, p14: -0.08, p15: -0.145 };
-
 /**
- * The newspaper beside the cat says something new is in the Feed, and only when the cat has nothing of Brain's to say: it
- * sleeps, Brain asks nothing, and the person neither types nor reads back.
+ * Its pose. Reading back comes first, so that it takes no room from what is read; then what waits for the person, then
+ * Brain's work. Only a cat with nothing of Brain's to say tells of the Feed: Brain asks nothing, nobody types, and the top
+ * of the box, where the paper hangs, is free (`taken`: something lies on it, or a suggested message stands in it).
  */
-export function newsBeside(at: { news: boolean; state: PetState; asks: boolean; typing: boolean; reading: boolean }): boolean {
-  return at.news && at.state === "idle" && !at.asks && !at.typing && !at.reading;
+export function lyingPose(at: { state: PetState; asks: boolean; typing: boolean; reading: boolean; taken: boolean; news: boolean }): LyingPose {
+  if (at.reading) return "down";
+  if (at.asks || at.state === "attention") return "ask";
+  if (at.state === "offline" || at.state === "homeless") return "rest";
+  if (at.state !== "idle") return "work";
+  if (at.typing) return "type";
+  return at.news && !at.taken ? "news" : "rest";
 }
+
+/** Asleep but for one eye: what starts with a sleeping cat starts with this one too. */
+const from = (pose: LyingPose): readonly LyingPose[] => (pose === "type" ? ["type", "rest"] : [pose]);
+
+/** The ways from one pose to another, in order: the fewest there are. */
+export function lyingWays(start: LyingPose, end: LyingPose): LyingWay[] {
+  let open: { at: LyingPose; ways: LyingWay[] }[] = [{ at: start, ways: [] }];
+  const seen = new Set<LyingPose>([start]);
+  while (open.length > 0) {
+    const next: typeof open = [];
+    for (const { at, ways } of open) {
+      if (at === end) return ways;
+      for (const way of LYING_WAYS) {
+        const [a, b] = way.split("-") as [LyingPose, LyingPose];
+        if (!from(at).includes(a) || seen.has(b)) continue;
+        seen.add(b);
+        next.push({ at: b, ways: [...ways, way] });
+      }
+    }
+    open = next;
+  }
+  return [];
+}
+
+/** The pose a way ends in. */
+export const lyingEnd = (way: LyingWay): LyingPose => way.split("-")[1] as LyingPose;

@@ -4,8 +4,10 @@ import { color, withAlpha } from "../kit/colors";
 import { Icon, type IconName } from "../kit/Icon";
 import { ProgressHalo } from "../kit/ProgressHalo";
 import { MarkView } from "../kit/RowTile";
-import { NEWS } from "../pets/paws";
+import { LYING_CANVAS } from "../../core/pets/lying";
+import { LYING_ART } from "../pets/lying";
 import { PetSprite } from "../pets/PetSprite";
+import { pet } from "../pets/pets";
 
 /**
  * What's New's pictures: each highlight's feature in use, drawn as a small loop of the app's own parts (a chat card,
@@ -1867,9 +1869,9 @@ function FeedCards() {
   return (
     <View class="relative h-[136px] w-[256px] overflow-hidden">
       <View class="absolute bottom-3 left-3 right-3 h-[38px] flex-row items-center rounded-full border border-border bg-card px-3.5"><Text class="text-[11px] text-faint">Tell Brain</Text></View>
-      <View class="absolute" style={{ right: 26, bottom: 42 }}><PetSprite state={() => "idle"} size={52} mode="still" /></View>
-      <Image src={NEWS} accessibilityElementsHidden class="absolute" style={{ width: 24, height: 19, right: 82, bottom: 44, transform: [{ rotate: "-6deg" }] }} />
-      <Press at={0.18} style={{ right: 40, bottom: 58 }} />
+      {/* Three quarters of its size, its edge on the box's. */}
+      <Image src={LYING_ART[pet().id]!.stills.news} accessibilityElementsHidden class="absolute" style={{ width: LYING_CANVAS.width * 0.75, height: LYING_CANVAS.height * 0.75, right: 34, bottom: 50 - (LYING_CANVAS.height - LYING_CANVAS.edge) * 0.75 }} />
+      <Press at={0.18} style={{ right: 58, bottom: 58 }} />
       <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
         <View class="items-center gap-2 pt-1.5" style={stream}>
           {card("calendar", "The night train runs again", "rail.example.org · Mar 4")}
