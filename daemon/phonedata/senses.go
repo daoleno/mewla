@@ -13,8 +13,6 @@ import (
 // The rest of what a phone has: calling, its sound files, camera and microphone, what plays, its alarms and quiet.
 // Taking a picture, recording and calling are the person's own doing: the phone asks and shows it.
 
-var phoneNumber = map[string]any{"type": "string", "pattern": `^\+?[0-9 ()./-]{3,30}$`, "description": "One number, from contacts_find or the person"}
-
 func callingTools() []Tool {
 	return []Tool{acts(KindCalling, "call", "call_place", "Call a number from the person's phone; the call is theirs, you hear nothing of it.", object(map[string]any{"to": phoneNumber}, "to"))}
 }

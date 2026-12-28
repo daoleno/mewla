@@ -207,6 +207,9 @@ func calendarTools() []Tool {
 	}
 }
 
+// phoneNumber is one plain number; the phone checks it again (Records.kt oneNumber).
+var phoneNumber = map[string]any{"type": "string", "pattern": `^\+?[0-9 ()./-]{3,30}$`, "description": "One number, from contacts_find or the person"}
+
 func smsTools() []Tool {
 	return []Tool{
 		reads(KindSMS, "find", "sms_find",
@@ -218,7 +221,7 @@ func smsTools() []Tool {
 				"limit": limitArg(recordsMax, recordsDefault), "after": afterArg,
 			})),
 		acts(KindSMS, "send", "sms_send", "Send one text message (SMS) from the person's phone and number.",
-			object(map[string]any{"to": map[string]any{"type": "string", "pattern": `^\+?[0-9 ()./-]{3,30}$`, "description": "One number, from contacts_find or the person"}, "text": words(1600, "Exactly what is sent")}, "to", "text")),
+			object(map[string]any{"to": phoneNumber, "text": words(1600, "Exactly what is sent")}, "to", "text")),
 	}
 }
 

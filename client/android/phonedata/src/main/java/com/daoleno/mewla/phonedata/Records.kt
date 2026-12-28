@@ -45,7 +45,7 @@ internal fun sameNumber(a: String, b: String): Boolean {
 /** Numbers that may be the same line have this in common: [sameNumber] is asked only of those. */
 internal fun lineKey(number: String): String = digits(number)?.takeLast(7) ?: number.lowercase()
 
-/** One number, as the computer's tools take it (daemon/phonedata numberArg). Anything more could be a code that changes the line. */
+/** One number, as the computer's tools take it (daemon/phonedata phoneNumber). Anything more could be a code that changes the line. */
 internal fun oneNumber(text: String): String =
     text.takeIf { Regex("\\+?[0-9 ()./-]{3,30}").matches(it) } ?: throw Refused(Refused.FAILED, "Only one plain number will do")
 

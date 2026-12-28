@@ -26,9 +26,16 @@ private const val YES_AFTER_MS = 1_000L
  * Asks the person, over Mewla on this phone, whether an agent may do one thing, shown whole in [lines]. Only a tap on
  * the phone's own screen is a yes: an agent using the phone works on another display, and Mewla there answers no.
  */
-internal suspend fun agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String, withinMs: Long = QUESTION_MS): Boolean {
+internal suspend fun agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String, withinMs: Long = QUESTION_MS): Boolean =
+    agreed(screen, question, lines, yes, withinMs) { true } ?: false
+
+/** The same, and [then] after a yes with nothing in between: no other question comes up until it is over, and it ends when what was asked for no longer stands. Null after a no. */
+internal suspend fun <T> agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String, withinMs: Long, then: suspend (ComponentActivity) -> T): T? {
     if (screen == null || !onOwnScreen(screen)) throw Refused(Refused.OPEN_APP)
-    return Questions.ask { withTimeoutOrNull(withinMs) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true }
+    return Questions.ask {
+        val said = withTimeoutOrNull(withinMs) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true
+        if (said) then(screen) else null
+    }
 }
 
 /** What a line says when [after] takes the place of [before]: both, so that nothing is lost unseen. */

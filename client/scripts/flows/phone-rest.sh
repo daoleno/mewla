@@ -112,4 +112,13 @@ for kind in $only; do
 done
 [[ -z "$(adb shell run-as "$pkg" ls cache/phone-capture 2> /dev/null)" ]] || fail "a picture or a recording stayed on the phone"
 [[ -z "$(account)" ]] || fail "the computer still has the phone connected"
+if wants microphone; then
+  # Disconnected on the computer while it records: the sheet goes, and nothing stays.
+  "$PHONE" tap-scroll '^microphone-connect$'; "$PHONE" shows phone-microphone-state 10
+  begin microphone_record '{"of":"Say the address","seconds":60}' microphone-again "$yes"; "$PHONE" shows 'Recording' 5
+  ctl disconnect --id "$(account)" > /dev/null
+  if wait $asked; then fail "a recording came after its Disconnect"; fi
+  if "$PHONE" shows 'Recording' 1; then fail "still recording after the Disconnect"; fi
+  [[ -z "$(adb shell run-as "$pkg" ls cache/phone-capture 2> /dev/null)" ]] || fail "the recording stayed on the phone"
+fi
 for left in phone-audio phone-camera phone-recordings; do [[ ! -e "$lane/state/$left" ]] || fail "$left stayed on the computer"; done

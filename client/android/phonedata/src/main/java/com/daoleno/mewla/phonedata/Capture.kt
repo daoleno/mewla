@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +166,13 @@ class MicrophoneKind : PermissionKind("microphone", "microphone", Manifest.permi
         if (op == "get") return if (args.optBoolean("wait")) JSONObject().put("none", !made.file.isFile) else made.part(args.optLong("offset"), "audio/mp4")
         if (op != "record") unknown()
         val seconds = args.optInt("seconds", 60).coerceIn(1, 90)
-        if (!agreed(screen, "Record now?", listOf("For your agent" to args.getString("of"), "Up to" to "$seconds seconds"), "Record", ASK_FIRST_MS)) return notDone()
+        // In one with the question: nothing else comes over the sign that it records, and it ends when the line or the kind goes.
+        val done = agreed(screen, "Record now?", listOf("For your agent" to args.getString("of"), "Up to" to "$seconds seconds"), "Record", ASK_FIRST_MS) { record(context, it, made, seconds) }
+        return if (done == true) JSONObject().put("done", true) else notDone()
+    }
+
+    /** Whether there is a recording now. */
+    private suspend fun record(context: Context, screen: ComponentActivity, made: Made, seconds: Int): Boolean {
         val file = made.file.also { it.delete() }
         @Suppress("DEPRECATION")
         val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
@@ -180,9 +187,12 @@ class MicrophoneKind : PermissionKind("microphone", "microphone", Manifest.permi
             recorder.prepare()
             recorder.start()
             // Time over is a full recording; only Discard, or leaving Mewla, throws it away.
-            val keep = withTimeoutOrNull(seconds * 1000L) { withContext(Dispatchers.Main) { stopped(screen!!) } } ?: true
+            val keep = withTimeoutOrNull(seconds * 1000L) { withContext(Dispatchers.Main) { stopped(screen) } } ?: true
             runCatching { recorder.stop() }.onSuccess { kept = keep }
-            return if (kept) JSONObject().put("done", true).also { made.ready(name) } else notDone()
+            if (kept) made.ready(name)
+            return kept
+        } catch (e: CancellationException) {
+            throw e // an IllegalStateException too, and no fault of the microphone
         } catch (e: IOException) {
             throw Refused(Refused.FAILED, "The phone could not record")
         } catch (e: IllegalStateException) {

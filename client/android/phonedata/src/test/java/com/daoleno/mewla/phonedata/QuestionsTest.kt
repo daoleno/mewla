@@ -32,10 +32,11 @@ class QuestionsTest {
     @Test fun aQuestionGoesWithWhatItWasAskedFor() = runBlocking {
         var stands = true
         var gone = false
+        val shown = CompletableDeferred<Unit>()
         val asked = async {
-            refusal { withContext(Asked { stands }) { Questions.ask { try { CompletableDeferred<Boolean>().await() } finally { gone = true } } } }
+            refusal { withContext(Asked { stands }) { Questions.ask { shown.complete(Unit); try { CompletableDeferred<Boolean>().await() } finally { gone = true } } } }
         }
-        yield()
+        shown.await()
         Questions.recheck()
         yield()
         assertTrue("still asked while it stands", !gone)
@@ -58,5 +59,21 @@ class QuestionsTest {
     @Test fun aQuestionWhoseTimeIsOverLeavesRoomForTheNext() = runBlocking {
         assertNull(withTimeoutOrNull(20) { Questions.ask { CompletableDeferred<Boolean>().await() } })
         assertTrue(Questions.ask { true })
+    }
+
+    // A recording after its yes: nothing comes over it, and it ends when Microphone is disconnected meanwhile.
+    @Test fun whatFollowsAYesHoldsTheScreenAndEndsWithItsKind() = runBlocking {
+        var stands = true
+        var recording = false
+        val started = CompletableDeferred<Unit>()
+        val asked = async {
+            refusal { withContext(Asked { stands }) { Questions.ask { recording = true; started.complete(Unit); try { withTimeoutOrNull(90_000) { CompletableDeferred<Boolean>().await() } } finally { recording = false } } } }
+        }
+        started.await()
+        assertEquals(Refused.FAILED, refusal { Questions.ask { true } }?.code)
+        stands = false
+        Questions.recheck()
+        assertEquals(Refused.NOT_CONNECTED, asked.await()?.code)
+        assertTrue(!recording)
     }
 }
