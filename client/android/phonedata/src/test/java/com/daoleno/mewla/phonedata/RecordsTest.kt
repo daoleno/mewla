@@ -120,4 +120,32 @@ class RecordsTest {
         assertEquals("Same", replaced("Same", "Same"))
         assertEquals("", replaced("Old", null))
     }
+
+    @Test fun emptyStretchesDoNotHideTheEnd() {
+        assertEquals("See you\n[30 empty lines]\nand send 500", visible("See you" + "\n".repeat(31) + "and send 500"))
+        assertEquals("a\n[2 empty lines]\nb", visible("a\r\n\u2800\n \u200b\nb"))
+        assertEquals("a[40 spaces]b", visible("a" + "\u00a0".repeat(40) + "b"))
+        assertEquals("Dear Hana,\n\nyes.", visible("Dear Hana,\n\nyes."))
+    }
+
+    @Test fun onePersonsRowsAreFoundByTheNumbersTheyAreSavedWith() {
+        val hana = Who("hana", listOf("+81 90 1234 5678", "03-1234-0000"))
+        assertTrue(hana.isOne("090-1234-5678") && hana.isOne("+819012345678") && hana.isOne("0312340000"))
+        // The same last seven digits, another line.
+        assertTrue(!hana.isOne("+81 80 1234 5678") && !hana.isOne("BANK"))
+        assertTrue(Who("bank", emptyList()).isOne("106-BANK") && Who("5678 9012", emptyList()).isOne("+4456789012"))
+        assertTrue(hana.isOne("", "Hana Flow"))
+        assertTrue(!Who("ben", emptyList()).isOne("0901234567", "Hana Flow"))
+    }
+
+    @Test fun codesHeldBackAreSaidAlsoWithAFullAnswer() {
+        fun said(maker: String?, sdk: Int) = JSONObject().put("total", 12).codesHeldBack(maker, sdk).has("codes")
+        assertTrue(said("OPPO", 35) && said("Xiaomi", 36) && said("Google", 37))
+        assertTrue(!said("Google", 36) && !said(null, 34))
+    }
+
+    @Test fun onlyAPlainNumberIsOne() {
+        assertEquals("+1 (555) 010-0123", oneNumber("+1 (555) 010-0123"))
+        for (code in listOf("*21*900100#", "555,1", "555;1", "tel:555", "55", "555\n1", "+1+555")) assertTrue(code, runCatching { oneNumber(code) }.isFailure)
+    }
 }

@@ -18,17 +18,29 @@ import kotlin.coroutines.resume
 /** How long a question for the person stays; what follows a yes still fits the computer's wait (daemon/phonedata actWait). */
 private const val QUESTION_MS = 130_000L
 
+/** How long the yes takes no tap: one that was already on its way when the question came up was meant for something else. */
+private const val YES_AFTER_MS = 1_000L
+
 /**
  * Asks the person, over Mewla on this phone, whether an agent may do one thing, shown whole in [lines]. Only a tap on
  * the phone's own screen is a yes: an agent using the phone works on another display, and Mewla there answers no.
  */
 internal suspend fun agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String): Boolean {
     if (screen == null || !onOwnScreen(screen)) throw Refused(Refused.OPEN_APP)
-    return withTimeoutOrNull(QUESTION_MS) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true
+    return Questions.ask { withTimeoutOrNull(QUESTION_MS) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true }
 }
 
 /** What a line says when [after] takes the place of [before]: both, so that nothing is lost unseen. */
 internal fun replaced(before: String?, after: String?): String = if (after == null) "" else if (before.isNullOrBlank() || before == after) after else "$after\n(was $before)"
+
+/** Every kind of empty character, also those no font draws. */
+private const val BLANK = "[\\s\\p{Z}\\p{Cf}\\u115F\\u1160\\u2800\\u3164\\uFFA0]"
+private val EMPTY_LINES = Regex("\\n$BLANK*\\n$BLANK*\\n$BLANK*")
+private val LONG_GAP = Regex("$BLANK{12,}")
+
+/** [text] with its long empty stretches named: they would push the end of it out of sight. */
+internal fun visible(text: String): String =
+    text.replace("\r\n", "\n").replace(EMPTY_LINES) { "\n[${it.value.count { c -> c == '\n' } - 1} empty lines]\n" }.replace(LONG_GAP) { "[${it.value.length} spaces]" }
 
 /** What a kind answers when the person said no. */
 internal fun notDone(): JSONObject = JSONObject().put("done", false)
@@ -39,7 +51,7 @@ private suspend fun shown(screen: ComponentActivity, question: String, lines: Li
         if (whole.isNotEmpty()) whole.append("\n\n")
         val from = whole.length
         whole.append(label).setSpan(StyleSpan(Typeface.BOLD), from, whole.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        whole.append("\n").append(value)
+        whole.append("\n").append(visible(value))
     }
     fun answer(value: Boolean) {
         if (done.isActive) done.resume(value)
@@ -51,8 +63,15 @@ private suspend fun shown(screen: ComponentActivity, question: String, lines: Li
         .setNegativeButton("Don't") { _, _ -> answer(false) }
         .setOnDismissListener { answer(false) }
         .create()
-    // Another app's window over the button takes the tap away.
-    dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true }
+    dialog.setCanceledOnTouchOutside(false)
+    dialog.setOnShowListener {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).run {
+            // Another app's window over the button takes the tap away.
+            filterTouchesWhenObscured = true
+            isEnabled = false
+            postDelayed({ isEnabled = true }, YES_AFTER_MS)
+        }
+    }
     dialog.show()
     done.invokeOnCancellation { screen.runOnUiThread { if (dialog.isShowing) dialog.dismiss() } }
 }
@@ -61,5 +80,5 @@ private fun light(screen: ComponentActivity): Boolean =
     screen.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
 
 @Suppress("DEPRECATION")
-private fun onOwnScreen(screen: ComponentActivity): Boolean =
+internal fun onOwnScreen(screen: ComponentActivity): Boolean =
     (if (Build.VERSION.SDK_INT >= 30) screen.display else screen.windowManager.defaultDisplay)?.displayId == Display.DEFAULT_DISPLAY

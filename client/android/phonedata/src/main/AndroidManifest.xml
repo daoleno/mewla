@@ -36,16 +36,16 @@
   <uses-feature android:name="android.hardware.location" android:required="false" />
   <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
-  <!-- The phone's files, its apps and how they are used: each switched on in a page of Android's settings, not asked for.
-       Installed apps need no yes of Android's; Xiaomi's phones have a question of their own. -->
+  <!-- The phone's files and how its apps are used: each switched on in a page of Android's settings, not asked for. -->
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
-  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
-  <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
 
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
+    <!-- The names of the apps with an icon, and which one is the home screen: for App use and notifications. No permission. -->
+    <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+    <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
     <!-- Health Connect itself on Android 13 and older, where it is an app. -->
     <package android:name="com.google.android.apps.healthdata" />
     <!-- The apps that share with Health Connect: the page names them, and which still has to be allowed. -->

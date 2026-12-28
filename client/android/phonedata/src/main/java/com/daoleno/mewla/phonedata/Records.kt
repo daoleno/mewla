@@ -42,6 +42,13 @@ internal fun sameNumber(a: String, b: String): Boolean {
     return own.length >= 7 && long.endsWith(own)
 }
 
+/** Numbers that may be the same line have this in common: [sameNumber] is asked only of those. */
+internal fun lineKey(number: String): String = digits(number)?.takeLast(7) ?: number.lowercase()
+
+/** One number, as the computer's tools take it (daemon/phonedata numberArg). Anything more could be a code that changes the line. */
+internal fun oneNumber(text: String): String =
+    text.takeIf { Regex("\\+?[0-9 ()./-]{3,30}").matches(it) } ?: throw Refused(Refused.FAILED, "Only one plain number will do")
+
 /** One row of a newest-first list: where to go on from. */
 internal data class Spot(val at: Long, val id: Long) {
     override fun toString() = "$at-$id"
@@ -93,6 +100,12 @@ internal fun JSONObject.orWithheld(maker: String? = Build.MANUFACTURER): JSONObj
     if (optInt("total") == 0 && maker.orEmpty().lowercase() in WITHHOLDERS) {
         put("note", "Mewla found none. $maker phones can keep some from other apps, sign-in codes above all, or show them an empty list, without saying so: say that none was found, not that there is none, and that the phone's own privacy settings may hold it back.")
     }
+}
+
+/** What goes with every answer from the messages, also a full one: on these phones the newest code may be the missing one. */
+internal fun JSONObject.codesHeldBack(maker: String? = Build.MANUFACTURER, sdk: Int = Build.VERSION.SDK_INT): JSONObject = apply {
+    if (maker.orEmpty().lowercase() !in WITHHOLDERS && sdk < 37) return@apply
+    put("codes", "This phone can hold sign-in codes back from other apps, some for hours, without saying so. A code that is not here may still have arrived, and an older one is not the new one: then the person reads it on the phone.")
 }
 
 /** A piece of one file; [size] is the whole file's (daemon/phonedata/came.go). */

@@ -20,6 +20,8 @@ type fakePhone struct {
 	asked  []healthArgs
 	off    []string
 	closed int
+	knows  []string
+	idle   bool // told that the Extension is off
 	handle func(healthArgs) Result
 	raw    func(Request) Result // any kind; instead of handle
 }
@@ -35,6 +37,12 @@ func (p *fakePhone) Send(frame []byte) error {
 		var d Disconnect
 		_ = json.Unmarshal(frame, &d)
 		p.off = append(p.off, d.Kinds...)
+		return nil
+	}
+	if head.Type == TypeComputer {
+		var c Computer
+		_ = json.Unmarshal(frame, &c)
+		p.knows, p.idle = c.Kinds, c.Off
 		return nil
 	}
 	var r Request
@@ -382,7 +390,7 @@ func cancelled() context.Context {
 }
 
 func TestNothingIsKeptOnceSwitchedOffAlsoMidAnswer(t *testing.T) {
-	for name, off := range map[string]func(*Manager){"switched off": (*Manager).ForgetCopies, "disconnected": func(m *Manager) { m.Drop() }} {
+	for name, off := range map[string]func(*Manager){"switched off": func(m *Manager) { m.Enable(false) }, "disconnected": func(m *Manager) { m.Drop() }} {
 		f := open(t)
 		f.connect("d1", func(a healthArgs) Result { off(f.m); return steps("4000")(a) }, health(1))
 		if _, err := f.ask(nil); err != nil {
@@ -589,4 +597,41 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 	}
 	t.Fatal("did not happen in time")
+}
+
+// An App with more kinds than this computer says so on their rows: it has to hear which ones are known here.
+func TestThePhoneIsToldWhatThisComputerKnows(t *testing.T) {
+	p := open(t).connect("phone-1", nil, health(1))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if strings.Join(p.knows, " ") != strings.Join(AllKinds(), " ") {
+		t.Fatalf("the phone heard %v", p.knows)
+	}
+}
+
+// Off on the computer reaches the phone: at once on an open line, else when it next connects.
+func TestThePhoneHearsThatTheExtensionIsOff(t *testing.T) {
+	f := open(t)
+	p := f.connect("phone-1", nil, health(1))
+	idle := func(p *fakePhone) bool { p.mu.Lock(); defer p.mu.Unlock(); return p.idle }
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	if idle(p) {
+		t.Fatal("off from the start")
+	}
+	f.m.Enable(false)
+	until("the open line did not say off", func() bool { return idle(p) })
+	if !idle(f.connect("phone-1", nil, health(1))) {
+		t.Fatal("a later connection did not say off")
+	}
+	f.m.Enable(true)
+	if idle(f.connect("phone-1", nil, health(1))) {
+		t.Fatal("still off")
+	}
 }

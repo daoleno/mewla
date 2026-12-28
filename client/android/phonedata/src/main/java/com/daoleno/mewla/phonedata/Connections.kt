@@ -1,5 +1,6 @@
 package com.daoleno.mewla.phonedata
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -37,6 +38,39 @@ class Connections(private val read: () -> String?, private val write: (String) -
         write(root.toString())
         return true
     }
+
+    /** Takes note of the kinds the computer can ask for, [said] by itself or known of its time; returns whether that is news. */
+    @Synchronized
+    fun known(computer: String, kinds: List<String>, said: Boolean): Boolean {
+        val entry = computers.optJSONObject(computer) ?: return false
+        if (entry.optJSONArray("knows")?.toString() == JSONArray(kinds).toString() && entry.optBoolean("said") == said) return false
+        entry.put("knows", JSONArray(kinds)).put("said", said)
+        write(root.toString())
+        return true
+    }
+
+    /** The person turned the Extension off, or on again, on the computer; returns whether that is news. */
+    @Synchronized
+    fun turned(computer: String, off: Boolean): Boolean {
+        val entry = computers.optJSONObject(computer) ?: return false
+        if (entry.optBoolean("off") == off) return false
+        entry.put("off", off)
+        write(root.toString())
+        return true
+    }
+
+    /** Whether any computer has [kind] and is not turned off: only then this phone keeps something for it. */
+    @Synchronized
+    fun inUse(kind: String): Boolean =
+        computers.keys().asSequence().any { computers.getJSONObject(it).let { c -> !c.optBoolean("off") && c.optJSONObject("kinds")?.has(kind) == true } }
+
+    /** Whether the computer has said itself what it knows. One put back to an older version keeps the word until it says another. */
+    @Synchronized
+    fun said(computer: String): Boolean = computers.optJSONObject(computer)?.optBoolean("said") == true
+
+    /** Whether the computer can ask for [kind], as far as this phone has heard. */
+    @Synchronized
+    fun knows(computer: String, kind: String): Boolean = computers.optJSONObject(computer)?.optJSONArray("knows")?.let { list -> (0 until list.length()).any { list.getString(it) == kind } } ?: true
 
     /** Whether any computer has [kind]: the system's permission is given back with the last one. */
     @Synchronized

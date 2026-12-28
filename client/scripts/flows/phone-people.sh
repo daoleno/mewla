@@ -64,7 +64,7 @@ connect() { # KIND ANDROID'S-YES
   "$PHONE" tap "$2"; "$PHONE" shows "phone-$1-state" 10
 }
 # TOOL ARGS PICTURE BUTTON: asks as the computer, answers on the phone, and leaves the tool's answer in $said.
-decide() { local out; out="$(mktemp)"; ask "$1" "$2" > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
+decide() { local out; out="$(mktemp)"; ask "$1" "$2" > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
 no='id/button2' yes='id/button1'
 
 if wants contacts; then
@@ -100,6 +100,7 @@ if wants sms; then
   is 'r["total"]==1 and "to" in r["messages"][0]' "$(ask sms_find "{\"query\":\"$text\",\"direction\":\"sent\"}")"
 fi
 if wants call_log; then
+  "$PHONE" tap-scroll '^phone-more$'
   connect call_log '^Allow$|allow_button$'
   is 'r["total"]>=1 and r["calls"][0]["kind"]=="missed"' "$(ask calls_find '{"kind":"missed"}')"
   is '[c["seconds"] for c in r["calls"]][:2]==[0,185]' "$(ask calls_find "{\"who\":\"+$number\"}")"

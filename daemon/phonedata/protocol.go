@@ -20,6 +20,7 @@ const (
 	TypeResult     = "result"     // phone -> daemon, answers one request
 	TypeRequest    = "request"    // daemon -> phone
 	TypeDisconnect = "disconnect" // daemon -> phone: the person turned kinds off on this side
+	TypeComputer   = "computer"   // daemon -> phone, once the line is up: what this computer is
 )
 
 // Kinds of phone data. A new one is a name here, its tools and their handlers in this package, and a Kind in the App.
@@ -34,7 +35,6 @@ const (
 	KindFiles         = "files"
 	KindNotifications = "notifications"
 	KindAppUse        = "app_use"
-	KindApps          = "apps"
 )
 
 // Result codes, in Result.Code when OK is false.
@@ -110,6 +110,14 @@ type Result struct {
 type Disconnect struct {
 	Type  string   `json:"type"`
 	Kinds []string `json:"kinds"`
+}
+
+// Computer tells the phone which kinds this computer knows: its row says so when a newer App has more. An older App ignores it.
+type Computer struct {
+	Type  string   `json:"type"`
+	Kinds []string `json:"kinds"`
+	// Off: the person switched the Extension off here, so the phone keeps nothing for this computer.
+	Off bool `json:"off"`
 }
 
 // Error is a refusal or failure with a Code; its message is written for the agent that asked.

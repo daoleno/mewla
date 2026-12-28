@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Extensions, Phone: notifications, files, app use and installed apps. Each is switched on in a page of Android's settings (installed
-# apps by the tap alone) and answered from invented notifications and files. A reply, a cleared notification and a deleted file are
+# Extensions, Phone: notifications, files and app use. Each is switched on in a page of Android's settings and answered from invented notifications and files. A reply, a cleared notification and a deleted file are
 # asked on the phone first. A notification that was swiped away is still told of; Disconnect deletes what the phone kept.
 # lane-only: it asks as the computer, through the lane's daemon, and reads the app's own files as root.
 # Needs a Dev app with these kinds in it (`phone.sh install`): without, it says so and stops. KEEP=DIR keeps pictures. ONLY="files" runs some.
 set -euo pipefail
-lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}" pkg="${PHONE_PKG:-ai.mewla.preview.debug}" only="${ONLY:-notifications files app_use apps}"
+lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}" pkg="${PHONE_PKG:-ai.mewla.preview.debug}" only="${ONLY:-notifications files app_use}"
 adb() { command adb -s "${ANDROID_SERIAL:?}" "$@"; }
-if ! adb shell dumpsys package "$pkg" | grep -q 'QUERY_ALL_PACKAGES'; then echo "SKIP: this Dev app has no notifications and files in it; run phone.sh install first"; exit 0; fi
+if ! adb shell dumpsys package "$pkg" | grep -q 'MANAGE_EXTERNAL_STORAGE'; then echo "SKIP: this Dev app has no notifications and files in it; run phone.sh install first"; exit 0; fi
 ctl() { env -i HOME="$lane/home" PATH="$PATH" "$lane/mewla" connections "$1" --state-dir "$lane/state" "${@:2}"; }
 account() { ctl list | python3 -I -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["connections"]["accounts"] if a["integration"]=="phone" and a["status"]=="connected"), ""))'; }
 ask() { ctl invoke --id "$(account)" --tool "$1" --args "$2"; }
@@ -18,7 +17,7 @@ of() { python3 -I -c 'import json,sys; r=json.loads(sys.argv[2])["connections"][
 fail() { echo "$*" >&2; exit 1; }
 wants() { [[ " $only " == *" $1 "* ]]; }
 picture() { [[ -z "${KEEP:-}" ]] || "$PHONE" shot "$KEEP/$1.png" > /dev/null; }
-decide() { local out; out="$(mktemp)"; ask "$1" "$2" > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
+decide() { local out; out="$(mktemp)"; ask "$1" "$2" > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
 no='id/button2' yes='id/button1' folder=/sdcard/Download/MewlaFlow
 listener="$pkg/com.daoleno.mewla.phonedata.NotificationListener"
 # Android's own switches, off again: a person's Disconnect leaves them on.
@@ -54,7 +53,15 @@ if wants notifications; then
   is 'r["cleared"]==1' "$said"
   is 'r["total"]==1 and "showing" not in r["notifications"][0]' "$(ask notifications_find '{"query":"station friday"}')"
   is '"Parcel" not in [n["title"] for n in r["notifications"]]' "$(ask notifications_find '{"showing":true}')"
-  sleep 4 # it is written down a moment later
+  # With notifications on, Android counts Mewla as busy for good: another kind's permission still goes back once Mewla is left.
+  "$PHONE" tap-scroll '^contacts-connect$'; "$PHONE" tap '^Allow$|allow_button$'; "$PHONE" shows phone-contacts-state 10
+  "$PHONE" tap 'phone-contacts$'; "$PHONE" tap contacts-disconnect; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows contacts-connect
+  adb shell input keyevent HOME
+  for i in $(seq 10); do sleep 2; if adb shell dumpsys package "$pkg" | grep -q 'READ_CONTACTS: granted=false'; then break; fi; done
+  [[ "$i" -lt 10 ]] || fail "Contacts stayed allowed after its Disconnect"
+  adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; "$PHONE" shows 'home-cat|service-page' 20
+  "$PHONE" shows service-page 1 || { "$PHONE" tap home-cat; "$PHONE" tap-scroll '^Extensions$'; "$PHONE" tap-scroll service-phone; }
+  is 'r["total"]==1' "$(ask notifications_find '{"query":"station friday"}')" # kept over the app's own end
   adb root > /dev/null; sleep 2
   adb shell cat "/data/data/$pkg/no_backup/phone-notifications.json" | grep -q 'station until Friday' || fail "the phone did not keep it for the day"
 fi
@@ -74,16 +81,12 @@ if wants files; then
   if adb shell ls "$folder/old.txt" > /dev/null 2>&1; then fail "still there after a yes"; fi
 fi
 if wants app_use; then
+  "$PHONE" tap-scroll '^phone-more$'
   "$PHONE" tap-scroll '^app_use-connect$'; "$PHONE" shows 'usage access|Permit usage' 8; picture app_use-asks
   "$PHONE" tap 'android:id/switch_widget|Permit usage'
   for _ in 1 2 3; do adb shell input keyevent BACK; if "$PHONE" shows phone-app_use-state 3; then break; fi; done
   "$PHONE" shows phone-app_use-state 5 || fail "usage allowed, and the page does not say so"
-  is 'r["today_so_far"] and any(a["package"].startswith("ai.mewla") and a["opened"]>=1 for a in r["days"][-1]["apps"])' "$(ask app_use '{"apps":50}')"
-fi
-if wants apps; then
-  "$PHONE" tap-scroll '^apps-connect$'; "$PHONE" shows phone-apps-state 5
-  is 'any(a["package"].startswith("ai.mewla") and a["from"]=="a file or a computer" for a in r["apps"])' "$(ask apps_find '{"query":"mewla"}')"
-  is 'r["total"]>5 and "next" in r' "$(ask apps_find '{"limit":3}')"
+  is 'r["today_so_far"] and any(a["app"].startswith("Mewla") and a["opened"]>=1 for a in r["days"][-1]["apps"])' "$(ask app_use '{"apps":50}')"
 fi
 picture 9-page
 for kind in $only; do
@@ -93,4 +96,5 @@ done
 [[ ! -e "$lane/state/phone-files" ]] || fail "the files stayed on the computer"
 if wants notifications; then
   if adb shell ls "/data/data/$pkg/no_backup/phone-notifications.json" > /dev/null 2>&1; then fail "the phone still keeps the notifications"; fi
+  if adb shell dumpsys activity services "$listener" | grep -q 'ConnectionRecord'; then fail "Android still hands Mewla every notification"; fi
 fi

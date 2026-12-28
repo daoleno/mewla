@@ -115,4 +115,18 @@ class OnThePhoneTest {
         }
         assertNull(runCatching { tree.file("Download/menu.jpg") }.exceptionOrNull())
     }
+
+    @Test fun oneThatChangesAllTheTimeDoesNotPushTheOthersOut() {
+        val file = java.io.File.createTempFile("notes", ".json").also { it.delete() }
+        val store = NotificationStore(file)
+        store.add(Note("parcel", 1, "Post", "post", "Parcel", "At the station"))
+        for (i in 1..600) store.add(Note("score", 1L + i, "Match", "match", "Score", "goal number $i."))
+        val all = store.all(1000)
+        assertEquals(21, all.size)
+        assertTrue(all.any { it.title == "Parcel" } && all.any { "600." in it.text })
+        java.io.File(file.path + ".next").writeText("[")
+        store.write()
+        store.forget()
+        assertTrue(!file.exists() && !java.io.File(file.path + ".next").exists())
+    }
 }

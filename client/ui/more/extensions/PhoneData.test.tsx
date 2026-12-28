@@ -93,12 +93,16 @@ describe("Extensions, Phone", () => {
     expect(p.box.calls).toContainEqual(["open", { kind: "photos", page: "permissions" }]);
   });
 
-  test("each kind is in its group, and says on its sheet what it lets agents do beside reading", async () => {
+  test("the kinds wanted less often are behind More, and a sheet says on its sheet what it lets agents do beside reading", async () => {
     const sms: Kind = { kind: "sms", state: "connected", allowed: ["messages"], background: true };
     const p = phone(on, { others: [photos, sms, { kind: "call_log", state: "off", allowed: [], background: true }] });
     const app = await open(HARNESS, p.options);
     await app.waitFor("id:phone-sms-state");
-    expect(app.texts().filter((text) => ["People", "SMS", "Call log", "Your day", "Health", "Media and files", "Photos", "Your data"].includes(text))).toEqual(["People", "SMS", "Call log", "Your day", "Health", "Media and files", "Photos", "Your data"]);
+    const rows = () => app.texts().filter((text) => ["SMS", "Call log", "Health", "Photos", "More", "Your data"].includes(text));
+    expect(rows()).toEqual(["SMS", "Health", "Photos", "More", "Your data"]);
+    await app.press("id:phone-more");
+    await app.waitFor("id:phone-call_log");
+    expect(rows()).toEqual(["SMS", "Health", "Photos", "Call log", "Your data"]);
     // Nothing of what is in the sheet is on the row.
     expect(app.texts().join(" ")).not.toContain("codes");
     await app.press("id:phone-sms");
@@ -153,6 +157,16 @@ describe("Extensions, Phone", () => {
     await app.press("text:Unlock");
     await app.wait(50);
     expect(p.box.calls).toContainEqual(["open", { kind: "sms", page: "permissions" }]);
+  });
+
+  test("a computer from before a kind is said to need an update, and the kind can be let go", async () => {
+    const p = phone({ kind: "sms", state: "old_computer", allowed: ["messages"], background: true });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-sms");
+    expect(app.texts().some((t) => /^Update Mewla on .+ first$/.test(t))).toBe(true);
+    await app.press("id:phone-sms");
+    await app.waitFor("id:sms-disconnect");
+    expect(app.texts()).not.toContain("Mewla may read");
   });
 
   test("a refused sheet leaves it off", async () => {

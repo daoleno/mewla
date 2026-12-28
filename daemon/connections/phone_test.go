@@ -21,7 +21,11 @@ type fakePhone struct {
 
 func (f *fakePhone) OnChange(change func([]phonedata.Connected)) { f.change = change; change(nil) }
 func (f *fakePhone) Drop(...string)                              { f.dropped++ }
-func (f *fakePhone) ForgetCopies()                               { f.forgot++ }
+func (f *fakePhone) Enable(on bool) {
+	if !on {
+		f.forgot++
+	}
+}
 func (f *fakePhone) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	if f.block != nil {
 		<-f.block

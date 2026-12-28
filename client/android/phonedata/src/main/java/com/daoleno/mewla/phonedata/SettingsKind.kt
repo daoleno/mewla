@@ -7,15 +7,12 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * A kind Android gives on a page of its settings, not with a question: the person switches Mewla on there. An app cannot
  * give such an access back, so after Disconnect Mewla does not use it, and the page says that Android still has it on.
  */
-abstract class SettingsKind(final override val name: String, private val part: String, private val lockedSince: Int? = null) : DataKind {
+abstract class SettingsKind(final override val name: String, private val part: String, private val lockedSince: Int? = null) : ToolKind() {
     final override val returnable get() = false
 
     protected open fun offered(context: Context): Boolean = true
@@ -46,8 +43,6 @@ abstract class SettingsKind(final override val name: String, private val part: S
 
     final override suspend fun giveBack(context: Context) = Unit
 
-    override suspend fun look(context: Context): JSONObject = JSONObject()
-
     /** While it is locked its own page would only say so again: the way out is in the app's settings. */
     final override fun open(activity: ComponentActivity, page: String, app: String?) {
         if (!allowed(activity)) return appSettings(activity)
@@ -60,18 +55,6 @@ abstract class SettingsKind(final override val name: String, private val part: S
         }
         appSettings(activity)
     }
-
-    override fun limitMs(args: JSONObject): Long = if (args.optString("op") in ACTS) ACT_MS else super.limitMs(args)
-
-    final override suspend fun answer(context: Context, args: JSONObject, screen: ComponentActivity?): JSONObject = withContext(Dispatchers.IO) {
-        try {
-            answer(context, args.optString("op"), args, screen)
-        } catch (e: SecurityException) {
-            throw Refused(Refused.TAKEN_BACK)
-        }
-    }
-
-    protected abstract suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject
 
     protected fun ofThisApp(context: Context): Uri = Uri.fromParts("package", context.packageName, null)
 }

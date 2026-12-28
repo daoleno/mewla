@@ -63,6 +63,7 @@ type Manager struct {
 	state  saved
 	// forgot counts the times copies were deleted: an answer on its way then is not kept.
 	forgot   int
+	off      bool // the Extension is switched off
 	onChange func([]Connected)
 }
 
@@ -161,6 +162,7 @@ func (m *Manager) Attach(hello Hello, conn Conn) (*Link, error) {
 	if old != nil {
 		old.conn.Close(CloseReplaced, "A newer connection from this phone took this one's place.")
 	}
+	l.sayComputer()
 	m.told(l, stale, changed)
 	return l, nil
 }
@@ -339,14 +341,37 @@ func (m *Manager) Drop(kinds ...string) {
 	}
 }
 
-// ForgetCopies deletes what this computer kept, and leaves everything connected: the Extension was switched off.
-func (m *Manager) ForgetCopies() {
+// Enable follows the Extension's switch. Off deletes what this computer kept and leaves everything connected; the phones
+// hear of it now, or when they next connect, and stop keeping anything for this computer.
+func (m *Manager) Enable(on bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for kind := range m.state.Kinds {
-		m.forgetCopyLocked(kind)
+	if m.off == !on {
+		m.mu.Unlock()
+		return
 	}
-	_ = m.saveLocked()
+	m.off = !on
+	if !on {
+		for kind := range m.state.Kinds {
+			m.forgetCopyLocked(kind)
+		}
+		_ = m.saveLocked()
+	}
+	var links []*Link
+	for _, l := range m.links {
+		links = append(links, l)
+	}
+	m.mu.Unlock()
+	// Its caller may hold a lock of its own, and a phone on a bad network is slow to take a frame.
+	for _, l := range links {
+		go l.sayComputer()
+	}
+}
+
+func (l *Link) sayComputer() {
+	l.m.mu.Lock()
+	off := l.m.off
+	l.m.mu.Unlock()
+	l.send(Computer{Type: TypeComputer, Kinds: AllKinds(), Off: off})
 }
 
 // ForgetDevice is a phone that is no longer paired: its connection and what it had connected end, and its copy is deleted.

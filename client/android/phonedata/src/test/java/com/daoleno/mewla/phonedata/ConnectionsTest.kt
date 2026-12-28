@@ -70,4 +70,32 @@ class ConnectionsTest {
         kept = "{not json"
         assertTrue(open().of("home").isEmpty())
     }
+
+    @Test fun whatTheComputerKnowsIsBelievedUntilItSaysMore() {
+        var kept: String? = null
+        val c = Connections({ kept }, { kept = it })
+        c.connect("one", "sms", 1)
+        assertTrue("unheard, it is not said to be old", c.knows("one", "sms"))
+        assertTrue(c.known("one", listOf("health", "photos"), false))
+        assertFalse(c.knows("one", "sms"))
+        assertFalse("said twice is no news", c.known("one", listOf("health", "photos"), false))
+        assertTrue(c.known("one", listOf("health", "photos", "sms"), true))
+        assertTrue(c.knows("one", "sms") && c.said("one"))
+        assertTrue(Connections({ kept }, { kept = it }).said("one"))
+    }
+
+    @Test fun turnedOffOnTheComputerNothingIsKeptForIt() {
+        var kept: String? = null
+        val c = Connections({ kept }, { kept = it })
+        c.connect("one", "notifications", 1)
+        assertTrue(c.inUse("notifications") && !c.inUse("sms"))
+        assertTrue(c.turned("one", true))
+        assertFalse(c.turned("one", true))
+        // Still connected, also after a restart: only not in use.
+        val again = Connections({ kept }, { kept = it })
+        assertTrue("notifications" in again.of("one") && again.anywhere("notifications") && !again.inUse("notifications"))
+        again.connect("two", "notifications", 2)
+        assertTrue("another computer uses it", again.inUse("notifications"))
+        assertTrue(again.turned("one", false) && again.inUse("notifications"))
+    }
 }

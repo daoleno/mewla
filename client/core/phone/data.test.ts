@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { allowedShare, couldShare, GROUPS, groupedKinds, KINDS, parsePhoneKinds, parsePhoneLook, sharedBy } from "./data";
+import { allowedShare, couldShare, KINDS, pageKinds, parsePhoneKinds, parsePhoneLook, sharedBy } from "./data";
 import { phoneLinkTarget } from "./link";
 
 const NOW = Date.parse("2026-03-10T12:00:00Z");
@@ -50,14 +50,17 @@ describe("the phone's data", () => {
     expect(allowedShare({ ...place, kind: "sms", allowed: ["messages"] })).toBe("All");
   });
 
-  test("the page's groups hold every kind once, in the page's order, whatever order the phone names them in", () => {
+  test("the page shows what is wanted most, and what is connected; the rest is behind More", () => {
     const every = Object.keys(KINDS).map((kind) => ({ kind, state: "off" as const, allowed: [], background: true }));
-    const groups = groupedKinds([...every].reverse());
-    expect(groups.map((g) => g.title)).toEqual(Object.values(GROUPS).filter((title) => groups.some((g) => g.title === title)));
-    expect(groups.flatMap((g) => g.kinds.map((k) => k.kind)).sort()).toEqual(Object.keys(KINDS).sort());
-    expect(groups[0]!.kinds.map((k) => k.kind)).toEqual(["contacts", "sms", "call_log"]);
-    // A group with nothing in it is not drawn.
-    expect(groupedKinds([every.find((k) => k.kind === "photos")!]).map((g) => g.title)).toEqual(["Media and files"]);
+    const names = (kinds: { kind: string }[]) => kinds.map((k) => k.kind);
+    const off = pageKinds([...every].reverse());
+    expect(names(off.front)).toEqual(["notifications", "sms", "contacts", "calendar", "location", "health", "photos", "files"]);
+    expect(names(off.more)).toEqual(["call_log", "app_use"]);
+    for (const state of ["connected", "taken_back", "old_computer"] as const) {
+      const on = pageKinds(every.map((k) => (k.kind === "call_log" ? { ...k, state } : k)));
+      expect(names(on.front).at(-1)).toBe("call_log");
+      expect(names(on.more)).toEqual(["app_use"]);
+    }
   });
 
   test("its link goes to the same computer as Phone use's, on its own path", () => {

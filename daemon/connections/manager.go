@@ -752,8 +752,8 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 	}
 	if r.Account.Integration == "phone" && m.phone != nil {
 		switch q.Action {
-		case "disable":
-			m.phone.ForgetCopies()
+		case "enable", "disable":
+			m.phone.Enable(q.Action == "enable")
 		case "disconnect":
 			m.phone.Drop()
 		}

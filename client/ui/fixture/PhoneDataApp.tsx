@@ -25,7 +25,6 @@ phoneKinds.set([
   { kind: "files", state: "off", allowed: [], background: true },
   { kind: "notifications", state: "connected", allowed: ["notifications"], background: true },
   { kind: "app_use", state: "off", allowed: [], background: true },
-  { kind: "apps", state: "off", allowed: [], background: true },
 ]);
 phoneLooks.set({
   health: {
