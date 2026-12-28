@@ -490,8 +490,8 @@ when you ask for one.
 Off until you turn it on in **Settings → Labs → Feed**. A round has five steps,
 and only one of them can use the web.
 
-- **What is read at home:** Brain's notes, what you wrote to Brain lately, the
-  cards you had and what you did with them, and what you said about the feed.
+- **What is read at home:** Brain's notes, what you wrote to Brain lately, your
+  calendar and open Works, the cards you had and what you did with them, and what you said about the feed.
   Your agent reads this without the web and writes down topics to look for, and
   apart from them why each one is for you. It goes to that agent's model
   provider, as any message to Brain does.

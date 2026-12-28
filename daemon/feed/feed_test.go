@@ -565,3 +565,45 @@ func TestAPagesWordsAreHeldAgainstNamesToo(t *testing.T) {
 		t.Errorf("%q", hinted)
 	}
 }
+
+func TestWhatBrainLearnedStandsApartAndTakenBackStaysAway(t *testing.T) {
+	r := newRig(t)
+	_ = r.Set(true)
+	say := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	say(r.Store.Say("Less sport", noon))
+	say(r.Store.Wish("More about  kettles", "They asked three times", noon.Add(time.Minute)))
+	say(r.Store.Wish("more about kettles", "Again", noon.Add(2*time.Minute)))
+	if r.Store.Wish("More tea", "", noon) == nil {
+		t.Error("a wish without what it was learned from was kept")
+	}
+	if view, _ := r.View(); len(view.Said) != 2 || view.Said[1].Text != "More about kettles" || view.Said[1].Why != "They asked three times" {
+		t.Errorf("%+v", view.Said)
+	}
+	round := r.make(t)
+	say(r.Store.Keep(round))
+	if !strings.Contains(r.read.asked, "What they said about the feed, the latest last\n- 2030-03-06: Less sport\n\n# What their agent learned of their taste, and what from\n- 2030-03-06: More about kettles (They asked three times)") {
+		t.Error(r.read.asked)
+	}
+	say(r.Store.Unsay(noon.Add(time.Minute)))
+	if r.Store.Wish("More about kettles", "Once more", noon) == nil {
+		t.Error("learned again what they took back")
+	}
+	say(r.Store.Say("More about kettles", noon.Add(time.Hour)))
+	r.make(t)
+	if !strings.Contains(r.read.asked, "they took back: it is not so\n- More about kettles") || !strings.Contains(r.read.asked, ": More about kettles\n") {
+		t.Error(r.read.asked)
+	}
+	for i := range saidKept + learnedKept + 5 {
+		say(r.Store.Say(fmt.Sprint("Theirs ", i), noon))
+		say(r.Store.Wish(fmt.Sprint("Learned ", i), "x", noon))
+	}
+	kept, _ := r.Store.now()
+	if learned := len(kept.learned()); learned != learnedKept || len(kept.Said)-learned != saidKept {
+		t.Errorf("%d learned of %d", learned, len(kept.Said))
+	}
+}

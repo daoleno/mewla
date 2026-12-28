@@ -265,7 +265,12 @@ below. Brain's cat then lies on the message box instead of in the header, and
   chat too. The other buttons save the card, share its headline and link, or ask
   for less like it.
 - The bookmark at the top shows what you saved. The button beside it takes what
-  you want more or less of. You can tell Brain that too.
+  you want more or less of. You can tell Brain that too. The list there also has
+  what Brain learned of your taste by itself, with what it learned it from. Tap
+  one to say it another way; its × takes it back, and Brain does not learn it
+  again by itself.
+- A task in your Calendar that gathers news for you again and again counts as an
+  interest.
 - A site you like to read, such as Hacker News, is read as it is that day, and a
   card can say in a few words what its discussion is about.
 - The first round is there about when you usually start. The next is made as you

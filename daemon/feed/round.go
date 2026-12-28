@@ -696,11 +696,21 @@ func readerPrompt(in Input, kept state, today time.Time) string {
 			fmt.Fprintf(&b, "\n# %s\n%s\n", title, strings.Join(lines, "\n"))
 		}
 	}
-	var said, before, asked []string
+	var said, learned, back, before, asked []string
 	for _, s := range kept.Said {
-		said = append(said, "- "+s.At.Format(time.DateOnly)+": "+tidy(s.Text))
+		line := "- " + s.At.Format(time.DateOnly) + ": " + tidy(s.Text)
+		if s.Why == "" {
+			said = append(said, line)
+		} else {
+			learned = append(learned, line+" ("+tidy(s.Why)+")")
+		}
+	}
+	for _, s := range kept.TakenBack {
+		back = append(back, "- "+tidy(s.Text))
 	}
 	section("What they said about the feed, the latest last", said)
+	section("What their agent learned of their taste, and what from", learned)
+	section("What their agent took for their taste and they took back: it is not so", back)
 	for _, card := range shownLately(kept, today) {
 		did := []string{}
 		for _, d := range []struct {

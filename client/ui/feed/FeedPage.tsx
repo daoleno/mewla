@@ -1,7 +1,7 @@
-import { cleanup, effect, keymap, lifecycle, List, platform, signal, Text, untracked, View, type ListRef, type Signal } from "nsh";
+import { cleanup, effect, keymap, lifecycle, List, platform, Scroll, signal, Text, untracked, View, type ListRef, type Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { feedNearEnd, feedRows, feedTalk, type FeedCard, type FeedRow } from "../../core/feed/feed";
+import { feedNearEnd, feedRows, feedTalk, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
 import { motion } from "../../core/motion/tokens";
 import { formatDateDividerLabel } from "../../core/timeline/dates";
 import { Composer, composerEdits, createComposerText } from "../chat/Composer";
@@ -11,6 +11,7 @@ import { brainPicture, brainRows } from "../home/Home";
 import { Icon, type IconName } from "../kit/Icon";
 import { derived } from "../kit/derived";
 import { EmptyState, SectionLabel } from "../kit/kit";
+import { PRESS, PRESSED } from "../kit/press";
 import { Toast } from "../kit/Toast";
 import { PetSprite } from "../pets/PetSprite";
 import { brainChat, brainThread, connection, current } from "../session";
@@ -179,11 +180,16 @@ function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void })
   );
 }
 
+/** The wishes shown at once, about four and a half: the rest scroll. */
+const SAID_HEIGHT = 244;
+
 /** Brain's message box at the page's foot, with the card on it, or for what to bring more or less of with what was said before. */
 function Foot(props: { card: () => FeedCard | null; close: () => void; over: Signal<number>; active: () => boolean }) {
   const text = createComposerText(() => null);
   composerEdits.set(text, { open: () => true, cancel: props.close });
   const busy = signal(false);
+  /** The wish being said another way: it goes when the new words are kept. */
+  const changing = signal("");
   const send = (words: string): false | void => {
     const card = untracked(props.card);
     if (card) {
@@ -196,7 +202,11 @@ function Foot(props: { card: () => FeedCard | null; close: () => void; over: Sig
     busy.set(true);
     void tellFeed(words.trim()).then((kept) => {
       busy.set(false);
-      if (kept) text.clear();
+      if (!kept) return;
+      const before = untracked(changing);
+      changing.set("");
+      text.clear();
+      if (before) void takeBack(before);
     });
     return false;
   };
@@ -208,25 +218,30 @@ function Foot(props: { card: () => FeedCard | null; close: () => void; over: Sig
     <Composer over={props.over} text={text} autoFocus placeholder={() => (about() ? "Ask Brain" : "More of, less of…")}
       canSend={() => !busy() && (about() ? Boolean(brainChat()) : connection() === "connected")} onSend={send}
       disabled={() => !current()} running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}} active={props.active}>
-      <If when={about()} else={<Said close={props.close} />}>{(work) => <AboutWorkChip wide work={work} onRemove={props.close} />}</If>
+      <If when={about()} else={<Said close={props.close} changing={changing} onChange={(one) => { changing.set(one.at); text.set(one.text); }} />}>{(work) => <AboutWorkChip wide work={work} onRemove={props.close} />}</If>
     </Composer>
   );
 }
 
-/** What the person said before about the feed, each one with the way to take it back. */
-function Said(props: { close: () => void }) {
+/** What the person said about the feed, and what Brain learned of their taste and from what, the latest first: a tap says one another way, its × takes it back. */
+function Said(props: { close: () => void; changing: () => string; onChange: (one: FeedSaid) => void }) {
   return (
     <View testID="feed-said-list" class="mb-2 overflow-hidden rounded-(--radius-group) border border-border bg-sheet-surface">
       <View class="flex-row items-center pl-4">
         <Text class="flex-1 text-sub font-semibold text-foreground">More or less of</Text>
         <Button testID="feed-steer-close" accessibilityLabel="Close" onPress={props.close} class="size-11 items-center justify-center active:opacity-70"><Icon name="close" size={16} tone="soft" /></Button>
       </View>
-      <Each of={feed()?.said.slice(-4) ?? []} key={(one) => one.at}>{(one) => (
-        <View testID="feed-said" class="min-h-[44px] flex-row items-center border-t border-border pl-4">
-          <Text class="min-w-0 flex-1 py-2.5 text-body text-foreground">{one().text}</Text>
-          <Button testID="feed-unsay" accessibilityLabel={`Take back: ${one().text}`} onPress={() => void takeBack(untracked(one).at)} class="size-11 items-center justify-center active:opacity-70"><Icon name="close" size={16} tone="soft" /></Button>
-        </View>
-      )}</Each>
+      <Scroll keyboardShouldPersistTaps="always" style={{ maxHeight: SAID_HEIGHT }}>
+        <Each of={(feed()?.said ?? []).toReversed()} key={(one) => one.at}>{(one) => (
+          <View testID="feed-said" class={`min-h-[44px] flex-row items-center border-t border-border pl-4 ${props.changing() === one().at ? "bg-accent" : ""}`}>
+            <Button testID="feed-said-change" accessibilityLabel={`Change: ${one().text}`} onPress={() => props.onChange(untracked(one))} style={PRESS} activeStyle={PRESSED} class="min-w-0 flex-1 gap-0.5 py-2.5 active:opacity-70">
+              <Text class="text-body text-foreground">{one().text}</Text>
+              <If when={one().why}><Text testID="feed-said-brain" class="text-caption text-muted-foreground">{`Brain: ${one().why}`}</Text></If>
+            </Button>
+            <Button testID="feed-unsay" accessibilityLabel={`Take back: ${one().text}`} onPress={() => void takeBack(untracked(one).at)} class="size-11 items-center justify-center active:opacity-70"><Icon name="close" size={16} tone="soft" /></Button>
+          </View>
+        )}</Each>
+      </Scroll>
     </View>
   );
 }

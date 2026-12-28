@@ -205,6 +205,21 @@ describe("the Feed", () => {
     expect(asked(app).filter((one) => one.action === "card").map((one) => one.did)).toEqual(["save", "less", "more"]);
   });
 
+  test("what Brain learned stands there as Brain's, and a wish said another way takes the place of the one before", async () => {
+    const app = await scene();
+    await openFeed(app);
+    await app.press("id:feed-steer");
+    await app.waitFor("Brain: asked for it every morning, and never opened the digest", { timeout: 5_000 });
+    await app.press("label:Change: More about trains, less about phones");
+    await app.wait(300);
+    await app.type("id:composer", " or films");
+    await app.press("id:send");
+    await app.wait(800);
+    const told = asked(app).filter((one) => ["say", "unsay"].includes(String(one.action))).map((one) => one.text ?? one.action);
+    expect(told).toEqual(["More about trains, less about phones or films", "unsay"]);
+    expect([app.shows("label:Change: More about trains, less about phones"), app.shows("label:Change: More about trains, less about phones or films"), app.shows("id:feed-said-brain")]).toEqual([false, true, true]);
+  });
+
   test("what the person says about it is kept there and taken back; what the computer refuses is said and undone", async () => {
     const app = await scene();
     await openFeed(app);
