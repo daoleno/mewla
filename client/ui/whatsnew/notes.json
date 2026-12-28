@@ -18,7 +18,8 @@
         }
       ],
       "fixes": [
-        "An answer to Brain's question shows as your answer, with the question quoted above it."
+        "An answer to Brain's question shows as your answer, with the question quoted above it.",
+        "Brain's chat no longer fills with a card for each step of a Worker; finished Works still show."
       ]
     },
     {
