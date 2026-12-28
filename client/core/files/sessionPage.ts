@@ -76,7 +76,7 @@ function sessionPageGrantError(status: number): string {
     case 409:
       return "The Session or file changed before the page could open. Refresh and try again.";
     case 413:
-      return "This page is too big to show here (over 64 MB). Download it to open it in a browser.";
+      return "This page is too big to show here. Download it to open it in a browser.";
     case 415:
       return "This file is not an HTML page.";
     default:

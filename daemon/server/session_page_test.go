@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -455,6 +456,9 @@ func TestSessionPageStreamsAFilmOfAnySize(t *testing.T) {
 	if _, err := io.Copy(want, source); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing is read whole: serving the film allocates a small part of its size.
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	download, err := http.Get(url + "?disposition=attachment&filename=My%20film.mp4")
 	if err != nil {
 		t.Fatal(err)
@@ -464,6 +468,10 @@ func TestSessionPageStreamsAFilmOfAnySize(t *testing.T) {
 	written, err := io.Copy(sum, download.Body)
 	if err != nil || download.StatusCode != http.StatusOK || written != size || !bytes.Equal(sum.Sum(nil), want.Sum(nil)) {
 		t.Fatalf("download: status=%d bytes=%d err=%v", download.StatusCode, written, err)
+	}
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 32<<20 {
+		t.Fatalf("download: %d bytes allocated for a %d byte film", allocated, size)
 	}
 	if got := download.Header.Get("Content-Disposition"); got != `attachment; filename="My film.mp4"` {
 		t.Fatalf("download: Content-Disposition=%q", got)
