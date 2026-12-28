@@ -9,7 +9,7 @@
 | keywords.txt | 100 characters, commas without spaces |
 | description.txt | 4000 characters |
 
-Subtitle: "Run AI agents from your phone", because the subtitle counts for search and the slogan is already the first picture's headline. The other candidate: "Naps all day. Ships all night." (exactly 30).
+Subtitle: "A personal AI agent you own", because the subtitle counts for search and the slogan is already the first picture's headline. The other candidate: "Naps all day. Ships all night." (exactly 30).
 
 Keywords: no agent, model or other company's names (trademarks, guideline 2.3.7), and no word that the name or subtitle already has. The description names agents as the landing page does.
 
