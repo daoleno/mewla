@@ -452,6 +452,10 @@ says, once for every kind, where the data goes.
 - **Disconnect** ends it for that computer. Android takes the permission back a
   few seconds after you leave Mewla, which closes the app. On Android 12 and
   older, take it back in Android's settings. Answers already in your chats stay.
+- **Off, and needed for something you asked Brain?** Its answer has a button, such
+  as **Connect SMS**. On your Android phone it opens that row; you connect it
+  there, and Brain goes on with what you asked. Tap **Not needed**, or say no to
+  Android, and Brain does not offer that row again; you can still connect it here.
 - **Update Mewla on your computer first** under a row means that the app has a
   kind the computer does not know yet.
 - If you take the permission back in Android's settings, the page says so and

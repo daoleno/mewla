@@ -60,6 +60,7 @@ func (s *Store) readAsks() {
 			return
 		}
 	}
+	s.checkConnects(replies)
 	workAsks, changed, err := s.asks.Read(replies, end)
 	if err != nil {
 		// The cursor stays: the next reply reads these again.
@@ -69,6 +70,7 @@ func (s *Store) readAsks() {
 	for _, block := range workAsks {
 		s.settleWorkQuestion(block)
 	}
+	s.connectsSettled(replies)
 	if changed {
 		s.broadcastWorkChange("")
 	}
@@ -235,7 +237,11 @@ func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDispositio
 	if answer.Text == "" {
 		return item, ExternalInputNotSubmitted, fmt.Errorf("an answer needs words")
 	}
-	receipt := "ask-answer:" + item.ID + ":" + firstNonEmpty(strings.TrimSpace(answer.RequestID), uuid.NewString())
+	return s.answerAsk(item, answer.Text, "ask-answer:"+item.ID+":"+firstNonEmpty(strings.TrimSpace(answer.RequestID), uuid.NewString()))
+}
+
+// answerAsk sends text to Brain as item's answer under receipt, and closes item once Brain has it.
+func (s *Service) answerAsk(item asks.Ask, text, receipt string) (asks.Ask, ExternalInputDisposition, error) {
 	if item.State != asks.Open {
 		if threadID, err := s.store.ChatThreadID(); err == nil {
 			if _, sent, err := s.store.BrainInputAdmission(receipt, threadID); err == nil && sent {
@@ -249,15 +255,15 @@ func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDispositio
 	if len(item.Places) > 0 {
 		askedIn = item.Places[len(item.Places)-1].MessageID
 	}
-	admission, submitErr := s.submitExternalUserInput(receipt, answerHead(item)+answer.Text, "",
-		WorkInput{AskID: item.ID, AskedIn: askedIn, Text: question + "\n" + answer.Text})
+	admission, submitErr := s.submitExternalUserInput(receipt, answerHead(item)+text, "",
+		WorkInput{AskID: item.ID, AskedIn: askedIn, Text: question + "\n" + text})
 	if submitErr != nil || admission == ExternalInputNotSubmitted {
 		if submitErr == nil {
 			submitErr = ErrAskNotAnswered
 		}
 		return item, admission, submitErr
 	}
-	closed, err := s.store.asks.End(item.ID, asks.Answered, answer.Text, s.nowUTC())
+	closed, err := s.store.asks.End(item.ID, asks.Answered, text, s.nowUTC())
 	if errors.Is(err, asks.ErrClosed) {
 		err = nil // Brain settled it while the answer was on its way
 	}
@@ -277,6 +283,9 @@ func (s *Service) DismissAsk(id string) (asks.Ask, error) {
 			return item, nil
 		}
 		return item, err
+	}
+	if offers := s.store.offers(); item.Connect != "" && offers != nil {
+		offers.Refuse(item.Connect)
 	}
 	s.store.broadcastWorkChange("")
 	return item, nil

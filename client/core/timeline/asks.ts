@@ -20,6 +20,8 @@ export interface BrainAsk {
   question: string;
   choices?: string[];
   recommended?: string;
+  /** The kind of phone data its button opens on the phone (core/phone/data.ts KINDS); the computer sets it, never the reply's words. */
+  connect?: string;
   work_id?: string;
   thread_id?: string;
   /** The blocks that ask it, oldest first, and the ones that settled it: a reply's id and the block's place in it. */
@@ -94,7 +96,7 @@ function runs(text: string): Run[] {
 }
 
 export function parseAsk(info: string, source: string): AskBlock {
-  const words = info.trim().split(/\s+/).slice(1).filter((word) => !/^work=/i.test(word));
+  const words = info.trim().split(/\s+/).slice(1).filter((word) => !/^(?:work|connect)=/i.test(word));
   const settled = words.some((word) => word.toLowerCase() === "settled");
   const id = words.find((word) => word.toLowerCase() !== "settled" && word.toLowerCase() !== "todo");
   const lines = source.split("\n").map((line) => line.trim()).filter((line) => line && !STRAY_FENCE.test(line));

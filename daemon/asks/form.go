@@ -61,7 +61,9 @@ type Block struct {
 	Settled bool
 	Answer  string
 	// Todo is something only the person can do: an ask without answers.
-	Todo        bool
+	Todo bool
+	// Connect is a kind of phone data the person is asked to connect: its button opens that kind on their phone.
+	Connect     string
 	WorkID      string
 	Question    string
 	Choices     []string
@@ -158,7 +160,10 @@ func parse(info string, lines []string) Block {
 	var block Block
 	for _, word := range strings.Fields(info) {
 		value, isWork := strings.CutPrefix(word, "work=")
+		connect, isConnect := strings.CutPrefix(word, "connect=")
 		switch {
+		case isConnect:
+			block.Connect = strings.Trim(connect, `"'`)
 		case isWork:
 			block.WorkID = strings.Trim(value, `"'`)
 		case strings.EqualFold(word, "settled"):

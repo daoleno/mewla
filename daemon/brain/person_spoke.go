@@ -7,9 +7,10 @@ import (
 )
 
 // machineReceiptPrefixes name the inputs to Brain that no person wrote:
-// Watch's problems (watch:) and an outside agent's request (agent:). Every
+// Watch's problems (watch:), an outside agent's request (agent:) and phone
+// data that was connected (connectedReceipt). Every
 // other admission is a person's: the app's chat, a Work's answer, a channel.
-var machineReceiptPrefixes = []string{"watch:", "agent:"}
+var machineReceiptPrefixes = []string{"watch:", "agent:", connectedReceipt}
 
 // heldReviewReasons are the machine's own alerts Brain does not take before a
 // person has written to it on this computer: an empty Brain thread on a first

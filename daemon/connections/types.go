@@ -205,6 +205,8 @@ type Request struct {
 	// never read from the wire), and only a tool Mewla has reviewed, on the
 	// service's own endpoint, runs this way.
 	Own bool `json:"-"`
+	// Brain marks a call of Brain's own, which can offer the person a kind of phone data that is off. Only the daemon sets it.
+	Brain bool `json:"-"`
 }
 
 type Match struct {

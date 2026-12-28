@@ -34,8 +34,8 @@ export interface FakeDaemonState {
   closed_work?: Record<string, unknown>[];
   /** The `computers` message (WIRE §5) without its type: the other computers as this one sees them. */
   computers?: Record<string, unknown>;
-  /** Extensions (`connections`): each `connection_request` answered as the computer does (`connections_result`), or `{ error }`. */
-  connections?: (request: Record<string, unknown>) => Record<string, unknown> | { error: string };
+  /** Extensions (`connections`): each `connection_request` answered as the computer does (`connections_result`), or `{ error }`; an object is the answer to every one (a test's host params carry no function). */
+  connections?: ((request: Record<string, unknown>) => Record<string, unknown> | { error: string }) | Record<string, unknown>;
   /**
    * Brain's history by thread, each thread's rows oldest first (conversation events with `timestamp`): `brain_history_search`
    * finds the rows holding every term (newest first, marked segments) and `brain_history_page` answers rows around one,
@@ -284,7 +284,8 @@ export class FakeDaemon {
     const canned = this.state.replies?.[frame.type];
     if (canned) return reply(canned.type, canned);
     if (frame.type === "connections" && this.state.connections) {
-      const answer = this.state.connections(frame.connection_request as Record<string, unknown>);
+      const { connections } = this.state;
+      const answer = typeof connections === "function" ? connections(frame.connection_request as Record<string, unknown>) : connections;
       return "error" in answer && typeof answer.error === "string" ? fail(answer.error) : reply("connections_result", { connections: answer });
     }
     if (frame.type === "brain_history_search" && this.state.history) return reply("brain_history_search", historySearch(this.state.history, frame));

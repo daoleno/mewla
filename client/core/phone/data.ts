@@ -100,6 +100,12 @@ const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const STATES: readonly string[] = ["off", "connected", "taken_back", "old_computer", "locked", "update", "unsupported"];
 
+/** The kind a `mewla://phone-data/<kind>` link opens on the Phone page; null for any other link. Anyone can open such a link: it shows the kind, and connects nothing. */
+export function phoneKindOfLink(url: string): string | null {
+  const kind = /^mewla:\/\/phone-data\/([a-z_]+)\/?$/.exec(url.trim())?.[1];
+  return kind && Object.hasOwn(KINDS, kind) ? kind : null;
+}
+
 /** The kinds this app knows, as the host says them; null for an answer that is none. */
 export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
   const status = record(value);

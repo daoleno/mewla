@@ -199,7 +199,7 @@ func (m *Manager) photosLook(ctx context.Context, raw map[string]any) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"pictures": files, "deleted_after": "a day"}, nil
+	return map[string]any{"pictures": files, "deleted_after": "a day", "notice": OutsideNotice}, nil
 }
 
 func (m *Manager) photosOriginal(ctx context.Context, raw map[string]any) (any, error) {
@@ -207,7 +207,7 @@ func (m *Manager) photosOriginal(ctx context.Context, raw map[string]any) (any, 
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"files": files, "deleted_after": "a day"}, nil
+	return map[string]any{"files": files, "deleted_after": "a day", "notice": OutsideNotice}, nil
 }
 
 // photoFiles brings each file here. One that fails says why in its place; when none came, that is the call's error.

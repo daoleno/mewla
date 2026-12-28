@@ -149,7 +149,11 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		if req.ConnectionRequest == nil {
 			return control.ErrorResponse("invalid_request", "Plugin request is required")
 		}
-		result, err := a.connections.Handle(context.Background(), *req.ConnectionRequest)
+		q := *req.ConnectionRequest
+		if session := callerSession(req); session != "" && a.brainService != nil {
+			q.Brain = session == a.brainService.CurrentHostSessionID()
+		}
+		result, err := a.connections.Handle(context.Background(), q)
 		if err != nil {
 			return control.ErrorResponse("plugin_request_failed", err.Error())
 		}

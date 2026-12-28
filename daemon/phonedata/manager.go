@@ -30,7 +30,9 @@ const (
 type Options struct {
 	Dir string
 	// Wake asks the App on that paired device to connect (a data-only push); nil or an error means it cannot be asked.
-	Wake       func(device string) error
+	Wake func(device string) error
+	// Paired says whether an Android phone is paired at all; nil: yes.
+	Paired     func() bool
 	Now        func() time.Time
 	AnswerWait time.Duration
 	WakeWait   time.Duration
@@ -49,8 +51,12 @@ type saved struct {
 	// Dropped is when the person turned a kind off on this side: a phone that still names it connected it earlier.
 	Dropped map[string]int64 `json:"dropped,omitempty"`
 	// Off is the Extension switched off. Kept, so that a phone is not woken again for it at every start.
-	Off    bool        `json:"off,omitempty"`
-	Health *healthCopy `json:"health,omitempty"`
+	Off bool `json:"off,omitempty"`
+	// Refused is when the person said no to an offered kind (offer.go).
+	Refused map[string]int64 `json:"refused,omitempty"`
+	// Held is when Brain closed an offer that was not taken.
+	Held   map[string]int64 `json:"held,omitempty"`
+	Health *healthCopy      `json:"health,omitempty"`
 }
 
 // Manager keeps the phones' connections and what is connected.
@@ -64,8 +70,12 @@ type Manager struct {
 	nextID uint64
 	state  saved
 	// forgot counts the times copies were deleted: an answer on its way then is not kept.
-	forgot   int
-	onChange func([]Connected)
+	forgot int
+	// spoke is the person's last message to Brain, heard the last time an agent was given other people's words, offered
+	// when a kind was last let be offered (offer.go). After a start nothing is offered until the person writes.
+	spoke, heard time.Time
+	offered      map[string]time.Time
+	onChange     func([]Connected)
 }
 
 // Open reads what is connected from dir.
@@ -79,7 +89,7 @@ func Open(opts Options) (*Manager, error) {
 	if opts.WakeWait <= 0 {
 		opts.WakeWait = wakeWait
 	}
-	m := &Manager{opts: opts, links: map[string]*Link{}, up: make(chan struct{})}
+	m := &Manager{opts: opts, links: map[string]*Link{}, up: make(chan struct{}), offered: map[string]time.Time{}, heard: opts.Now()}
 	raw, err := os.ReadFile(m.path())
 	if err == nil {
 		err = json.Unmarshal(raw, &m.state)
@@ -92,6 +102,12 @@ func Open(opts Options) (*Manager, error) {
 	}
 	if m.state.Dropped == nil {
 		m.state.Dropped = map[string]int64{}
+	}
+	if m.state.Refused == nil {
+		m.state.Refused = map[string]int64{}
+	}
+	if m.state.Held == nil {
+		m.state.Held = map[string]int64{}
 	}
 	return m, nil
 }
@@ -193,6 +209,8 @@ func (m *Manager) takeKindsLocked(l *Link, kinds []KindState) (stale []string, c
 		if !ok || !same(was, next) {
 			m.state.Kinds[k.Kind] = next
 			delete(m.state.Dropped, k.Kind)
+			delete(m.state.Refused, k.Kind)
+			delete(m.state.Held, k.Kind)
 			changed = true
 		}
 	}
