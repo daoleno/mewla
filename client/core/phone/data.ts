@@ -63,7 +63,6 @@ export const KINDS: Record<string, KindWords> = {
   location: { name: "Location", icon: "navigate", parts: {}, choices: { exact: "Exact", approximate: "Approximate" }, stays: ANSWERS_STAY },
   health: {
     name: "Health",
-   
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
     keptAtMost: "7 days",
@@ -73,7 +72,6 @@ export const KINDS: Record<string, KindWords> = {
   },
   photos: {
     name: "Photos",
-   
     icon: "image",
     parts: { photos: "photos", videos: "videos", places: "places" },
     choices: { chosen: "Selected" },

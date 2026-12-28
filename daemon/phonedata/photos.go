@@ -344,7 +344,10 @@ func (m *Manager) photosDelete(ctx context.Context, raw map[string]any) (any, er
 	data, err := m.askFor(ctx, KindPhotos, photosAsk{Op: "trash", IDs: ids}, deleteWait-10*time.Second)
 	if err != nil {
 		var e *Error
-		if errors.As(err, &e) && (e.Code == CodeOpenApp || e.Code == CodeAway) {
+		if errors.As(err, &e) && e.Code == CodeAway {
+			return nil, &Error{e.Code, "The phone stopped answering. Android's question may still show there, and a yes to it still moves the photos to the trash: look with photos_find before you ask again."}
+		}
+		if errors.As(err, &e) && e.Code == CodeOpenApp {
 			return nil, &Error{e.Code, "Android asks the person on the phone's screen, so Mewla has to be open there. Say which photos would go, ask them to open Mewla, then call again."}
 		}
 		return nil, err

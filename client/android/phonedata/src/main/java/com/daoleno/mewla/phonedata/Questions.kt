@@ -39,7 +39,8 @@ internal object Questions {
                 if (!mine.stands()) question.cancel()
                 question.await()
             }
-            if (!mine.stands()) throw Refused(Refused.NOT_CONNECTED)
+            // Closed also when it stands again: a new line to the same computer does not wait for what the old one asked.
+            if (synchronized(this) { mine.closed } || !mine.stands()) throw Refused(Refused.NOT_CONNECTED)
             return answer
         } catch (e: CancellationException) {
             // Closed by [recheck]; anything else (its time is over) goes on up.
