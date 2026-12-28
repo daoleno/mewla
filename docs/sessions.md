@@ -249,6 +249,46 @@ and a half, and draws itself in the chat.
   suggests one.
 - In a browser, held text shows the browser's own menu, so ask Brain instead.
 
+### Feed (Labs)
+
+With **Settings → Labs → Feed** on, your own agent looks for things in the world
+that are worth your time and puts them in a stream, newest on top, earlier days
+below. Brain's cat then lies on the message box instead of in the header, and
+**a tap on it opens the Feed**, whatever it is doing. On a keyboard, Ctrl J
+(⌘J on a Mac) opens the Feed and goes back.
+
+- When there is something new, the cat fetches a newspaper and sleeps on it. It
+  does so only while Brain has nothing to say and you are not writing, and takes
+  it back once you have looked.
+- Tap a card to open the page it came from. **Discuss** asks Brain about it
+  there, and the words and the answer stay under the card; they are in Brain's
+  chat too. The other buttons save the card, share its headline and link, or ask
+  for less like it.
+- The bookmark at the top shows what you saved. The button beside it takes what
+  you want more or less of. You can tell Brain that too.
+- The first round is there about when you usually start. The next is made as you
+  near the end, or when you pull the stream down; nothing is made while you
+  don't read. A round with little worth showing is short.
+- A round uses your agent's plan or key. **Feed cost** under the switch has the
+  last round and the last 30 days at the agent's list prices, with the steps
+  that failed; a plus means that it was more: a step ran on an agent that gives
+  no price, or was stopped before it answered. A round cut short by a restart
+  goes on from the steps already done. One measured on 28 December 2026 brought
+  17 cards in just over three minutes for $0.90 at list prices, and the next
+  one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards
+  for $0.23 to $0.45.
+- Searching the web needs Claude Code on the computer. The other steps run on
+  Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
+  **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and
+  **Feed writing**.
+- While the switch is off nothing runs, and Brain isn't told that the feed
+  exists. [What leaves your computer](security-and-privacy.md#feed-labs).
+
+While the cat is on the message box, the computer page (computers, Screen,
+Extensions, Settings) is a swipe to the right on Brain's chat, **Brain** in the
+header, or **⋯ → Computer**; holding **Brain** switches computers. With the list
+beside the chat, press the computer's name; its arrow has the other computers.
+
 Tap one of your messages to **Edit** it. With a hardware keyboard, ↑ in the
 empty composer edits your last message and Esc cancels.
 

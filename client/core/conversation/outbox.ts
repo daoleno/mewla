@@ -1,3 +1,4 @@
+import type { AboutWork } from "../timeline/types";
 import { COMPUTER_REFUSED_CODE, PROMPT_OPEN_CODE } from "./pendingUserMessages";
 import type {
   SendAttachment,
@@ -49,7 +50,7 @@ export type OutboxEntry = {
   text: string;
   attachments?: SendAttachment[];
   /** The Work the person attached (Brain chat's Work chip): Brain reads the message framed with it. */
-  work?: { id: string; title: string };
+  work?: AboutWork;
   /** The piece of Brain's thread it answers. */
   reply?: MessageReply;
   createdAt: number;
@@ -69,7 +70,7 @@ export type OutboxEnqueueInput = {
   conversationScopeKey?: string;
   text: string;
   attachments?: SendAttachment[];
-  work?: { id: string; title: string };
+  work?: AboutWork;
   reply?: MessageReply;
 };
 
@@ -98,6 +99,7 @@ export type OutboxTransport = {
       requestId: string;
       workId?: string;
       reply?: MessageReply;
+      feedCardId?: string;
     },
   ): StructuredCommandReceipt;
   /** Drop a connection that is not answering so the client reconnects at once. */
@@ -449,7 +451,7 @@ export class MessageOutbox {
           attachments: entry.attachments,
           conversationScopeKey: entry.conversationScopeKey,
           requestId: entry.id,
-          workId: entry.work?.id,
+          ...(entry.work ? (entry.work.card ? { feedCardId: entry.work.id } : { workId: entry.work.id }) : {}),
           ...(entry.reply ? { reply: entry.reply } : {}),
         },
       );

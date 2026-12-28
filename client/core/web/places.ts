@@ -43,6 +43,7 @@ export function nextWide(previous: { wide: boolean; width: number } | null, wind
 export type PlaceKey =
   | "brain"
   | "sessions"
+  | "feed"
   | "calendar"
   | "computer"
   | "extensions"
@@ -55,6 +56,7 @@ export type PlaceKey =
 const LABELS: Record<PlaceKey, string> = {
   brain: "Brain",
   sessions: "All Sessions",
+  feed: "Feed",
   calendar: "Calendar",
   computer: "Computer",
   extensions: "Extensions",
@@ -220,6 +222,7 @@ export function placeOfPath(location: string): WebPlace | null {
       return workerId ? { key: "session", workerId } : { key: "sessions" };
     }
     case "computer": return { key: "computer" };
+    case "feed": return { key: "feed" };
     case "calendar": return { key: "calendar" };
     case "extensions":
     case "plugins":
