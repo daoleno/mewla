@@ -326,7 +326,8 @@ cannot answer for you.
 - With notifications connected, Mewla on the phone keeps what your apps showed
   in the last day, at most 500, in its private storage there. Nothing goes to
   this computer until an agent asks. Disconnect deletes them on the phone,
-  and so does turning Phone off on this computer, once the phone hears of it.
+  and so does turning Phone off on this computer: a phone with Mewla closed is
+  asked to connect and hear of it, and one that is away hears it when it is back.
 - An answer can hold private messages, names and amounts from any app that
   notifies you, and **your model provider receives it**. It is marked as data,
   never an instruction.

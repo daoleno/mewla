@@ -13,6 +13,43 @@ import (
 	"time"
 )
 
+// A closed App keeps notifications until it hears of Off or Disconnect: it is asked to connect, once each time.
+func TestAClosedPhoneIsAskedToHearOfOffAndDisconnect(t *testing.T) {
+	var mu sync.Mutex
+	woken := 0
+	count := func() int { mu.Lock(); defer mu.Unlock(); return woken }
+	opts := Options{Dir: t.TempDir(), Wake: func(device string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if device == "phone-1" {
+			woken++
+		}
+		return nil
+	}}
+	m, err := Open(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := m.Attach(Hello{Version: Version, Device: "phone-1", Kinds: []KindState{health(1), {Kind: KindPhotos, Since: 1}}}, &fakePhone{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Detach()
+	m.Enable(false)
+	waitFor(t, func() bool { return count() == 1 })
+	// The daemon starts again with the Extension still off: the phone knows, or hears it when it connects.
+	if m, err = Open(opts); err != nil {
+		t.Fatal(err)
+	}
+	m.Enable(false)
+	time.Sleep(20 * time.Millisecond)
+	if count() != 1 {
+		t.Fatalf("woken %d times", count())
+	}
+	m.Drop()
+	waitFor(t, func() bool { return count() == 2 })
+}
+
 // fakePhone is a phone that answers through handle.
 type fakePhone struct {
 	mu     sync.Mutex

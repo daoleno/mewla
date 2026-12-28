@@ -215,7 +215,7 @@ class NotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         current = this
-        if (!PhoneData.inUse("notifications")) return requestUnbind()
+        if (!PhoneData.inUse("notifications")) return rest()
         runCatching { activeNotifications }.getOrNull()?.forEach(::keep)
     }
 
@@ -227,6 +227,11 @@ class NotificationListener : NotificationListenerService() {
         if (current === this) current = null
         writer.shutdown()
         super.onDestroy()
+    }
+
+    /** Until Android has ended the service, a moment later, a second time is refused with an exception. */
+    private fun rest() {
+        runCatching { requestUnbind() }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = keep(sbn)
@@ -258,9 +263,8 @@ class NotificationListener : NotificationListenerService() {
 
         /** Android brings every notification only while a computer uses them. */
         fun settle(context: Context) {
-            val wanted = PhoneData.inUse("notifications")
-            if (wanted && current == null) runCatching { requestRebind(name(context)) }
-            if (!wanted) current?.requestUnbind()
+            // Also while [current] is there: it may be on its way out. Android ignores it for one that stays.
+            if (PhoneData.inUse("notifications")) runCatching { requestRebind(name(context)) } else current?.rest()
         }
 
         fun name(context: Context) = ComponentName(context, NotificationListener::class.java)
