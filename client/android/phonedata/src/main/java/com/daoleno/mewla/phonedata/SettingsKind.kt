@@ -17,10 +17,10 @@ abstract class SettingsKind(final override val name: String, private val part: S
 
     protected open fun offered(context: Context): Boolean = true
 
-    protected abstract fun allowed(context: Context): Boolean
+    abstract fun allowed(context: Context): Boolean
 
     /** The settings pages that lead there, the closest first. */
-    protected abstract fun pages(context: Context): List<Intent>
+    abstract fun pages(context: Context): List<Intent>
 
     final override suspend fun access(context: Context): Access = when {
         !offered(context) -> Access("unsupported")

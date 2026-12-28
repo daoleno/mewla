@@ -79,8 +79,12 @@ object PhoneData {
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
         // Names beside numbers only while the contacts are connected to the same computer.
         val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
-        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind())
+        kinds = listOf(
+            ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(),
+            CallingKind(named), AudioKind(), CameraKind(), MicrophoneKind(), NowPlayingKind(), AlarmsKind(), QuietKind(),
+        )
         target = readTarget()
+        Made.keepOnly(Made.folder(app)) { false }
     }
 
     /** The app's one current computer, or null; [paired] are the ids of every computer this phone is paired with. */
@@ -142,14 +146,9 @@ object PhoneData {
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.FAILED, "Choose a computer first")
         synchronized(lock) {
             if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
-            sheets++
         }
-        try {
-            // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
-            if (kind.access(app).allowed.isEmpty()) kind.ask(activity)
-        } finally {
-            synchronized(lock) { sheets-- }
-        }
+        // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
+        holding { if (kind.access(app).allowed.isEmpty()) kind.ask(activity) }
         if (kind.access(app).allowed.isNotEmpty()) {
             ownScreen(activity)
             connections.connect(computer, name, System.currentTimeMillis())
@@ -158,6 +157,16 @@ object PhoneData {
             news()
         }
         return status()
+    }
+
+    /** While [work] has another app's page in front of Mewla, Mewla is not left. */
+    internal suspend fun <T> holding(work: suspend () -> T): T {
+        synchronized(lock) { sheets++ }
+        try {
+            return work()
+        } finally {
+            synchronized(lock) { sheets-- }
+        }
     }
 
     /** An agent that uses the phone does so on a screen of its own: Mewla opened there connects nothing. */
@@ -174,6 +183,10 @@ object PhoneData {
 
     /** Whether something is kept here for [name]: a computer has it and is not turned off. */
     fun inUse(name: String): Boolean = synchronized(lock) { ::connections.isInitialized && connections.inUse(name) }
+
+    internal fun later(ms: Long, work: () -> Unit) {
+        timer.schedule({ runCatching(work) }, ms, TimeUnit.MILLISECONDS)
+    }
 
     fun look(name: String): JSONObject = runBlocking { withTimeout(ANSWER_MS) { kind(name).look(app) } }
 
@@ -352,6 +365,7 @@ object PhoneData {
     private fun keepOnlyWhatIsInUse() {
         if (!inUse("notifications")) NotificationStore.of(app).forget()
         NotificationListener.settle(app)
+        Made.keepOnly(Made.folder(app), ::inUse)
     }
 
     /**

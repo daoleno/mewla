@@ -252,7 +252,7 @@ Under the state directory, `~/.mewla` by default:
 | `mail/` | Agent Mail messages, 30 days |
 | `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days, with the apps behind them and the time of their newest record (`0600`) |
 | `phone-photos/` | Pictures an agent asked your phone for, each deleted after a day (`0600`) |
-| `phone-files/` | Files an agent asked your phone for, each deleted after a day (`0600`) |
+| `phone-files/`, `phone-audio/`, `phone-camera/`, `phone-recordings/` | Files, sound files, pictures and recordings an agent asked your phone for, each deleted after a day (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
 | `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
 | `session-host/` | The session host's switch and log |
@@ -289,7 +289,8 @@ own dialog. It gets nothing else
 
 [Extensions, Phone](extensions.md#phone) lets the current computer ask your
 Android phone for kinds of data you connect one by one: contacts, SMS, the call
-log, calendars, location, health, photos, files, notifications and app use.
+log, calls, calendars, location, health, photos, files, sound files, camera,
+microphone, notifications, app use, what is playing, alarms and Do Not Disturb.
 
 For all of them, the connection is signed with the phone's device key, a push that
 wakes Mewla says only that this computer has a question, Mewla's own servers
@@ -347,6 +348,19 @@ cannot answer for you.
   what it opened stays in that chat's history.
 - Only the phone's shared storage can be reached, never other apps' private data.
   A deletion shows every path on the phone first and cannot be undone.
+
+**Camera, microphone, sound files and calls**
+
+- An agent can only ask for a picture or a recording. Mewla shows what for; you
+  take it with the phone's own camera, or tap Record and see a sign of it until
+  it stops, at most 90 seconds. Nothing is taken or recorded with Mewla closed.
+- The picture is made smaller and loses its place and camera details before it
+  leaves the phone. It, a recording, or a sound file an agent asked for is kept on
+  this computer in `phone-camera/`, `phone-recordings/` or `phone-audio/` (`0600`)
+  and deleted after a day, or at once on Disconnect. **Your model provider
+  receives what an agent opens.**
+- A call is placed after your yes with the number on the screen. Agents hear
+  nothing of it.
 
 **Health**
 

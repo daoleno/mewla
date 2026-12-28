@@ -34,7 +34,7 @@ export interface KindWords {
   /** Wanted less often: behind the page's More until it is connected. */
   more?: true;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time" | "call" | "music" | "camera" | "mic" | "play" | "alarm" | "moon";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
   /** Not every part, but a choice of its own in the system's question, and its word on the row. */
@@ -47,6 +47,8 @@ export interface KindWords {
   settings?: true;
   /** What an agent may do beside reading, each time only after the person's yes on the phone. */
   acts?: string;
+  /** There is nothing to read, only that to do. */
+  onlyActs?: true;
   /** What the person should know before others' secrets pass here, in the kind's sheet. */
   note?: string;
   /** Other apps put it there: the page names them, and which could. */
@@ -83,6 +85,13 @@ export const KINDS: Record<string, KindWords> = {
   },
   files: { name: "Files", icon: "folder", parts: { files: "files" }, keptAtMost: "a day", stays: "Answers and files already opened in your chats stay there.", settings: true, acts: "Deleting" },
   call_log: { name: "Call log", more: true, icon: "call-log", parts: { calls: "calls" }, stays: ANSWERS_STAY },
+  calling: { name: "Calls", more: true, icon: "call", parts: { calls: "calls" }, stays: "", acts: "Calling", onlyActs: true },
+  audio: { name: "Audio", more: true, icon: "music", parts: { audio: "audio" }, keptAtMost: "a day", stays: ANSWERS_STAY },
+  camera: { name: "Camera", more: true, icon: "camera", parts: { camera: "camera" }, keptAtMost: "a day", stays: "Pictures already opened in your chats stay there.", acts: "Taking a picture", onlyActs: true },
+  microphone: { name: "Microphone", more: true, icon: "mic", parts: { microphone: "microphone" }, keptAtMost: "a day", stays: ANSWERS_STAY, acts: "Recording", onlyActs: true },
+  alarms: { name: "Alarms", more: true, icon: "alarm", parts: { alarms: "alarms" }, stays: ANSWERS_STAY, acts: "Setting one" },
+  quiet: { name: "Do Not Disturb", more: true, icon: "moon", parts: { quiet: "quiet" }, stays: ANSWERS_STAY, settings: true, acts: "Changes" },
+  now_playing: { name: "Now playing", more: true, icon: "play", parts: { playing: "playing" }, stays: ANSWERS_STAY, settings: true, acts: "Play and pause", note: "Android gives this with the access to notifications. Mewla reads those only when you connect them too." },
   app_use: { name: "App use", more: true, icon: "time", parts: { use: "use" }, stays: ANSWERS_STAY, settings: true },
 };
 
@@ -152,6 +161,7 @@ export const isConnected = (kind: PhoneKind): boolean => kind.state === "connect
 /** What Mewla may read of a kind, in a word or two at the end of its row. */
 export function allowedShare(kind: PhoneKind): string {
   const words = KINDS[kind.kind];
+  if (words?.onlyActs) return "On";
   for (const [choice, word] of Object.entries(words?.choices ?? {})) if (kind.allowed.includes(choice)) return word;
   const parts = words?.parts ?? {};
   const all = Object.keys(parts);

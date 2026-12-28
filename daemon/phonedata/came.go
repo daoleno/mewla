@@ -23,7 +23,7 @@ const (
 )
 
 // cameDirs are the folders of the kinds that bring files.
-var cameDirs = map[string]string{KindPhotos: photosDir, KindFiles: filesDir}
+var cameDirs = map[string]string{KindPhotos: photosDir, KindFiles: filesDir, KindAudio: "phone-audio", KindCamera: "phone-camera", KindMicrophone: "phone-recordings"}
 
 // filePart is a piece of one file. Size is the whole file's.
 type filePart struct {

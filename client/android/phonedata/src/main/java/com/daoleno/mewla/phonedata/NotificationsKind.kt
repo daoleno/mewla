@@ -37,7 +37,7 @@ class NotificationsKind : SettingsKind("notifications", "notifications", lockedS
         "find" -> find(context, args)
         "answer" -> reply(context, args, screen)
         "dismiss" -> dismiss(context, args, screen)
-        else -> throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
+        else -> unknown()
     }
 
     /** Android binds the listener by itself, but not always again after the app was updated or put to sleep. */
@@ -136,7 +136,7 @@ data class Note(val key: String, val at: Long, val app: String, val from: String
             val text = if (messages.isNotEmpty()) messages.takeLast(10).joinToString("\n") { m -> listOfNotNull(sender(m)?.takeIf { it != title }, m.text).joinToString(": ") }
             else (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n")).toString().takeIf { it != "null" }.orEmpty()
             if (title.isBlank() && text.isBlank()) return null
-            val app = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(one.packageName, 0)).toString() } }.getOrDefault(one.packageName)
+            val app = appName(context, one.packageName)
             val actions = n.actions.orEmpty()
             return Note(one.key, one.postTime, app, one.packageName, title.take(300), text.take(2000), actions.any { it.takesText() }, actions.filter { !it.takesText() }.mapNotNull { it.title?.toString()?.takeIf(String::isNotBlank) })
         }

@@ -25,8 +25,8 @@ abstract class ToolKind : DataKind {
     protected fun unknown(): Nothing = throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
 
     private companion object {
-        val ACTS = setOf("save", "delete", "send", "answer", "dismiss")
-        /** The question ([agreed]), and what follows a yes. */
+        val ACTS = setOf("save", "delete", "send", "answer", "dismiss", "call", "take", "record", "press", "set")
+        /** The question ([agreed]), and what follows a yes. The camera says itself how it goes on. */
         const val ACT_MS = 165_000L
     }
 }

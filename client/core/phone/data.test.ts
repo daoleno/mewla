@@ -50,16 +50,20 @@ describe("the phone's data", () => {
     expect(allowedShare({ ...place, kind: "sms", allowed: ["messages"] })).toBe("All");
   });
 
+  test("a kind with nothing to read is on or off", () => {
+    expect(allowedShare({ kind: "microphone", state: "connected", allowed: ["microphone"], background: true })).toBe("On");
+  });
+
   test("the page shows what is wanted most, and what is connected; the rest is behind More", () => {
     const every = Object.keys(KINDS).map((kind) => ({ kind, state: "off" as const, allowed: [], background: true }));
     const names = (kinds: { kind: string }[]) => kinds.map((k) => k.kind);
     const off = pageKinds([...every].reverse());
     expect(names(off.front)).toEqual(["notifications", "sms", "contacts", "calendar", "location", "health", "photos", "files"]);
-    expect(names(off.more)).toEqual(["call_log", "app_use"]);
+    expect(names(off.more)).toEqual(["call_log", "calling", "audio", "camera", "microphone", "alarms", "quiet", "now_playing", "app_use"]);
     for (const state of ["connected", "taken_back", "old_computer"] as const) {
       const on = pageKinds(every.map((k) => (k.kind === "call_log" ? { ...k, state } : k)));
       expect(names(on.front).at(-1)).toBe("call_log");
-      expect(names(on.more)).toEqual(["app_use"]);
+      expect(names(on.more)).toEqual(names(off.more).slice(1));
     }
   });
 

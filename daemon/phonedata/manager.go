@@ -217,10 +217,10 @@ func same(a, b Connected) bool {
 
 func (m *Manager) forgetCopyLocked(kind string) {
 	m.forgot++
-	switch kind {
-	case KindHealth:
+	if kind == KindHealth {
 		m.state.Health = nil
-	case KindPhotos, KindFiles:
+	}
+	if cameDirs[kind] != "" {
 		m.forgetCame(kind)
 	}
 }
@@ -477,6 +477,8 @@ func errAway() error {
 
 func refusal(r Result) error {
 	switch r.Code {
+	case CodeAway:
+		return errAway()
 	case CodeNotConnected:
 		return &Error{r.Code, "The person has not connected this on their phone: Mewla on the phone, Extensions, Phone."}
 	case CodeTakenBack:

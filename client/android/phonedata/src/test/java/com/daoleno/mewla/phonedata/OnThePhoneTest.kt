@@ -129,4 +129,18 @@ class OnThePhoneTest {
         store.forget()
         assertTrue(!file.exists() && !java.io.File(file.path + ".next").exists())
     }
+
+    @Test fun whatWasMadeGoesWithItsKind() {
+        val folder = java.nio.file.Files.createTempDirectory("made").toFile()
+        val all = listOf("picture.jpg", "camera.jpg", "recording.m4a")
+        fun left() = folder.list()!!.sorted()
+        all.forEach { java.io.File(folder, it).writeText("x") }
+        Made.keepOnly(folder) { true }
+        assertEquals(all.sorted(), left())
+        Made.keepOnly(folder) { it == "microphone" }
+        assertEquals(listOf("recording.m4a"), left())
+        Made.keepOnly(folder) { false }
+        assertEquals(emptyList<String>(), left())
+        folder.delete()
+    }
 }
