@@ -110,7 +110,8 @@ function LyingSprite(props: { pose: () => LyingPose }) {
     play(loop, lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : still);
   };
   const go = () => {
-    const way = lyingWays(at, untracked(props.pose))[0];
+    // The thread began to move under the way before: this one waits until it is quiet, and the last picture stands.
+    const way = untracked(scrolling) ? undefined : lyingWays(at, untracked(props.pose))[0];
     if (!way) return settle();
     playing = "way";
     play(way, lyingMs(wearing, way), () => {

@@ -127,10 +127,13 @@ type Step struct {
 	Seconds int     `json:"seconds"`
 }
 
-// Said is something the person said about the feed.
+// Said is something the person said about the feed, or a wish of theirs that
+// Brain learned.
 type Said struct {
 	At   time.Time `json:"at"`
 	Text string    `json:"text"`
+	// Why is what Brain learned it from: with it the wish is Brain's words, not theirs.
+	Why string `json:"why,omitempty"`
 }
 
 // state is what is kept, in one file.
@@ -138,6 +141,9 @@ type state struct {
 	Enabled bool    `json:"enabled"`
 	Rounds  []Round `json:"rounds,omitempty"`
 	Said    []Said  `json:"said,omitempty"`
+	// TakenBack are Brain's wishes the person took back, so that Brain does
+	// not learn them again.
+	TakenBack []Said `json:"taken_back,omitempty"`
 	// Heard counts what was said and taken back: topics chosen before that are
 	// not looked for any more.
 	Heard int `json:"heard,omitempty"`
@@ -169,6 +175,9 @@ const (
 	// saidKept is how many things said about the feed the reader is given.
 	saidKept = 40
 	maxSaid  = 600
+	// learnedKept is how many of Brain's own wishes stand beside them.
+	learnedKept = 15
+	maxWhy      = 200
 )
 
 // Store keeps the feed in the daemon's state directory.
@@ -328,7 +337,9 @@ func (s *Store) Seen(id string, at time.Time) error {
 }
 
 // Say keeps what the person said about the feed: the next round follows it.
-func (s *Store) Say(text string, at time.Time) error {
+// instead is the wish they said another way, which it stands for from now on;
+// zero is none.
+func (s *Store) Say(text string, at, instead time.Time) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("Say what the feed should do differently.")
@@ -337,21 +348,76 @@ func (s *Store) Say(text string, at time.Time) error {
 		text = string(words[:maxSaid])
 	}
 	return s.change(func(kept *state) error {
+		if !instead.IsZero() {
+			kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool { return said.At.Equal(instead) })
+		}
+		// What they say themselves is so, also when they once took it back.
+		kept.TakenBack = slices.DeleteFunc(kept.TakenBack, func(said Said) bool { return strings.EqualFold(tidy(said.Text), tidy(text)) })
 		kept.Said = append(kept.Said, Said{At: at, Text: text})
 		// What was still to be looked for was chosen without it.
 		kept.Heard, kept.Next = kept.Heard+1, nil
-		if over := len(kept.Said) - saidKept; over > 0 {
-			kept.Said = slices.Delete(kept.Said, 0, over)
+		if learned := kept.learned(); len(kept.Said)-len(learned) > saidKept {
+			first := slices.IndexFunc(kept.Said, func(said Said) bool { return said.Why == "" })
+			kept.Said = slices.Delete(kept.Said, first, first+1)
 		}
 		return nil
 	})
+}
+
+// Wish keeps what Brain learned of the person's taste, and what from. What is
+// kept already stays as it is, and what the person took back is not kept again.
+func (s *Store) Wish(text, why string, at time.Time) error {
+	text, why = tidy(text), tidy(why)
+	if text == "" || why == "" {
+		return errors.New("Say what to bring more or less of, and what you learned it from (-why).")
+	}
+	cut := func(text string, most int) string {
+		runes := []rune(text)
+		return string(runes[:min(len(runes), most)])
+	}
+	text, why = cut(text, maxSaid), cut(why, maxWhy)
+	same := func(said Said) bool { return strings.EqualFold(tidy(said.Text), text) }
+	return s.change(func(kept *state) error {
+		if slices.ContainsFunc(kept.TakenBack, same) {
+			return errors.New("The person took this back. Keep it only when they say it themselves (mewla feed say).")
+		}
+		if slices.ContainsFunc(kept.Said, same) {
+			return nil
+		}
+		kept.Said = append(kept.Said, Said{At: at, Text: text, Why: why})
+		kept.Heard, kept.Next = kept.Heard+1, nil
+		// Brain's own make room for each other, never for the person's words to go.
+		if learned := kept.learned(); len(learned) > learnedKept {
+			kept.Said = slices.Delete(kept.Said, learned[0], learned[0]+1)
+		}
+		return nil
+	})
+}
+
+// learned are the places of Brain's wishes in Said.
+func (s *state) learned() []int {
+	var out []int
+	for i, said := range s.Said {
+		if said.Why != "" {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // Unsay takes back something said, by its place in Said.
 func (s *Store) Unsay(at time.Time) error {
 	return s.change(func(kept *state) error {
 		kept.Heard, kept.Next = kept.Heard+1, nil
-		kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool { return said.At.Equal(at) })
+		kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool {
+			if said.At.Equal(at) && said.Why != "" {
+				kept.TakenBack = append(kept.TakenBack, said)
+			}
+			return said.At.Equal(at)
+		})
+		if over := len(kept.TakenBack) - saidKept; over > 0 {
+			kept.TakenBack = slices.Delete(kept.TakenBack, 0, over)
+		}
 		return nil
 	})
 }

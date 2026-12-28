@@ -3,7 +3,7 @@ import { phoneHost } from "../testing/fixtures";
 
 // The Feed as a person uses it (FeedApp.tsx): the cat that opens it, the page, what it tells the computer, and nothing of it while off.
 async function scene(params: Record<string, unknown> = {}, shared: string[] = [], storage: Record<string, string> = {}, width = 390, hosts: Record<string, (data: never) => unknown> = {}) {
-  const app = await open("./FeedApp.tsx", { platform: "android", width, height: 844, host: { ...phoneHost({}, { ...hosts, "app.feedAsked": () => null, "files.shareText": (data: unknown) => { shared.push((data as { text: string }).text); return null; } }), params }, storage });
+  const app = await open("./FeedApp.tsx", { platform: "android", width, height: Number(params.high ?? 844), host: { ...phoneHost({}, { ...hosts, "app.feedAsked": () => null, "files.shareText": (data: unknown) => { shared.push((data as { text: string }).text); return null; } }), params }, storage });
   await app.waitFor("id:composer", { timeout: 10_000 });
   await app.wait(500);
   return app;
@@ -203,6 +203,60 @@ describe("the Feed", () => {
     await app.press("id:feed-undo-fc-1");
     await app.waitFor("Kettle 4 rests at any degree you set", { timeout: 5_000 });
     expect(asked(app).filter((one) => one.action === "card").map((one) => one.did)).toEqual(["save", "less", "more"]);
+  });
+
+  test("what Brain learned stands there as Brain's, and a wish said another way takes the place of the one before", async () => {
+    const app = await scene();
+    await openFeed(app);
+    await app.press("id:feed-steer");
+    await app.waitFor("Brain: asked for it every morning, and never opened the digest", { timeout: 5_000 });
+    await app.press("label:Change: More about trains, less about phones");
+    await app.wait(300);
+    await app.type("id:composer", " or films");
+    await app.press("id:send");
+    await app.wait(800);
+    const told = asked(app).filter((one) => ["say", "unsay"].includes(String(one.action))).map((one) => [one.action, one.text, Boolean(one.at)]);
+    expect(told).toEqual([["say", "More about trains, less about phones or films", true]]);
+    expect([app.shows("label:Change: More about trains, less about phones"), app.shows("label:Change: More about trains, less about phones or films"), app.shows("id:feed-said-brain")]).toEqual([false, true, true]);
+  });
+
+  test("a change that is left takes nothing with it: the box emptied, or the wish taken back", async () => {
+    const app = await scene();
+    await openFeed(app);
+    await app.press("id:feed-steer");
+    await app.waitFor("id:feed-said-brain", { timeout: 5_000 });
+    await app.press("label:Change: More about trains, less about phones");
+    await app.wait(300);
+    app.clear("id:composer");
+    await app.wait(300);
+    await app.type("id:composer", "Museums");
+    await app.press("id:send");
+    await app.wait(800);
+    await app.press("label:Change: The best of a site for makers");
+    await app.wait(300);
+    await app.press("label:Take back: The best of a site for makers");
+    await app.wait(800);
+    await app.type("id:composer", "Bridges");
+    await app.press("id:send");
+    await app.wait(800);
+    expect(asked(app).filter((one) => ["say", "unsay"].includes(String(one.action))).map((one) => [one.action, one.text, Boolean(one.at)])).toEqual([["say", "Museums", false], ["unsay", undefined, true], ["say", "Bridges", false]]);
+    expect(app.shows("label:Change: More about trains, less about phones")).toBe(true);
+  });
+
+  test("on a low screen with the keyboard up the wishes keep to the room there is, and their close within reach", async () => {
+    const app = await scene({ high: 568 }, [], {}, 320);
+    await openFeed(app);
+    await app.press("id:feed-steer");
+    await app.waitFor("id:feed-said-list", { timeout: 5_000 });
+    await app.setKeyboardHeight(253);
+    for (const words of ["Museums in cities I travel to", "Small films made by hand, the stranger the better", "Trains at night"]) {
+      await app.type("id:composer", words);
+      await app.press("id:send");
+      await app.wait(700);
+    }
+    const [close, field] = [app.layout("id:feed-steer-close")!, app.layout("id:composer-field")!];
+    expect(close.y).toBeGreaterThan(0);
+    expect(field.y + field.height).toBeLessThanOrEqual(568 - 253);
   });
 
   test("what the person says about it is kept there and taken back; what the computer refuses is said and undone", async () => {

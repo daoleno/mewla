@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -123,6 +124,7 @@ const (
 	feedAskedRunes = 20_000
 	feedAskedEach  = 300
 	feedWorks      = 60
+	feedActions    = 20
 	feedAhead      = 30 * 24 * time.Hour
 )
 
@@ -132,8 +134,10 @@ type personsFeed struct{ *feed.Maker }
 
 func (f personsFeed) Seen(round string) error     { return f.Store.Seen(round, time.Now().UTC()) }
 func (f personsFeed) Did(card, what string) error { return f.Store.Did(card, what, time.Now().UTC()) }
-func (f personsFeed) Say(text string) error       { return f.Store.Say(text, time.Now().UTC()) }
-func (f personsFeed) Unsay(at time.Time) error    { return f.Store.Unsay(at) }
+func (f personsFeed) Say(text string, instead time.Time) error {
+	return f.Store.Say(text, time.Now().UTC(), instead)
+}
+func (f personsFeed) Unsay(at time.Time) error { return f.Store.Unsay(at) }
 
 func (f personsFeed) Discuss(id, message string) (framed, headline string, ok bool) {
 	card, err := f.Store.Card(id)
@@ -223,16 +227,25 @@ func feedAsked(words []brain.PersonsWord) []feed.Said {
 	return out
 }
 
-// feedCalendar are the person's own dates of the next weeks: not what agents
-// do by the clock.
+// feedCalendar are the person's own dates of the next weeks, and what they have
+// an agent do again and again: a digest they once asked for is an interest.
 func feedCalendar(items []calendar.Item, now time.Time, zone *time.Location) []string {
 	var out []string
+	actions := 0
 	for _, item := range items {
-		if item.Kind == calendar.KindScheduledAction || item.Status == calendar.StatusCompleted || item.Status == calendar.StatusCancelled || item.Owner != "" {
+		if item.Status == calendar.StatusCompleted || item.Status == calendar.StatusCancelled || item.Owner != "" {
 			continue
 		}
 		at := item.TriggerAt()
 		repeats := item.Recurrence != "" && item.Recurrence != calendar.RecurrenceNone
+		if item.Kind == calendar.KindScheduledAction {
+			if repeats && actions < feedActions {
+				actions++
+				what := []rune(strings.Join(strings.Fields(cmp.Or(item.Summary, item.ActionInstruction)), " "))
+				out = append(out, "- "+item.Title+" ("+string(item.Recurrence)+", an agent does it for them): "+string(what[:min(len(what), feedAskedEach)]))
+			}
+			continue
+		}
 		if at.IsZero() || !repeats && (at.Before(now.Add(-24*time.Hour)) || at.After(now.Add(feedAhead))) {
 			continue
 		}
@@ -257,7 +270,13 @@ func (a *controlApp) handleFeed(req control.Request) control.Response {
 		if !a.feed.Store.Enabled() {
 			err = feed.ErrOff
 		} else {
-			err = a.feed.Say(req.Text)
+			err = a.feed.Say(req.Text, time.Time{})
+		}
+	case "wish":
+		if !a.feed.Store.Enabled() {
+			err = feed.ErrOff
+		} else {
+			err = a.feed.Store.Wish(req.Text, req.FeedWhy, time.Now().UTC())
 		}
 	case "again":
 		err = a.feed.Again()
@@ -282,9 +301,15 @@ A stream of things out in the world that matter to the person, made on this
 computer by Brain's own agent while Settings, Labs, Feed is on: a round before
 they usually start, the next as they near its end.
 
-  show                 the latest of it, and what they said about the feed
+  show                 the latest of it with what they did with each card, what
+                       they said about the feed and what you learned
   say "<words>"        what they want more or less of, in their own words: the
                        next round follows it
+  wish -why "<what you learned it from>" "<words>"
+                       a taste of theirs you learned elsewhere, in chat, their
+                       Works or what they do with the cards: you judge, no
+                       count decides. They see it as yours and can take it
+                       back; then it is not so
   again                a round now, on top; only when they ask
   on, off              the switch in Settings, Labs; only when they ask: each
                        round costs
@@ -300,10 +325,14 @@ func runFeedCommand(args []string, stderr io.Writer) error {
 		return feedMake(args[1:], os.Stdout, stderr)
 	}
 	flags, stateDir := friendsFlags("feed "+args[0], stderr)
+	why := ""
+	if args[0] == "wish" {
+		flags.StringVar(&why, "why", "", "what you learned it from, in the person's language")
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	request := control.Request{Type: "feed", FeedAction: args[0], Text: strings.Join(flags.Args(), " ")}
+	request := control.Request{Type: "feed", FeedAction: args[0], Text: strings.Join(flags.Args(), " "), FeedWhy: why}
 	dir, err := auth.ResolveStorageDir(*stateDir)
 	if err != nil {
 		return err
@@ -338,7 +367,7 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 	case view == nil || !view.Enabled:
 		fmt.Fprintln(out, "The feed is off (Settings, Labs, Feed).")
 		return
-	case action == "say":
+	case action == "say", action == "wish":
 		fmt.Fprintln(out, "Kept: the next round follows it.")
 		return
 	case action == "again":
@@ -359,24 +388,57 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 		if i == 3 {
 			break
 		}
-		fmt.Fprintln(out, "\n"+round.MadeAt.Local().Format("Monday, 2 January"))
+		day := round.MadeAt.Local().Format("Monday, 2 January")
+		if !round.Seen {
+			day += " (not looked at yet)"
+		}
+		fmt.Fprintln(out, "\n"+day)
 		for _, card := range round.Cards {
 			fmt.Fprintln(out, "- "+clean.Replace(card.Headline))
 			if card.Why != "" {
 				fmt.Fprintln(out, "  "+clean.Replace(card.Why))
 			}
 			fmt.Fprintf(out, "  %s, %s: %s\n", clean.Replace(card.Source), card.Published, clean.Replace(card.URL))
+			if did := cardDid(card); did != "" {
+				fmt.Fprintln(out, "  They "+did+".")
+			}
 		}
 	}
 	if len(view.Rounds) > 0 {
 		fmt.Fprintln(out, "</mewla_feed_cards>")
 	}
-	if len(view.Said) > 0 {
-		fmt.Fprintln(out, "\nThey said:")
-		for _, said := range view.Said {
-			fmt.Fprintln(out, "- "+said.Text)
+	list := func(title string, said []feed.Said, learned bool) {
+		for _, one := range said {
+			if (one.Why != "") != learned {
+				continue
+			}
+			if title != "" {
+				fmt.Fprintln(out, "\n"+title)
+				title = ""
+			}
+			if fmt.Fprint(out, "- "+one.Text); one.Why != "" {
+				fmt.Fprint(out, " ("+one.Why+")")
+			}
+			fmt.Fprintln(out)
 		}
 	}
+	list("They said:", view.Said, false)
+	list("You learned:", view.Said, true)
+	list("You had learned, and they took back:", view.TakenBack, true)
+}
+
+// cardDid is what the person did with a card, in words after "They".
+func cardDid(card feed.CardView) string {
+	var did []string
+	for _, one := range []struct {
+		so   bool
+		what string
+	}{{card.Opened, "opened it"}, {card.Discussed, "asked about it"}, {card.Saved, "saved it"}, {card.Less, "want less like it"}} {
+		if one.so {
+			did = append(did, one.what)
+		}
+	}
+	return strings.Join(did, ", ")
 }
 
 // feedMake makes rounds without the daemon and keeps it in -out only: for

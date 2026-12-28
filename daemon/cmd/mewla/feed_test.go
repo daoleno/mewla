@@ -46,8 +46,9 @@ func TestWhatTheReaderIsGivenOfThePerson(t *testing.T) {
 		{Title: "Next season", Kind: calendar.KindEvent, StartAt: &far},
 		{Title: "Cancelled", Kind: calendar.KindEvent, StartAt: &soon, Status: calendar.StatusCancelled},
 		{Title: "Agents' job", Kind: calendar.KindScheduledAction, DueAt: &soon},
+		{Title: "Morning news", Kind: calendar.KindScheduledAction, DueAt: &soon, Recurrence: calendar.RecurrenceDaily, Summary: "The best of a site"},
 	}
-	if got := feedCalendar(items, at, time.UTC); len(got) != 1 || !strings.Contains(got[0], "Trip to Kyoto") {
+	if got := feedCalendar(items, at, time.UTC); len(got) != 2 || !strings.Contains(got[0], "Trip to Kyoto") || got[1] != "- Morning news (daily, an agent does it for them): The best of a site" {
 		t.Errorf("%q", got)
 	}
 }
@@ -167,6 +168,17 @@ func TestAFollowedPageIsHeldAgainstNamesAndNotForBeingAnAddress(t *testing.T) {
 	} {
 		if got := known.Private("What is new "+feed.PageWords(address), []string{"Blue Heron"}); (len(got) > 0) != private {
 			t.Errorf("%s: %v", address, got)
+		}
+	}
+}
+
+func TestBrainSeesWhatTheyDidWithACard(t *testing.T) {
+	var out bytes.Buffer
+	printFeed(&out, "show", &feed.View{Enabled: true, Said: []feed.Said{{Text: "Less sport"}, {Text: "More tea", Why: "Asked twice"}}, TakenBack: []feed.Said{{Text: "More kettles", Why: "x"}},
+		Rounds: []feed.RoundView{{Cards: []feed.CardView{{Headline: "A lamp", Opened: true, Less: true}}}}})
+	for _, want := range []string{"(not looked at yet)", "  They opened it, want less like it.\n", "They said:\n- Less sport\n", "You learned:\n- More tea (Asked twice)\n", "they took back:\n- More kettles"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in %s", want, out.String())
 		}
 	}
 }

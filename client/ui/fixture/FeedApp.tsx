@@ -46,7 +46,10 @@ let feed = {
     { id: "r1", made_at: at(60 * 31), seen: true, cards: EARLIER },
   ]) as Round[],
   cost: { last_usd: 0.47, days30_usd: 12.3 },
-  said: [{ at: at(60 * 50), text: "More about trains, less about phones" }],
+  said: [
+    { at: at(60 * 90), text: "The best of a site for makers", why: "asked for it every morning, and never opened the digest" },
+    { at: at(60 * 50), text: "More about trains, less about phones" },
+  ],
 };
 /** The computer makes a round, on top or after another, in a second, or in what it `takes`. */
 function make(round: Round): void {
@@ -108,7 +111,7 @@ installPlatform({
     if (asked.action === "seen") feed = { ...feed, rounds: feed.rounds.map((round) => (round.id === asked.round ? { ...round, seen: true } : round)) };
     if (asked.action === "again" && !feed.rounds.some((round) => round.id === "r3")) make({ id: "r3", made_at: new Date().toISOString(), cards: FRESH });
     if (asked.action === "more" && asked.round === "r2") make({ id: "r2-2", made_at: at(1), follows: asked.round, cards: MORE });
-    if (asked.action === "say") feed = { ...feed, said: [...feed.said, { at: new Date().toISOString(), text: asked.text! }] };
+    if (asked.action === "say") feed = { ...feed, said: [...feed.said.filter((said) => said.at !== asked.at), { at: new Date().toISOString(), text: asked.text! }] };
     if (asked.action === "unsay") feed = { ...feed, said: feed.said.filter((said) => said.at !== asked.at) };
     const change = { save: { saved: true }, unsave: { saved: false }, less: { less: true }, more: { less: false } }[asked.did ?? ""];
     if (asked.action === "card" && change) feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (one.id === asked.card ? { ...one, ...change } : one)) })) };

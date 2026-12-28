@@ -144,6 +144,8 @@ export function Composer(props: {
    * is kept here, for the thread to end above it (`ChatTimeline`'s `under`). None: it stands under what comes before it.
    */
   over?: Signal<number>;
+  /** The most the floating composer may take, with what stands over its field: that gives way (`shrink`). */
+  room?: () => number | undefined;
   /** "+" at the left of the field, in the tools row while the composer is open: what it attaches into. */
   attach?: ComposerAttach;
   /**
@@ -353,7 +355,7 @@ export function Composer(props: {
     {/* The dock (soft-final SPEC §11 Composer): 8 above and 12 at the sides, nothing painted; its own room takes no touch. */}
     <View testID="composer-dock" class={over ? `absolute left-0 right-0 ${size.dock}` : size.dock}
       onLayout={over ? ({ bounds }) => over.set(bounds.size.height) : undefined}
-      style={{ ...(over ? { bottom: lift() } : { marginBottom: lift() }), paddingBottom: foot(), pointerEvents: "box-none" }}>
+      style={{ ...(over ? { bottom: lift(), maxHeight: props.room?.() } : { marginBottom: lift() }), paddingBottom: foot(), pointerEvents: "box-none" }}>
       {/* What passes under the field's foot goes out softly into the canvas, down to the screen's edge; none of it shows above the field. */}
       <If when={over}><CanvasFade testID="composer-fade" edge="bottom" fade={foot() + size.fade} /></If>
       {props.children as never}
@@ -362,7 +364,7 @@ export function Composer(props: {
           Send). The field stays where it is in the tree, so it keeps the focus (and an input method's composition) as
           the composer opens. */}
       {/* Disabled, what is in the field dims and its surface stays whole: the thread passes behind it. */}
-      <View testID="composer-field" class={`bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
+      <View testID="composer-field" class={`shrink-0 bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
         {props.quote?.() as never}
         <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
         <View class={`flex-row items-end ${disabled() ? "opacity-40" : ""}`}>

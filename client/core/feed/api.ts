@@ -19,7 +19,8 @@ export type FeedAction =
   | { action: "more"; round: string }
   | { action: "seen"; round: string }
   | { action: "card"; card: string; did: "open" | "save" | "unsave" | "less" | "more" }
-  | { action: "say"; text: string }
+  /** `at`: the wish these words stand for from now on. */
+  | { action: "say"; text: string; at?: string }
   | { action: "unsay"; at: string };
 
 /** One thing the person did; the feed as it then is, or null when the computer only took it (a round seen, a card tapped). */

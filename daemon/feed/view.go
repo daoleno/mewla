@@ -20,6 +20,8 @@ type View struct {
 	Trouble string      `json:"trouble,omitempty"`
 	Rounds  []RoundView `json:"rounds"`
 	Said    []Said      `json:"said,omitempty"`
+	// TakenBack is for Brain: what it had learned and the person took back.
+	TakenBack []Said `json:"taken_back,omitempty"`
 	// Cost is what the feed took; nil before the first round.
 	Cost *CostView `json:"cost,omitempty"`
 }
@@ -85,6 +87,8 @@ type CardView struct {
 	Height    int    `json:"height,omitempty"`
 	Saved     bool   `json:"saved,omitempty"`
 	Less      bool   `json:"less,omitempty"`
+	Opened    bool   `json:"opened,omitempty"`
+	Discussed bool   `json:"discussed,omitempty"`
 }
 
 // inOrder are the rounds as they are read: the latest first, each followed by
@@ -124,7 +128,7 @@ func (m *Maker) View() (View, error) {
 	if err != nil || !kept.Enabled {
 		return view, err
 	}
-	view.Making, view.Said = m.Making(), kept.Said
+	view.Making, view.Said, view.TakenBack = m.Making(), kept.Said, kept.TakenBack
 	open := m.Store.readUnfinished()
 	if open != nil && !view.Making {
 		open.stopped()
@@ -142,7 +146,7 @@ func (m *Maker) View() (View, error) {
 		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows}
 		for _, card := range round.Cards {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
-				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil}
+				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
 			if card.Picture != "" {
 				c.Picture = filepath.Join(m.Store.Dir, filepath.Base(card.Picture))
 			}
@@ -173,4 +177,4 @@ func Discussed(message string) string {
 
 // BrainLine is what Brain is told of the feed, with every message, while it is
 // on. While it is off nothing Brain reads says that it exists.
-const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say (mewla feed --help)."
+const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help)."
