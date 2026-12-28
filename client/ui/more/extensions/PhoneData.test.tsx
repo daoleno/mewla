@@ -115,6 +115,23 @@ describe("Extensions, Phone", () => {
     expect(said).toBe("Mewla stops reading it. Answers already in your chats stay.");
   });
 
+  test("Disconnect says what only the person can switch off in Android's settings", async () => {
+    const p = phone({ kind: "notifications", state: "connected", allowed: ["notifications"], background: true });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-notifications-state");
+    await app.press("id:phone-notifications");
+    await app.waitFor("id:notifications-disconnect");
+    expect(app.texts()).toContain("This phone keeps them for a day, so agents can say what you missed.");
+    let said = "";
+    app.onDialog((dialog) => {
+      said = dialog.message ?? "";
+      return "Cancel";
+    });
+    await app.press("id:notifications-disconnect");
+    await app.wait(50);
+    expect(said).toBe("Mewla stops reading it. Android keeps the access until you turn it off in its settings. Answers already in your chats stay.");
+  });
+
   test("a place that may be read only while Mewla is open leads to the system's page for more", async () => {
     const p = phone({ kind: "location", state: "connected", allowed: ["approximate"], background: false });
     const app = await open(HARNESS, p.options);

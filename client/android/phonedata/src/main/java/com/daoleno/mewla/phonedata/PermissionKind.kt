@@ -62,12 +62,11 @@ abstract class PermissionKind(final override val name: String, private val part:
     override fun limitMs(args: JSONObject): Long = if (args.optString("op") in ACTS) ACT_MS else super.limitMs(args)
 
     protected fun unknown(): Nothing = throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
-
-    private companion object {
-        val ACTS = setOf("save", "delete", "send")
-        const val ACT_MS = 165_000L
-    }
 }
+
+/** What a person answers on the phone, each time, and how long that may take. */
+internal val ACTS = setOf("save", "delete", "send", "answer", "dismiss")
+internal const val ACT_MS = 165_000L
 
 internal fun has(context: Context, permission: String): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 

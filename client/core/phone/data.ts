@@ -35,7 +35,7 @@ export interface KindWords {
   name: string;
   group: keyof typeof GROUPS;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time" | "apps";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
   /** Not every part, but a choice of its own in the system's question, and its word on the row. */
@@ -44,6 +44,8 @@ export interface KindWords {
   keptAtMost?: string;
   /** What a Disconnect does not take back: the chats have it. */
   stays: string;
+  /** Android gave the access on a page of its own, where only the person can take it back. */
+  settings?: true;
   /** What an agent may do beside reading, each time only after the person's yes on the phone. */
   acts?: string;
   /** What the person should know before others' secrets pass here, in the kind's sheet. */
@@ -82,6 +84,10 @@ export const KINDS: Record<string, KindWords> = {
     keptAtMost: "a day",
     stays: "Answers and pictures already opened in your chats stay there.",
   },
+  files: { name: "Files", group: "media", icon: "folder", parts: { files: "files" }, keptAtMost: "a day", stays: "Answers and files already opened in your chats stay there.", settings: true, acts: "Deleting" },
+  notifications: { name: "Notifications", group: "phone", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", note: "This phone keeps them for a day, so agents can say what you missed." },
+  app_use: { name: "App use", group: "phone", icon: "time", parts: { use: "use" }, stays: ANSWERS_STAY, settings: true },
+  apps: { name: "Installed apps", group: "phone", icon: "apps", parts: { apps: "apps" }, stays: ANSWERS_STAY },
 };
 
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);

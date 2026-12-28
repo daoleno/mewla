@@ -8,13 +8,9 @@ import { phoneKinds } from "../phone/data";
 
 const planned: [kind: string, name: string, group: KindWords["group"], icon: IconName][] = [
   ["calling", "Calls", "people", "call"],
-  ["files", "Files", "media", "folder"],
   ["audio", "Audio", "media", "music"],
   ["camera", "Camera", "media", "camera"],
   ["microphone", "Microphone", "media", "mic"],
-  ["notifications", "Notifications", "phone", "bell"],
-  ["app_use", "App use", "phone", "time"],
-  ["apps", "Installed apps", "phone", "apps"],
   ["now_playing", "Now playing", "phone", "play"],
   ["alarms", "Alarms", "phone", "alarm"],
   ["quiet", "Do Not Disturb", "phone", "moon"],

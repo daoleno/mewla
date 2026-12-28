@@ -217,8 +217,8 @@ func (m *Manager) forgetCopyLocked(kind string) {
 	switch kind {
 	case KindHealth:
 		m.state.Health = nil
-	case KindPhotos:
-		m.forgetPhotos()
+	case KindPhotos, KindFiles:
+		m.forgetCame(kind)
 	}
 }
 

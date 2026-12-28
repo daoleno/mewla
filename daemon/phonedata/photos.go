@@ -2,12 +2,9 @@ package phonedata
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,15 +16,12 @@ import (
 // to the phone's trash is Android's own question on its screen.
 
 const (
-	photosDefault     = 30
-	photosMax         = 100
-	photosMaxLook     = 6
-	photosMaxOriginal = 200 << 20
-	photosMaxFiles    = 10
-	photosMaxDelete   = 200
-	// photosKeep is how long a picture that came here stays, when nobody moved it.
-	photosKeep = 24 * time.Hour
-	photosDir  = "phone-photos"
+	photosDefault   = 30
+	photosMax       = 100
+	photosMaxLook   = 6
+	photosMaxFiles  = 10
+	photosMaxDelete = 200
+	photosDir       = "phone-photos"
 	// originalWait and deleteWait bound a whole call: a long video over a slow line; a person reading a question.
 	originalWait = 8 * time.Minute
 	deleteWait   = 3 * time.Minute
@@ -112,14 +106,6 @@ type photosAsk struct {
 	ID     string      `json:"id,omitempty"`
 	Offset int64       `json:"offset,omitempty"`
 	IDs    []string    `json:"ids,omitempty"`
-}
-
-// photoPart is a piece of one file. Size is the whole file's.
-type photoPart struct {
-	Name  string `json:"name"`
-	Type  string `json:"type"`
-	Size  int64  `json:"size"`
-	Bytes string `json:"bytes"`
 }
 
 // photoFile is one picture that came here, or why it did not.
@@ -230,110 +216,28 @@ func (m *Manager) photoFiles(ctx context.Context, raw map[string]any, op string,
 	if err != nil {
 		return nil, err
 	}
-	var files []photoFile
-	var last error
-	came := false
-	for _, id := range ids {
-		file, err := m.photoFile(ctx, op, id)
-		if err != nil {
-			var e *Error
-			// A photo that cannot be read costs only itself; a phone that is gone or shut costs the rest too.
-			if last = openMewla(err); !errors.As(err, &e) || e.Code != CodeFailed {
-				if !came {
-					return nil, last
-				}
-			}
-			files = append(files, photoFile{ID: id, Error: last.Error()})
-			if !errors.As(err, &e) || e.Code != CodeFailed {
-				break
-			}
-			continue
-		}
-		came = true
-		files = append(files, file)
-	}
-	if !came {
-		return nil, last
-	}
-	return files, nil
+	return eachFile(ids, func(id string) (photoFile, error) { return m.photoFile(ctx, op, id) }, func(id string, err error) photoFile { return photoFile{ID: id, Error: err.Error()} })
 }
-
-var unsafeName = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
 
 // photoName is a file name of our own making: the id, then what is harmless of the phone's name.
 func photoName(id, op, name string) string {
-	name = strings.TrimLeft(unsafeName.ReplaceAllString(filepath.Base(name), "_"), "._-")
-	if r := []rune(name); len(r) > 80 {
-		name = string(r[len(r)-80:])
-	}
 	if op == "small" {
 		return id + "-small.jpg"
 	}
-	return strings.TrimRight(id+"-"+name, "-")
+	return strings.TrimRight(id+"-"+safeName(name), "-")
 }
 
-// photoFile brings one file here in parts and puts it in place only when it is whole and still allowed.
 func (m *Manager) photoFile(ctx context.Context, op, id string) (photoFile, error) {
-	m.mu.Lock()
-	forgot := m.forgot
-	m.mu.Unlock()
-	dir := filepath.Join(m.opts.Dir, photosDir)
-	var temp *os.File
-	defer func() {
-		if temp != nil {
-			_ = temp.Close()
-			_ = os.Remove(temp.Name())
-		}
-	}()
-	var first photoPart
-	for offset := int64(0); ; {
-		data, err := m.ask(ctx, KindPhotos, photosAsk{Op: op, ID: id, Offset: offset})
-		if err != nil {
-			return photoFile{}, err
-		}
-		var part photoPart
-		if json.Unmarshal(data, &part) != nil {
-			return photoFile{}, unreadable()
-		}
-		bytes, err := base64.StdEncoding.DecodeString(part.Bytes)
-		if err != nil {
-			return photoFile{}, unreadable()
-		}
-		if offset == 0 {
-			if first = part; first.Size > photosMaxOriginal {
-				return photoFile{}, &Error{CodeFailed, fmt.Sprintf("The file is %d MB; up to %d MB can be copied this way. The person can share it to Mewla from their gallery.", part.Size>>20, photosMaxOriginal>>20)}
-			}
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return photoFile{}, err
-			}
-			if temp, err = os.CreateTemp(dir, ".coming-*"); err != nil { // 0600
-				return photoFile{}, err
-			}
-		}
-		offset += int64(len(bytes))
-		if part.Size != first.Size || offset > first.Size || (len(bytes) == 0 && offset < first.Size) {
-			return photoFile{}, &Error{CodeFailed, "The file changed while it was copied; ask again."}
-		}
-		if _, err := temp.Write(bytes); err != nil {
-			return photoFile{}, err
-		}
-		if offset == first.Size {
-			break
-		}
-	}
-	if err := temp.Close(); err != nil {
+	path, first, err := m.bring(ctx, KindPhotos, photosDir, func(offset int64) any { return photosAsk{Op: op, ID: id, Offset: offset} },
+		func(name string) string { return photoName(id, op, name) }, "The person can share it to Mewla from their gallery.")
+	if err != nil {
 		return photoFile{}, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.forgot != forgot { // turned off or disconnected while it was on its way
-		return photoFile{}, refusal(Result{Code: CodeNotConnected})
-	}
-	file := photoFile{ID: id, Path: filepath.Join(dir, photoName(id, op, first.Name)), Type: first.Type, Bytes: first.Size}
+	file := photoFile{ID: id, Path: path, Type: first.Type, Bytes: first.Size}
 	if op != "small" {
 		file.Name = first.Name
 	}
-	return file, os.Rename(temp.Name(), file.Path)
+	return file, nil
 }
 
 func (m *Manager) photosDelete(ctx context.Context, raw map[string]any) (any, error) {
@@ -362,22 +266,4 @@ func (m *Manager) photosDelete(ctx context.Context, raw map[string]any) (any, er
 		answer.Note = "In the phone's trash, which empties itself after 30 days."
 	}
 	return answer, nil
-}
-
-// forgetPhotos deletes every picture that came here and was not moved.
-func (m *Manager) forgetPhotos() { _ = os.RemoveAll(filepath.Join(m.opts.Dir, photosDir)) }
-
-// prunePhotos deletes the pictures that have been here longer than photosKeep.
-func (m *Manager) prunePhotos() {
-	dir := filepath.Join(m.opts.Dir, photosDir)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && info.ModTime().Before(m.opts.Now().Add(-photosKeep)) {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
-		}
-	}
-	_ = os.Remove(dir) // only when it is empty
 }

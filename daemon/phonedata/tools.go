@@ -28,7 +28,8 @@ func init() {
 	tools = map[string][]Tool{
 		KindContacts: contactsTools(), KindSMS: smsTools(), KindCallLog: callLogTools(),
 		KindCalendar: calendarTools(), KindHealth: {healthTool()}, KindLocation: locationTools(),
-		KindPhotos: photosTools(),
+		KindPhotos: photosTools(), KindFiles: filesTools(),
+		KindNotifications: notificationsTools(), KindAppUse: appUseTools(), KindApps: appsTools(),
 	}
 }
 
@@ -46,7 +47,7 @@ const callBudget = wakeWait + answerWait + 5*time.Second
 
 // AllKinds are the kinds this computer knows, in the page's order.
 func AllKinds() []string {
-	return []string{KindContacts, KindSMS, KindCallLog, KindCalendar, KindHealth, KindLocation, KindPhotos}
+	return []string{KindContacts, KindSMS, KindCallLog, KindCalendar, KindHealth, KindLocation, KindPhotos, KindFiles, KindNotifications, KindAppUse, KindApps}
 }
 
 // KindName is what the person's page calls a kind.
@@ -56,6 +57,10 @@ func KindName(kind string) string {
 		return "SMS"
 	case KindCallLog:
 		return "Call log"
+	case KindAppUse:
+		return "App use"
+	case KindApps:
+		return "Installed apps"
 	}
 	return strings.ToUpper(kind[:1]) + kind[1:]
 }

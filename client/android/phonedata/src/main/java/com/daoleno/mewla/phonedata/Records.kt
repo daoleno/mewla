@@ -1,6 +1,7 @@
 package com.daoleno.mewla.phonedata
 
 import android.os.Build
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -93,3 +94,7 @@ internal fun JSONObject.orWithheld(maker: String? = Build.MANUFACTURER): JSONObj
         put("note", "Mewla found none. $maker phones can keep some from other apps, sign-in codes above all, or show them an empty list, without saying so: say that none was found, not that there is none, and that the phone's own privacy settings may hold it back.")
     }
 }
+
+/** A piece of one file; [size] is the whole file's (daemon/phonedata/came.go). */
+internal fun filePart(name: String, type: String, size: Long, bytes: ByteArray, length: Int): JSONObject =
+    JSONObject().put("name", name).put("type", type).put("size", size).put("bytes", Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP))

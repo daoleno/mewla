@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What the phone's data needs of the system, one kind after another; merged into the app only on the GitHub channel. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <!-- Health: read only, asked for in Health Connect's own sheet when the person taps Connect. -->
   <uses-permission android:name="android.permission.health.READ_STEPS" />
   <uses-permission android:name="android.permission.health.READ_DISTANCE" />
@@ -36,6 +36,13 @@
   <uses-feature android:name="android.hardware.location" android:required="false" />
   <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
+  <!-- The phone's files, its apps and how they are used: each switched on in a page of Android's settings, not asked for.
+       Installed apps need no yes of Android's; Xiaomi's phones have a question of their own. -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+  <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
+
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
@@ -52,6 +59,14 @@
   <application>
     <!-- The seconds a question takes with Mewla closed. -->
     <service android:name="com.daoleno.mewla.phonedata.AskService" android:exported="false" />
+    <!-- Other apps' notifications: Android binds it once the person switched it on in its settings. -->
+    <service
+      android:name="com.daoleno.mewla.phonedata.NotificationListener"
+      android:exported="true"
+      android:label="Mewla"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+    </service>
     <!-- "Privacy policy" in Health Connect's sheet and settings: what Mewla does with health data, on the site. -->
     <activity
       android:name="com.daoleno.mewla.phonedata.HealthPrivacyActivity"

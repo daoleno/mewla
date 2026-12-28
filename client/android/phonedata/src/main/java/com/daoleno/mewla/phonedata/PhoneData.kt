@@ -74,7 +74,7 @@ object PhoneData {
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
         // Names beside numbers only while the contacts are connected to the same computer.
         val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
-        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind())
+        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(), AppsKind())
         target = readTarget()
     }
 
@@ -87,6 +87,7 @@ object PhoneData {
             if (!same) stopLink()
         }
         connections.keep(paired)
+        forget()
         settle()
     }
 
@@ -155,6 +156,9 @@ object PhoneData {
         drop(computer, name)
         return status()
     }
+
+    /** Whether any computer has [name]. */
+    fun connected(name: String): Boolean = synchronized(lock) { connections.anywhere(name) }
 
     fun look(name: String): JSONObject = runBlocking { withTimeout(ANSWER_MS) { kind(name).look(app) } }
 
@@ -297,8 +301,14 @@ object PhoneData {
 
     private fun drop(computer: String, name: String) {
         if (!connections.disconnect(computer, name)) return
+        forget()
         Log.i(TAG, "$name disconnected")
         news()
+    }
+
+    /** What the phone itself kept for a kind goes when no computer has it any more. */
+    private fun forget() {
+        if (!connections.anywhere("notifications")) NotificationStore.of(app).forget()
     }
 
     /**
@@ -308,7 +318,7 @@ object PhoneData {
      */
     private fun tidy() {
         if (busy()) return
-        val free = kinds.filter { !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
+        val free = kinds.filter { it.returnable && !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
         if (free.isEmpty()) return
         synchronized(lock) {
             if (foreground) return

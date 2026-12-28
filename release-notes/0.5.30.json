@@ -9,6 +9,14 @@
       "media": {"scene": "phone-people"},
       "try": {"kind": "open", "target": "computer"},
       "platforms": ["android"]
+    },
+    {
+      "id": "0.5.30-phone-missed",
+      "title": "Ask what you missed",
+      "line": "Android APK: notifications, files, app use and installed apps, under Extensions, Phone.",
+      "media": {"scene": "phone-missed"},
+      "try": {"kind": "open", "target": "computer"},
+      "platforms": ["android"]
     }
   ],
   "fixes": []

@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -205,7 +204,7 @@ class PhotosKind : DataKind {
             if (bytes.size <= PART) break
         }
         picture.recycle()
-        return part("${photo.id}.jpg", "image/jpeg", bytes.size.toLong(), bytes, bytes.size)
+        return filePart("${photo.id}.jpg", "image/jpeg", bytes.size.toLong(), bytes, bytes.size)
     }
 
     private fun frame(context: Context, photo: Photo): Bitmap = open(context, photo) { file ->
@@ -227,12 +226,9 @@ class PhotosKind : DataKind {
                 channel.position(offset)
                 while (buffer.hasRemaining() && channel.read(buffer) >= 0) Unit
             }
-            part(name, type, file.statSize, buffer.array(), buffer.position())
+            filePart(name, type, file.statSize, buffer.array(), buffer.position())
         }
     }
-
-    private fun part(name: String, type: String, size: Long, bytes: ByteArray, length: Int) =
-        JSONObject().put("name", name).put("type", type).put("size", size).put("bytes", Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP))
 
     // ---- the trash -----------------------------------------------------------------------------
 

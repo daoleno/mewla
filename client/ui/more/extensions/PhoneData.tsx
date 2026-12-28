@@ -180,7 +180,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
   const on = () => props.kind.state === "connected";
   const disconnect = async () => {
     const copy = !words.keptAtMost ? "" : connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
-    if (!(await confirmDestructive(`Disconnect ${words.name}?`, ["Mewla stops reading it.", copy, words.stays].filter(Boolean).join(" "), "Disconnect"))) return;
+    if (!(await confirmDestructive(`Disconnect ${words.name}?`, ["Mewla stops reading it.", copy, words.settings ? "Android keeps the access until you turn it off in its settings." : "", words.stays].filter(Boolean).join(" "), "Disconnect"))) return;
     act(() => disconnectPhoneKind(id));
   };
   return (

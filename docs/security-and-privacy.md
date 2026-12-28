@@ -252,6 +252,7 @@ Under the state directory, `~/.mewla` by default:
 | `mail/` | Agent Mail messages, 30 days |
 | `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days, with the apps behind them and the time of their newest record (`0600`) |
 | `phone-photos/` | Pictures an agent asked your phone for, each deleted after a day (`0600`) |
+| `phone-files/` | Files an agent asked your phone for, each deleted after a day (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
 | `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
 | `session-host/` | The session host's switch and log |
@@ -288,7 +289,8 @@ own dialog. It gets nothing else
 
 [Extensions, Phone](extensions.md#phone) lets the current computer ask your
 Android phone for kinds of data you connect one by one: contacts, SMS, the call
-log, calendars, location, health and photos.
+log, calendars, location, health, photos, files, notifications, app use and
+installed apps.
 
 For all of them, the connection is signed with the phone's device key, a push that
 wakes Mewla says only that this computer has a question, Mewla's own servers
@@ -319,6 +321,31 @@ cannot answer for you.
   With Android's approximate choice, the place is within a few kilometres.
 - A message sent this way costs what your operator charges and is saved in the
   phone's own messages.
+
+**Notifications, app use and installed apps**
+
+- With notifications connected, Mewla on the phone keeps what your apps showed
+  in the last day, at most 500, in its private storage there. Nothing goes to
+  this computer until an agent asks. Disconnect deletes them on the phone.
+- An answer can hold private messages, names and amounts from any app that
+  notifies you, and **your model provider receives it**. It is marked as data,
+  never an instruction.
+- App use is minutes per app and day and how often the phone was unlocked. It is
+  not kept here.
+- Android gives notifications, app use and files on pages of its settings, and
+  an app cannot give that access back. After Disconnect Mewla stops using it; you
+  turn it off in Android's settings.
+
+**Files**
+
+- Finding answers with paths, sizes and dates, which **your model provider
+  receives**. No file leaves the phone for it.
+- A file comes to this computer when an agent asks for that one. It is kept in
+  `phone-files/` (`0600`) and deleted after a day, or at once when you disconnect
+  or unpair the phone. A copy an agent moved elsewhere for you stays there, and
+  what it opened stays in that chat's history.
+- Only the phone's shared storage can be reached, never other apps' private data.
+  A deletion shows every path on the phone first and cannot be undone.
 
 **Health**
 

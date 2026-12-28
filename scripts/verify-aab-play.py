@@ -77,6 +77,11 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.ACCESS_COARSE_LOCATION",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_BACKGROUND_LOCATION",
+    # The phone's files, apps and how they are used: each a declaration of its own on Play.
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.PACKAGE_USAGE_STATS",
+    "android.permission.QUERY_ALL_PACKAGES",
+    "com.android.permission.GET_INSTALLED_APPS",
 )
 # The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
 # apps declaration with these data types: an undeclared one gets the app refused.
@@ -143,6 +148,8 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
                 errors.append(f"GitHub-channel {tag} in Play manifest: {name}")
             if android_attr(component, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE":
                 errors.append(f"accessibility service in Play manifest: {name}")
+            if android_attr(component, "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
+                errors.append(f"notification listener in Play manifest: {name}")
     return errors
 
 

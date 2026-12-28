@@ -26,6 +26,9 @@ interface DataKind {
     /** The system's own sheet, for the person who tapped Connect. Returns when it closed. */
     suspend fun ask(activity: ComponentActivity)
 
+    /** Whether the app can give the system's permission back by itself. */
+    val returnable: Boolean get() = true
+
     /** Gives the system's permission back: no computer has this kind connected any more. */
     suspend fun giveBack(context: Context)
 

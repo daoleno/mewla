@@ -49,7 +49,7 @@ func (f *fixture) album(kinds ...KindState) *album {
 			}
 			size := len(body)
 			end := min(size, int(ask.Offset)+4)
-			data, _ := json.Marshal(photoPart{Name: a.name, Type: "image/jpeg", Size: int64(size), Bytes: base64.StdEncoding.EncodeToString([]byte(body[ask.Offset:end]))})
+			data, _ := json.Marshal(filePart{Name: a.name, Type: "image/jpeg", Size: int64(size), Bytes: base64.StdEncoding.EncodeToString([]byte(body[ask.Offset:end]))})
 			return Result{OK: true, Data: data}
 		case "trash":
 			data, _ := json.Marshal(map[string]any{"moved": len(ask.IDs)})
@@ -155,8 +155,8 @@ func TestLookingBringsSmallPicturesToAPrivateFolderForADay(t *testing.T) {
 			t.Fatalf("asked for %s", ask.Op)
 		}
 	}
-	f.now = time.Now().Add(photosKeep + time.Minute)
-	f.m.prunePhotos()
+	f.now = time.Now().Add(cameKeep + time.Minute)
+	f.m.pruneCame()
 	if len(f.kept()) != 0 {
 		t.Fatalf("still there: %v", f.kept())
 	}
@@ -187,11 +187,11 @@ func TestAnOriginalThatChangesOnTheWayOrIsTooBigLeavesNothing(t *testing.T) {
 	f := open(t)
 	a := f.album(photosOn())
 	part := func(size int64, bytes string) *Result {
-		data, _ := json.Marshal(photoPart{Name: "a.mp4", Type: "video/mp4", Size: size, Bytes: base64.StdEncoding.EncodeToString([]byte(bytes))})
+		data, _ := json.Marshal(filePart{Name: "a.mp4", Type: "video/mp4", Size: size, Bytes: base64.StdEncoding.EncodeToString([]byte(bytes))})
 		return &Result{OK: true, Data: data}
 	}
 	for name, reply := range map[string]func(photosAsk) *Result{
-		"too big":   func(photosAsk) *Result { return part(photosMaxOriginal+1, "abcd") },
+		"too big":   func(photosAsk) *Result { return part(cameMax+1, "abcd") },
 		"changed":   func(ask photosAsk) *Result { return part(10+ask.Offset, "abcd") },
 		"runs over": func(photosAsk) *Result { return part(6, "abcd") },
 		"stalls":    func(photosAsk) *Result { return part(6, "") },
