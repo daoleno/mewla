@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type Signal, type ViewRef } from "nsh";
 import { TableMark } from "../kit/sideways";
 import { SentAboutWork } from "../work/AboutWork";
 import { PRESS, PRESSED } from "../kit/press";
@@ -11,6 +11,7 @@ import { motion } from "../../core/motion/tokens";
 import { color, withAlpha } from "../kit/colors";
 import { brain, currentTransport } from "../session";
 import type { CapsuleReading } from "../shell/Capsule";
+import { CAPSULE } from "../../core/shell/capsule";
 import { noteScroll } from "../pets/hold";
 import { rail } from "../shell/layout";
 import { elapsedShort } from "../../core/sessions/activity";
@@ -63,7 +64,7 @@ import { createReplyLinks } from "./chatFileLinks";
 import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
-import { pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
+import { askPieceOf, pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
 import type { MessageReply } from "../../core/timeline/types";
 import type { Box } from "../../core/chat/holdLayout";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
@@ -742,6 +743,8 @@ export function ChatTimeline(props: {
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
    */
   capsule?: { top: () => number; reading: CapsuleReading };
+  /** Set while the person reads back, away from the newest end. */
+  away?: Signal<boolean>;
   /** How much of the thread's foot lies under what floats over it (the composer's `over`): the newest row ends above it. */
   under?: () => number;
   /** Brain's: the lines updates left (core/timeline/updateLines.ts), among the rows by their time. */
@@ -1027,8 +1030,8 @@ export function ChatTimeline(props: {
     }
   };
   /**
-   * A quote in the person's bubble leads to the piece it answers: there at once when it is in view, else the list goes to
-   * its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
+   * A quote in the person's bubble leads to the piece it answers (a question they answered, to where it was asked): there
+   * at once when it is in view, else the list goes to its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
    */
   const goToPiece = async (reply: MessageReply) => {
     const all = untracked(rows) as readonly TimelineItem[];
@@ -1036,7 +1039,10 @@ export function ChatTimeline(props: {
     const row = all[index];
     // Not in this chat: a message about how a Work goes stands on that Work's page (daemon/brain/aside.go), or it is further up than the chat keeps.
     if (!row || !list) return reply.work && untracked(() => handlers.work) ? handlers.work!.onTitle(reply.work.id) : say("Not shown in this chat any more.");
-    const piece = row.type === "message" && row.role === "assistant" ? Math.max(0, pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id })) : null;
+    // An answer's quote is a question: the piece that asks it, whose words are the block's and not the piece's.
+    const piece = row.type === "message" && row.role === "assistant"
+      ? Math.max(0, reply.askId ? askPieceOf(replyPieces(row.body ?? ""), reply.words) : pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id }))
+      : null;
     const id = piece === null ? row.id : `${row.id}#${piece}`;
     const run = ++landing;
     const head = untracked(() => props.capsule?.top() ?? 0) + 12;
@@ -1194,7 +1200,10 @@ export function ChatTimeline(props: {
           dragging = false;
           trace("drag", { phase: "end" });
         }}
-        onScrollEnd={({ offset }) => props.capsule?.reading.rest(offset.y, fromEnd)}
+        onScrollEnd={({ offset }) => {
+          props.capsule?.reading.rest(offset.y, fromEnd);
+          props.away?.set(fromEnd > CAPSULE.atEnd);
+        }}
         // Opens at its newest row (NSH 0.5, before the first frame), or at the row it was read back to.
         initialScrollAtEnd={opening.index === undefined}
         initialScrollIndex={opening.index}
@@ -1227,6 +1236,7 @@ export function ChatTimeline(props: {
             lastTraced = offset.y;
           }
           props.capsule?.reading.scroll(offset.y, fromEnd);
+          props.away?.set(fromEnd > CAPSULE.atEnd);
           // The person's own scrolling holds the header cat still.
           if (touched) noteScroll();
           const settling = !dragging && following && Date.now() <= settleUntil;

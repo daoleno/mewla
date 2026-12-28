@@ -1,7 +1,7 @@
 import { signal, Text, untracked, View } from "nsh";
 import { Icon } from "../icons/Icon";
 import { Button } from "nsh/base";
-import type { MessageTimelineItem } from "../../core/timeline/types";
+import { quotesQuestion, type MessageTimelineItem } from "../../core/timeline/types";
 import { isEditablePrompt, messageEditMode, type MessageEdit } from "../../core/timeline/messageActionsModel";
 import { composerEdits, DockLine, type ComposerText } from "./Composer";
 
@@ -19,7 +19,7 @@ export function createMessageEdit(options: {
   brain: boolean;
   messageRewind: () => boolean;
   rewind?: (eventId: string) => Promise<{ composerClean: boolean }>;
-  send: (text: string) => void;
+  send: (text: string, answers?: MessageEdit["answers"]) => void;
 }) {
   const edit = signal<MessageEdit | null>(null);
   const error = signal("");
@@ -28,7 +28,8 @@ export function createMessageEdit(options: {
   const open = (item: MessageTimelineItem) => {
     if (busy()) return;
     if (!untracked(edit)) saved = untracked(options.text.text);
-    edit.set({ id: item.id, original: item.body, mode: messageEditMode({ messageRewind: options.messageRewind(), brain: options.brain }) });
+    const answers = item.reply && quotesQuestion(item.reply) ? { reply: item.reply, ...(item.work ? { work: item.work } : {}) } : undefined;
+    edit.set({ id: item.id, original: item.body, mode: messageEditMode({ messageRewind: options.messageRewind(), brain: options.brain }), ...(answers ? { answers } : {}) });
     error.set("");
     options.text.set(item.body);
   };
@@ -62,7 +63,7 @@ export function createMessageEdit(options: {
     }
     edit.set(null);
     error.set("");
-    options.send(value);
+    options.send(value, current.answers);
     options.text.set(saved);
   };
   composerEdits.set(options.text, { open: () => edit() !== null, cancel });
@@ -74,13 +75,13 @@ export type MessageEditor = ReturnType<typeof createMessageEdit>;
  * The edit's chip above the composer (soft-final SPEC §1.4, §11 chips): 56 pt, radius 14, "Editing" and
  * the message's first words, × to leave it (Esc too). The field holds the text being edited.
  */
-export function EditChip(props: { editor: MessageEditor }) {
+export function EditChip(props: { editor: MessageEditor; /** The field's width: the cat lies on it (ui/home/BoxCat.tsx). */ wide?: boolean }) {
   const e = props.editor;
   return (
     <View class="mb-2 gap-1">
-      <View testID="edit-chip" class="h-14 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) border border-border bg-sheet-surface pl-3">
+      <View testID="edit-chip" class={`h-14 max-w-full flex-row items-center gap-2 rounded-(--radius-control) border border-border bg-sheet-surface pl-3 ${props.wide ? "" : "self-start"}`}>
         <Icon name="edit" size={18} color="muted-foreground" />
-        <Text class="min-w-0 shrink text-sub text-foreground line-clamp-1">
+        <Text class={`min-w-0 text-sub text-foreground line-clamp-1 ${props.wide ? "flex-1" : "shrink"}`}>
           <Text class="font-semibold">{e.busy() ? "Rewinding…" : "Editing"}</Text>
           {`  ${e.edit()?.original ?? ""}`}
         </Text>

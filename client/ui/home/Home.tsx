@@ -2,7 +2,7 @@ import type { HoldHost } from "../chat/hold/Holdable";
 import { holding } from "../chat/hold/layer";
 import { ComposerQuote, replyingTo, replyTo } from "../chat/hold/quote";
 import { emojiOn, react } from "../chat/hold/reactions";
-import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { cleanup, computed, effect, fontScale, keyboardFrame, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
 import { Toast } from "../kit/Toast";
@@ -20,6 +20,7 @@ import { ChangeComicChip, ComicShareSheet } from "../chat/comic/ComicSheets";
 import { askChange, changingComic, comicNotice, comicsOn, startComic } from "../chat/comic/state";
 import type { ComicSource } from "../../core/comics/api";
 import { focusComposer } from "../shell/desktop/keys";
+import { feedOn } from "../feed/state";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
 import { ChatTimeline } from "../chat/Timeline";
@@ -60,7 +61,8 @@ import { Icon } from "../kit/Icon";
 import { linkHooks } from "../kit/wait";
 import { openCatPage, openCatSideways } from "../update/hint";
 import { CatPanel } from "./CatPanel";
-import { HomeCat } from "./Cat";
+import { BoxCat } from "./BoxCat";
+import { ComputerMark, HomeCat } from "./Cat";
 import { askHost, askNotice, askPlace } from "./asks";
 import { ComputerName, HoldToSwitch } from "../computer/Switcher";
 import { canSwitch } from "../computer/quickSwitch";
@@ -207,6 +209,8 @@ const prepared = preparedRows(() => brainThread().conversation?.events ?? [], ()
   };
 }, { cacheKey: "", rows: [] });
 const items = () => prepared().rows;
+/** The current thread's rows, for what is said about a card in the Feed (ui/feed/FeedPage.tsx). */
+export const brainRows = items;
 type ThreadRows = ReturnType<typeof items>;
 const NO_ROWS: ThreadRows = [];
 /** The rows of one thread: none while the rows shown are another thread's (a list opens on its first rows). */
@@ -396,13 +400,13 @@ function MacColumnHeader() {
         <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
         {/* The cat opens the computer page; "Brain" and the computer's name are a plain title; Brain's menu is ⋯ at the far
             right, and the row's right-click. */}
-        <HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
+        <If when={!feedOn()}><HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
           class="shrink-0 active:opacity-70">
           <HomeCat size={32} box={32} dot={false} />
-        </HoldToSwitch>
+        </HoldToSwitch></If>
         <View class="min-w-0 shrink justify-center">
           <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
-          <If when={current()?.name}><ComputerName testID="home-computer" name={current()!.name} class="text-mac-sub text-muted-foreground" /></If>
+          <If when={current()?.name}><ComputerName testID="home-computer" name={current()!.name} onOpen={feedOn() ? () => openPage({ name: "computer" }) : undefined} mark={<ComputerMark />} class="text-mac-sub text-muted-foreground" /></If>
         </View>
         <View class="flex-1" />
         <UpdateButton />
@@ -439,9 +443,9 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
-            <HomeCat />
+            <If when={feedOn()} else={<HomeCat />}><View class="w-2" /></If>
             <View class="min-w-0 shrink justify-center">
-              <Text role="header" class="text-title font-bold tracking-title">Brain</Text>
+              <View class="flex-row items-center gap-1.5"><Text role="header" class="text-title font-bold tracking-title">Brain</Text><If when={feedOn()}><ComputerMark /></If></View>
               <If when={current()?.name}><View class="min-w-0 flex-row items-center gap-0.5">
                   <Text testID="home-computer" class="shrink text-caption text-muted-foreground line-clamp-1">{current()!.name}</Text>
                   <Icon name="chevron-down" size={14} tone="faint" />
@@ -454,7 +458,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
             <View class="min-w-0 shrink-0 justify-center"><Text role="header" class={head.title}>Brain</Text></View>
           </If></If>
         {/* The left pane hidden, its name's menu stands here (client/DESIGN.md "Moving between computers"). */}
-        <If when={wide() && !leftShown() && canSwitch()}><View class="min-w-0 shrink justify-center pl-1"><ComputerName testID="home-computer" name={current()?.name ?? ""} class={mac ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} /></View></If>
+        <If when={wide() && !leftShown() && (canSwitch() || feedOn())}><View class="min-w-0 shrink justify-center pl-1"><ComputerName testID="home-computer" name={current()?.name ?? ""} onOpen={feedOn() ? openCatPage : undefined} mark={<ComputerMark />} class={mac ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} /></View></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}
@@ -499,20 +503,36 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
-      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} laptop />
-      <If when={!collapsed()}><>
-          <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
-            <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
-            <If when={computerName()}><Text testID="home-computer" class="text-muted-foreground line-clamp-1" style={{ fontSize: CAPSULE.computer.size, lineHeight: CAPSULE.computer.line }}>{computerName()}</Text></If>
-          </View>
-          <View class="flex-1" />
-        </></If>
+      {/* While the cat lies on the message box (Labs, Feed) the title has its place here: the computer page, the list of
+          computers when held, and its dot. With the side rail up there is no title, and the computer's own mark stands. */}
+      <If when={feedOn()} else={<>
+        <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} laptop />
+        <If when={!collapsed()}><BrainTitle name={computerName()} /></If>
+      </>}>
+        <HoldToSwitch testID="home-brain" label="Computer" onPress={openCatSideways} class="min-h-[44px] min-w-0 shrink flex-row items-center justify-center rounded-full active:opacity-70" style={{ minWidth: CAPSULE.control, paddingLeft: rail() ? 0 : 14, paddingRight: rail() ? 0 : 6 }}>
+          <If when={!rail()} else={<><Icon name="desktop" size={22} tone="ink" /><View class="absolute right-1.5 top-1.5"><ComputerMark /></View></>}>
+            <BrainTitle name={collapsed() ? "" : computerName()} mark />
+          </If>
+        </HoldToSwitch>
+      </If>
+      <If when={!collapsed()}><View class="flex-1" /></If>
       <If when={!rail()}><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => collapsed() || large() }} /></If>
       <If when={!collapsed()}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class="size-11 items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
         </Button></If>
     </Capsule>
+  );
+}
+
+/** "Brain" in its capsule, over the computer's name when there are several; `mark`: the dot the cat carried after it. */
+function BrainTitle(props: { name: string; mark?: boolean }) {
+  const word = () => <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>;
+  return (
+    <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
+      <If when={props.mark} else={word()}><View class="flex-row items-center gap-1.5">{word()}<ComputerMark /></View></If>
+      <If when={props.name}><Text testID="home-computer" class="text-muted-foreground line-clamp-1" style={{ fontSize: CAPSULE.computer.size, lineHeight: CAPSULE.computer.line }}>{props.name}</Text></If>
+    </View>
   );
 }
 
@@ -534,7 +554,7 @@ function ThreadColumn(props: { on: boolean; children: JSX.Element }) {
 /** Brain's Brain host sheet (the tray's Switch executor, the computer page's Switch). */
 const hostSheetOpen = signal(false);
 
-function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"]; capsule?: { top: () => number; reading: CapsuleReading }; /** The composer's height, floating over the thread. */ under: () => number }) {
+function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"]; capsule?: { top: () => number; reading: CapsuleReading }; /** The composer's height, floating over the thread. */ under: () => number; away: Signal<boolean> }) {
   const openTerminal = (id: string) => openBrainTerminal(id);
   // What the page shows, as one word: the branch below is made again only when the word changes. Read as
   // conditions in the JSX, every Brain snapshot (each Work and Worker change) and every chat state made the
@@ -560,17 +580,17 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
       <If when={shows() === "unavailable"}><BrainChatUnavailable onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} /></If>
       <If when={shows() === "failed"}><BrainChatFailed onOpenTerminal={openTerminal} reason={brainThread().conversation?.reason} /></If>
       <Each of={shows().startsWith("chat:") ? [shows()] : []} key={(thread) => thread}>{(thread) => {
-        const rows = () => threadRows(thread().slice("chat:".length));
+        const threadId = () => thread().slice("chat:".length);
         return (
         // Its reading place is kept by computer and thread: made again (a hot patch to this page, a past thread and
         // back) it opens where the person had read back to, or at its end. It opens on its own thread's rows: the
         // thread shown changes a moment before its chat does, and opened on the other thread's rows it stayed short
         // of its end when its own came in (FAILURES: ThreadStability's past thread, CI 11-16).
-        <ChatTimeline testID="brain-chat" items={rows} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} under={props.under} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
+        <ChatTimeline testID="brain-chat" items={() => threadRows(threadId())} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} under={props.under} away={props.away} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
           empty={() => (
             // SPEC §16.4: nothing under 150 ms, the bottom-held placeholder, the slow line at 3 s, Try again at
             // 15 s; "What should Brain do?" only after a read that succeeded.
-            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => rows().length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" />}><MacReady /></If>}
+            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => threadRows(threadId()).length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" />}><MacReady /></If>}
               reload={() => brainChat()?.reload()} reconnect={() => linkHooks.reconnect()} computer={() => current()?.name}
               failedAction={{ title: "Open terminal", onPress: () => openTerminal(brain()?.host_worker?.id ?? ""), testID: "brain-chat-open-terminal" }} />
           )}
@@ -607,7 +627,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
   );
 }
 
-function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; over: Signal<number>; perch?: boolean; loadImage?: PictureLoader }) {
+function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; over: Signal<number>; perch?: boolean; loadImage?: PictureLoader; away: () => boolean }) {
   const editor = props.editor;
   // A toast stays `motion.toast` (SPEC §16.1), then goes; a new one starts its own time.
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -658,6 +678,8 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
     if (said) untracked(() => { notice.set(said); askNotice.set(""); });
   });
   const pairAgain = () => tray().state.kind === "pair";
+  const cat = () => feedOn() && !props.perch;
+  const suggested = () => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0));
   // While Brain wakes on the Mac the composer says so (`m-waking`: "Connecting…").
   const placeholder = () => changingComic() && !editor.edit() ? "What should change?" : brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
   return (
@@ -667,7 +689,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
-        suggestion={() => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
+        suggestion={suggested}
         onFiles={attach}
         attach={tools.attach}
         quote={() => <If when={replyingTo() && !editor.edit() && !changingComic()}><ComposerQuote reply={() => replyingTo()!} onRemove={() => replyTo(null)} /></If>}
@@ -675,11 +697,14 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
           const item = lastEditablePrompt(untracked(items), { connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
           if (item) editor.open(item);
         }}>
+        {/* The cat lies on whatever is on top here, so it comes first (Labs, Feed). */}
+        <If when={cat()}><BoxCat asks={() => requestsHere().length > 0} typing={() => Boolean(props.text.text()) || keyboardFrame().height > 0} reading={props.away}
+          taken={() => Boolean(editor.edit() || changingComic() || brainAboutWork() || replyingTo() || suggested() || tools.uploads.items().length)} /></If>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
         <If when={props.perch}><GlanceChipRow /></If>
-        <If when={editor.edit()}><EditChip editor={editor} /></If>
-        <If when={changingComic() && !editor.edit()}><ChangeComicChip load={props.loadImage} /></If>
-        <If when={brainAboutWork() && !editor.edit() && !changingComic()}><AboutWorkChip work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>
+        <If when={editor.edit()}><EditChip editor={editor} wide={cat()} /></If>
+        <If when={changingComic() && !editor.edit()}><ChangeComicChip load={props.loadImage} wide={cat()} /></If>
+        <If when={brainAboutWork() && !editor.edit() && !changingComic()}><AboutWorkChip wide={cat()} work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>
         {/* SPEC §11 Toast: an ink pill over the composer, never a line pushing it up, gone after `motion.toast` (craft S07). */}
         <If when={notice()}><View class="absolute -top-14 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
             <Toast testID="brain-toast" text={notice()} onPress={() => notice.set("")} />
@@ -706,12 +731,18 @@ const holdHost: HoldHost = {
   react,
 };
 
+/** A picture on Brain's host, as the thread and the Feed draw it. */
+export const brainPicture = (path: string, full?: boolean): Promise<string | null> => {
+  const server = untracked(current);
+  return server ? chatImage(currentTransport(), server.id, untracked(brain)?.host_worker?.cwd, path, full) : Promise.reject(new Error("No computer yet."));
+};
+
 export function Home(props: { perch?: PerchHome } = {}) {
   const text = createComposerText(brainDraft);
   // What's New waits while Brain's composer holds a draft.
   effect(() => brainComposing.set(text.text().trim().length > 0));
   // Brain's thread is never rewound: an edited message goes out as a new one.
-  const editor = createMessageEdit({ text, brain: true, messageRewind: () => false, send: (value) => brainChat()?.send(value) });
+  const editor = createMessageEdit({ text, brain: true, messageRewind: () => false, send: (value, answers) => brainChat()?.send(value, [], answers?.work, answers?.reply) });
   const handlers = {
     onUserMessage: (item: Parameters<typeof editOnTap>[0]) => {
       if (!untracked(routedBrainThread)) editOnTap(item, { editor, connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
@@ -742,10 +773,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
       return routedBrainThread() ? undefined : holdHost;
     },
     // A reply's image (a Calendar run's result too) is a file on Brain's host.
-    loadImage: (path: string, full?: boolean) => {
-      const server = untracked(current);
-      return server ? chatImage(currentTransport(), server.id, untracked(brain)?.host_worker?.cwd, path, full) : Promise.reject(new Error("No computer yet."));
-    },
+    loadImage: brainPicture,
   };
   // Mewla for Mac's window: the header runs the window's width, the thread and the composer sit in the column.
   const macColumn = density() === "window";
@@ -782,6 +810,8 @@ export function Home(props: { perch?: PerchHome } = {}) {
   const dropInto: DropInto = signal(null);
   // The composer's height: it floats over the thread (chat/Composer `over`); 0 while there is none.
   const composerOver = signal(0);
+  /** The person reads back in the thread. */
+  const away = signal(false);
   // ⌘F / Ctrl F on Brain's page opens Find; its own keys while it is open. Another computer's Brain is another history.
   effect(() => {
     if (!homeShown()) return;
@@ -808,12 +838,12 @@ export function Home(props: { perch?: PerchHome } = {}) {
           <ThreadColumn on={macColumn}>
             <If when={routedBrainThread()}><View style={{ paddingTop: capsuled() ? inset() : 0 }}><PastThread /></View></If>
             <pull.Thread>
-              <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} under={composerOver} />
+              <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} under={composerOver} away={away} />
               {/* Find (history/Find.tsx): a hit's thread or every hit, over the live chat, which stays where it was. */}
               <If when={findCovers()}><FindCover under={composerOver} /></If>
               <If when={findOpen() && wide()}><FindFloat /></If>
             </pull.Thread>
-            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} over={composerOver} perch={Boolean(props.perch)} loadImage={handlers.loadImage} /></If>}><FindBar /></If>
+            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} over={composerOver} perch={Boolean(props.perch)} loadImage={handlers.loadImage} away={away} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
@@ -837,6 +867,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
           onBrowseWorkspace={browseWorkspace}
           onNewChat={() => startNewChat()}
           onFind={openFind}
+          onComputer={capsuled() && feedOn() ? openCatSideways : undefined}
           onNotice={(text) => notice.set(text)} />
         <BrainHostSheet open={hostSheetOpen} onClose={() => hostSheetOpen.set(false)} />
         <ResultSheet />

@@ -942,10 +942,13 @@ function codexEventsEqual(
       left.explanation === right.explanation &&
       left.source === right.source &&
       left.work_id === right.work_id &&
+      left.feed_card_id === right.feed_card_id &&
       left.work_session_id === right.work_session_id &&
       left.session_name === right.session_name &&
       left.reply_to?.message_id === right.reply_to?.message_id &&
       left.reply_to?.words === right.reply_to?.words &&
+      left.reply_to?.ask_id === right.reply_to?.ask_id &&
+      left.reply_to?.title === right.reply_to?.title &&
       sameReactions(left.reactions, right.reactions) &&
       left.comic_json === right.comic_json &&
       left.unread === right.unread &&

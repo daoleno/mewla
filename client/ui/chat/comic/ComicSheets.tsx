@@ -105,16 +105,16 @@ function Preview(props: { src: () => string; load?: PictureLoader; alt: () => st
 }
 
 /** Over the composer's field: the next message changes this comic instead of going to Brain. */
-export function ChangeComicChip(props: { load?: PictureLoader }) {
+export function ChangeComicChip(props: { load?: PictureLoader; /** The field's width: the cat lies on it (ui/home/BoxCat.tsx). */ wide?: boolean }) {
   const take = () => changingComic()?.comic.takes[changingComic()!.take];
   const picture = createPicture(() => take()?.picture ?? "", (path) => (path ? props.load?.(path) ?? Promise.resolve(null) : Promise.resolve(null)));
   return (
     <View class="mb-2">
-      <View testID="comic-change-chip" class="h-14 max-w-full flex-row items-center gap-2.5 self-start rounded-(--radius-control) border border-border bg-sheet-surface pl-2">
+      <View testID="comic-change-chip" class={`h-14 max-w-full flex-row items-center gap-2.5 rounded-(--radius-control) border border-border bg-sheet-surface pl-2 ${props.wide ? "" : "self-start"}`}>
         <View class="overflow-hidden rounded" style={{ width: 28, height: 42, backgroundColor: PAPER }}>
           <If when={picture.url()}><Image src={picture.url()!} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></If>
         </View>
-        <Text class="min-w-0 shrink text-sub font-semibold text-foreground line-clamp-1">Changing this comic</Text>
+        <Text class={`min-w-0 text-sub font-semibold text-foreground line-clamp-1 ${props.wide ? "flex-1" : "shrink"}`}>Changing this comic</Text>
         <Button testID="comic-change-cancel" accessibilityLabel="Stop changing" onPress={() => changingComic.set(null)} class="size-11 items-center justify-center">
           <Icon name="close" size={16} />
         </Button>
