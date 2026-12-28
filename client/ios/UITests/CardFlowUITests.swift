@@ -85,7 +85,8 @@ final class CardFlowUITests: XCTestCase {
     let composer = element(in: app, identifier: "composer")
     XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer in Brain\n\(app.debugDescription)")
     say("Keep the yearly plan first", in: app)
-    let said = app.buttons.matching(identifier: "user-message").matching(NSPredicate(format: "label CONTAINS %@", "Keep the yearly plan first")).firstMatch
+    // In Brain's chat the bubble is inside what can be held, which takes the press.
+    let said = element(in: app, identifier: "holdable", labelContaining: "Keep the yearly plan first")
     XCTAssertTrue(said.waitForExistence(timeout: 60), "the message did not show\n\(app.debugDescription)")
 
     hold(said)
