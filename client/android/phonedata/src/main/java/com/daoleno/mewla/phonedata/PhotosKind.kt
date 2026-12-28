@@ -77,7 +77,7 @@ class PhotosKind : DataKind {
                 "small" -> small(context, photo(context, args.getString("id")))
                 "original" -> original(context, photo(context, args.getString("id")), args.optLong("offset"))
                 "trash" -> trash(screen, args.getJSONArray("ids"))
-                else -> unknown()
+                else -> throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
             }
         } catch (e: SecurityException) {
             throw Refused(Refused.TAKEN_BACK)

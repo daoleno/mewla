@@ -12,7 +12,6 @@ import i_arrow_up from "./svg/arrow-up.svg";
 import i_at from "./svg/at.svg";
 import i_attach from "./svg/attach.svg";
 import i_bell from "./svg/bell.svg";
-import i_bluetooth from "./svg/bluetooth.svg";
 import i_book from "./svg/book.svg";
 import i_bookmark from "./svg/bookmark.svg";
 import i_bookmark_fill from "./svg/bookmark-fill.svg";
@@ -181,7 +180,6 @@ export const ICON_ASSETS = {
   "at": i_at,
   "attach": i_attach,
   "bell": i_bell,
-  "bluetooth": i_bluetooth,
   "book": i_book,
   "bookmark": i_bookmark,
   "bookmark-fill": i_bookmark_fill,
