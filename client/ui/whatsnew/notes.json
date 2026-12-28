@@ -3,7 +3,23 @@
     {
       "version": "0.5.26",
       "date": "2026-12-28",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.5.26-phone-data",
+          "title": "Ask about your phone",
+          "line": "Android APK: under Extensions, Phone, connect Photos or Health, then ask in chat.",
+          "media": {
+            "scene": "phone-data"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          },
+          "platforms": [
+            "android"
+          ]
+        }
+      ],
       "fixes": [
         "A downloaded file keeps its own name: no added .zip or .txt, no version cut off."
       ]

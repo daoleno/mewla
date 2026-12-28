@@ -206,10 +206,10 @@ function SharedBy(props: { kind: string; onOpen: (app: string) => void }) {
       <If when={look()}>
         <Section sheet title="Shared by">
           <Each of={sharing()} key={(s) => s.package}>{(s) => <Row testID={`shared-${s().package}`} title={s().app} titleOneLine subtitle={s().what} value={s().newest} />}</Each>
-          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" subtitle={could().length ? undefined : "In the app your watch or band uses, turn on Health Connect."} /></If>
+          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" subtitle={could().length ? undefined : "If an app of yours offers Health Connect, turn it on there."} /></If>
         </Section>
         <If when={could().length}>
-          <Section sheet title="Can share">
+          <Section sheet title="Nothing shared yet">
             <Each of={could()} key={(a) => `${a.package}:${a.allowed}`}>
               {(a) => <Row testID={`could-${a().package}`} title={a().app} titleOneLine subtitle={a().allowed ? "Allowed, nothing yet" : "Not allowed yet"} trailing={<RowButton label="Open" accessibilityLabel={`Open sharing for ${a().app}`} onPress={() => props.onOpen(a().package)} />} />}
             </Each>

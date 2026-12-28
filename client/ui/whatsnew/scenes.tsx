@@ -1728,6 +1728,37 @@ function LiveWidget() {
   );
 }
 
+/** Extensions, Phone: Photos connected with a tap, Health beside it, then a question about a photo in chat. */
+function PhoneData() {
+  const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.34, opacity: 1 }, { offset: 0.4, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.34, opacity: 0 }, { offset: 0.4, opacity: 1 }, { offset: 0.95, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const asked = loop(appear(0.52, 6));
+  const tile = (icon: IconName, name: string) => (
+    <>
+      <View class="size-[22px] items-center justify-center rounded-[7px] bg-muted"><Icon name={icon} size={13} tone="ink" /></View>
+      <Text class="flex-1 text-[12px] font-semibold text-foreground">{name}</Text>
+    </>
+  );
+  const connect = <View class="rounded-full bg-muted px-2.5 py-1"><Text class="text-[10px] font-semibold text-foreground">Connect</Text></View>;
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="border border-border py-1">
+        <View class="relative h-[38px] flex-row items-center gap-2.5 px-3">
+          {tile("image", "Photos")}
+          <View style={before}>{connect}</View>
+          <View class="absolute flex-row items-center gap-1.5" style={{ right: 12, ...after }}><Dot tone="ok" /><Text class="text-[11px] text-muted-foreground">All</Text></View>
+          <Press at={0.3} style={{ right: 26, top: 6 }} />
+        </View>
+        <View class="h-[38px] flex-row items-center gap-2.5 px-3">
+          {tile("heart", "Health")}
+          <View class="rounded-full bg-muted px-2.5 py-1"><Text class="text-[10px] font-semibold text-foreground">Connect</Text></View>
+        </View>
+      </Card>
+      <View class="self-end rounded-[14px] bg-accent px-3 py-1.5" style={asked}><Text class="text-[12px] text-foreground">Find the menu I photographed</Text></View>
+    </View>
+  );
+}
+
 type SceneProps = { version: string; target?: string };
 
 /** A Work finishes; a moment later the agent's post about what it made is on Friends, marked as posted by itself. */
@@ -2120,6 +2151,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "settings-one-place": SettingsOnePlace,
   "sign-in-ways": SignInWays,
   "google-accounts": GoogleAccounts,
+  "phone-data": PhoneData,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

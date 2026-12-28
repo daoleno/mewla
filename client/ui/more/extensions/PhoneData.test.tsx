@@ -125,7 +125,7 @@ describe("Extensions, Phone", () => {
     await app.waitFor("text:No data yet");
     await app.press("id:phone-health");
     await app.waitFor("id:shared-none");
-    expect(app.texts()).toContain("In the app your watch or band uses, turn on Health Connect.");
+    expect(app.texts()).toContain("If an app of yours offers Health Connect, turn it on there.");
   });
 
   test("a permission taken back in the system's settings is asked for again here", async () => {

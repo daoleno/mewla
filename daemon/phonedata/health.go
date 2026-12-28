@@ -156,7 +156,7 @@ func missingNote(why string) string {
 	case "not_allowed":
 		return "The person did not allow Mewla to read this. They can in Mewla on the phone: Extensions, Phone, Health."
 	case "no_data":
-		return "No app has shared any for these days. The app their watch or band uses has to share with Health Connect; Extensions, Phone, Health in Mewla on the phone shows the way."
+		return "No app has shared any for these days. An app on their phone has to share with Health Connect, and not every watch or band app does; Extensions, Phone, Health in Mewla on the phone shows the apps that could."
 	case "too_many":
 		return "So many readings that only the newest of these days are here; ask for fewer days."
 	}

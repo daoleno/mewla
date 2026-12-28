@@ -443,12 +443,13 @@ says, once for every kind, where the data goes. For Health:
    than 30 days ago (for comparing months), and reading with Mewla closed.
 
 Mewla reads what other apps put into Health Connect, not a watch or band itself.
-Tap **Health**: **Shared by** names those apps and how old their newest record is. **Can share**
-lists apps on the phone that have shared nothing yet: tap **Open** and let them
-write. When nothing is listed, turn on Health Connect in the app your watch or
-band uses. Records usually start on the day you allow it. Some apps share only
-now and then, or stop when the phone puts them to sleep; Mewla then answers with
-the days it has and says how new they are.
+Tap **Health**: **Shared by** names those apps and how old their newest record is.
+**Nothing shared yet** lists apps on the phone that have put nothing there: tap
+**Open** and let them write. When nothing is listed and you have an app that
+offers Health Connect, turn it on there. Not every watch or band app does, and
+some list themselves but never write. Records usually start on the day you allow
+it. Some apps share only now and then, or stop when the phone puts them to sleep;
+Mewla then answers with the days it has and says how new they are.
 
 - **Read only.** Mewla cannot add, change or delete health data.
 - **For one computer**, the current one when you tapped **Connect**. A computer
