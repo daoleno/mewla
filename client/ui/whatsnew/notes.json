@@ -1,11 +1,11 @@
 {
   "releases": [
     {
-      "version": "0.5.28",
+      "version": "0.5.29",
       "date": "2026-12-29",
       "highlights": [
         {
-          "id": "0.5.28-hold-piece",
+          "id": "0.5.29-hold-piece",
           "title": "Hold a message to answer it",
           "line": "Reply to one part of Brain's message, or put an emoji on it. With a mouse, right-click.",
           "media": {
@@ -18,6 +18,14 @@
         }
       ],
       "fixes": []
+    },
+    {
+      "version": "0.5.28",
+      "date": "2026-12-28",
+      "highlights": [],
+      "fixes": [
+        "Xiaomi Band has Xiaomi's own logo in Extensions."
+      ]
     },
     {
       "version": "0.5.27",
