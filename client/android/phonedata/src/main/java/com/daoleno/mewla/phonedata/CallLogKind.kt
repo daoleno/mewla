@@ -17,6 +17,7 @@ class CallLogKind(private val contacts: () -> Boolean) : PermissionKind("call_lo
         val zone = ZoneId.systemDefault()
         val days = daysOf(args, zone)
         val names = Names(context, contacts())
+        val who = args.text("who")?.let(names::only)
         val page = Page(args)
         val wanted = args.optString("kind", "all")
         context.contentResolver.query(
@@ -27,12 +28,12 @@ class CallLogKind(private val contacts: () -> Boolean) : PermissionKind("call_lo
                 val kind = KINDS[c.getInt(3)] ?: "other"
                 if (wanted != "all" && wanted != kind) continue
                 val number = c.getString(1).orEmpty()
-                val name = c.getString(5)?.takeIf { it.isNotBlank() } ?: names.of(number)
-                if (args.text("who")?.let { !names.isOne(it, number, name) } == true) continue
+                val name = c.getString(5)?.takeIf { it.isNotBlank() }
+                if (who?.isOne(number, name) == false) continue
                 page.add(Spot(c.getLong(2), c.getLong(0))) {
                     JSONObject().put("at", moment(c.getLong(2), zone)).put("kind", kind).put("seconds", c.getLong(4)).apply {
                         if (c.getInt(6) == Calls.PRESENTATION_ALLOWED && number.isNotEmpty()) put("number", number) else put("hidden", true)
-                        name?.let { put("name", it) }
+                        (name ?: names.of(number))?.let { put("name", it) }
                     }
                 }
             }

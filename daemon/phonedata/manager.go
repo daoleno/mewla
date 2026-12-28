@@ -161,6 +161,7 @@ func (m *Manager) Attach(hello Hello, conn Conn) (*Link, error) {
 	if old != nil {
 		old.conn.Close(CloseReplaced, "A newer connection from this phone took this one's place.")
 	}
+	l.send(Computer{Type: TypeComputer, Kinds: AllKinds()})
 	m.told(l, stale, changed)
 	return l, nil
 }

@@ -20,6 +20,7 @@ const (
 	TypeResult     = "result"     // phone -> daemon, answers one request
 	TypeRequest    = "request"    // daemon -> phone
 	TypeDisconnect = "disconnect" // daemon -> phone: the person turned kinds off on this side
+	TypeComputer   = "computer"   // daemon -> phone, once the line is up: what this computer is
 )
 
 // Kinds of phone data. A new one is a name here, its tools and their handlers in this package, and a Kind in the App.
@@ -104,6 +105,12 @@ type Result struct {
 
 // Disconnect names the kinds the person turned off on the computer's side.
 type Disconnect struct {
+	Type  string   `json:"type"`
+	Kinds []string `json:"kinds"`
+}
+
+// Computer tells the phone which kinds this computer knows: its row says so when a newer App has more. An older App ignores it.
+type Computer struct {
 	Type  string   `json:"type"`
 	Kinds []string `json:"kinds"`
 }

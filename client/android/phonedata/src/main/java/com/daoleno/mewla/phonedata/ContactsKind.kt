@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
@@ -42,7 +43,7 @@ class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.
         val where = "${Data.MIMETYPE} IN (${kinds.joinToString(",") { "?" }})" + if (id != null) " AND ${Data.CONTACT_ID} = $id" else ""
         context.contentResolver.query(
             Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.DISPLAY_NAME, Data.MIMETYPE, Data.DATA1, Data.DATA2, Data.DATA3, Data.DATA4), where, kinds.toTypedArray(), null,
-        )?.use { c ->
+        ).orRefused().use { c ->
             while (c.moveToNext()) {
                 val person = people.getOrPut(c.getLong(0)) { Person(c.getLong(0), c.getString(1).orEmpty()) }
                 val value = c.getString(3).orEmpty()
@@ -202,17 +203,46 @@ class Person(val id: Long, val name: String) {
 class Names(private val context: Context, private val connected: Boolean) {
     private val known = HashMap<String, String?>()
 
-    fun of(number: String): String? {
+    fun of(number: String): String? = known.getOrPut(number) { saved(number)?.first }
+
+    /**
+     * For the line of a question: the name, and the number it is saved with when that is not to the digit this one.
+     * Android finds a contact by the last digits, so it may be somebody else's.
+     */
+    fun beside(number: String): String? = saved(number)?.let { (name, saved) -> if (digits(saved) == digits(number)) name else "$name, saved with $saved" }
+
+    private fun saved(number: String): Pair<String, String>? {
         if (!connected || digits(number) == null) return null
-        return known.getOrPut(number) {
-            runCatching {
-                context.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull()
-        }
+        return runCatching {
+            context.contentResolver.query(
+                Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.NUMBER), null, null, null,
+            )?.use { if (it.moveToFirst() && it.getString(0) != null) it.getString(0) to it.getString(1).orEmpty() else null }
+        }.getOrNull()
     }
 
-    /** Whether [number], shown as [shown], is [who]: a number, a sender's own name, or a contact's. */
-    fun isOne(who: String, number: String, shown: String? = null): Boolean =
-        if (digits(who) != null) sameNumber(who, number) else saysAll(who, shown ?: of(number), number.takeIf { digits(it) == null })
+    /** The test for rows of one person, [who] being a number, a sender's own name, or a contact's: whose numbers are looked up once, not each row's name. */
+    fun only(who: String): Who = Who(who, if (!connected || digits(who) != null) emptyList() else numbersOf(who))
+
+    private fun numbersOf(who: String): List<String> = runCatching {
+        context.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use { c ->
+            generateSequence { if (c.moveToNext()) c else null }.filter { saysAll(who, it.getString(0)) }.mapNotNull { it.getString(1) }.toList()
+        }
+    }.getOrNull().orEmpty()
 }
+
+/** One person among the rows of a list. [saved]: the numbers they have in the contacts. */
+class Who(private val who: String, saved: List<String>) {
+    private val byKey = saved.groupBy(::lineKey)
+    private val seen = HashMap<String, Boolean>()
+
+    /** [shown]: the name the row itself has. */
+    fun isOne(number: String, shown: String? = null): Boolean {
+        if (shown != null && digits(who) == null && saysAll(who, shown)) return true
+        return seen.getOrPut(number) {
+            if (digits(who) != null) sameNumber(who, number)
+            else (digits(number) == null && saysAll(who, number)) || byKey[lineKey(number)].orEmpty().any { sameNumber(it, number) }
+        }
+    }
+}
+
+internal fun Cursor?.orRefused(): Cursor = this ?: throw Refused(Refused.FAILED, "The phone's contacts could not be read")

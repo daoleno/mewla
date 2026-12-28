@@ -14,6 +14,7 @@ import com.daoleno.mewla.phone.link.LinkTarget
 import com.daoleno.mewla.phone.link.PhoneLink
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,6 +42,8 @@ object PhoneData {
     private const val TIDY_MS = 6_500L
     /** How long the system takes to note that a permission is given back; it acts once the process ends. */
     private const val NOTED_MS = 1_500L
+    /** A computer says what it knows as soon as the line is up. */
+    private const val SAYS_MS = 5_000L
 
     private lateinit var app: Context
     private lateinit var connections: Connections
@@ -58,6 +61,8 @@ object PhoneData {
     private var asks = 0
     private var working = 0
     private var answeredAt = 0L
+    /** Counts the times the line went: what was asked before is no longer waited for. */
+    private var line = 0
     private var leaving: ScheduledFuture<*>? = null
     private var tidying: ScheduledFuture<*>? = null
     /** System sheets that are open: what they allowed so far belongs to a kind that is not connected yet. */
@@ -87,6 +92,7 @@ object PhoneData {
             if (!same) stopLink()
         }
         connections.keep(paired)
+        Questions.recheck()
         settle()
     }
 
@@ -120,6 +126,7 @@ object PhoneData {
                     access.state != "ready" -> access.state
                     kind.name !in since -> "off"
                     access.allowed.isEmpty() -> "taken_back"
+                    computer != null && !connections.knows(computer, kind.name) -> "old_computer"
                     else -> "connected"
                 }
                 JSONObject().put("kind", kind.name).put("state", state).put("allowed", JSONArray(access.allowed)).put("background", access.background)
@@ -130,6 +137,7 @@ object PhoneData {
     /** The person tapped Connect (or Allow again): the system's sheet, then connected for the current computer. */
     suspend fun connect(activity: ComponentActivity, name: String): JSONObject {
         val kind = kind(name)
+        ownScreen(activity)
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.FAILED, "Choose a computer first")
         synchronized(lock) {
             if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
@@ -142,11 +150,17 @@ object PhoneData {
             synchronized(lock) { sheets-- }
         }
         if (kind.access(app).allowed.isNotEmpty()) {
+            ownScreen(activity)
             connections.connect(computer, name, System.currentTimeMillis())
             Log.i(TAG, "$name connected")
             news()
         }
         return status()
+    }
+
+    /** An agent that uses the phone does so on a screen of its own: Mewla opened there connects nothing. */
+    private fun ownScreen(activity: ComponentActivity) {
+        if (!onOwnScreen(activity)) throw Refused(Refused.FAILED, "Only a tap on the phone's own screen connects this.")
     }
 
     /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
@@ -246,8 +260,9 @@ object PhoneData {
         }
 
         override fun onFrame(frame: JSONObject) {
-            if (frame.optString("type") != "disconnect") return
             val computer = synchronized(lock) { target?.daemonId } ?: return
+            if (frame.optString("type") == "computer") return heard(computer, frame)
+            if (frame.optString("type") != "disconnect") return
             val names = frame.optJSONArray("kinds") ?: return
             for (i in 0 until names.length()) drop(computer, names.getString(i))
         }
@@ -281,6 +296,17 @@ object PhoneData {
 
         override fun onState(state: String) {
             Log.i(TAG, "link $state")
+            // Said with the link's own lock held, so nothing here may wait for this one's; the line went before that.
+            if (state == "connecting") return
+            if (state == "online") {
+                val computer = synchronized(lock) { target?.daemonId } ?: return
+                val since = synchronized(lock) { line }
+                // A computer from before this frame says nothing, and knows no more than the kinds of its time.
+                timer.schedule({ if (synchronized(lock) { line == since && link != null }) heard(computer, null) }, SAYS_MS, TimeUnit.MILLISECONDS)
+                return
+            }
+            synchronized(lock) { line++ }
+            Questions.recheck()
         }
     }
 
@@ -292,11 +318,22 @@ object PhoneData {
         if (access.state != "ready") throw Refused(Refused.UNSUPPORTED)
         if (access.allowed.isEmpty()) throw Refused(Refused.TAKEN_BACK)
         if (!access.background && !synchronized(lock) { foreground }) throw Refused(Refused.OPEN_APP)
-        return withTimeout(kind.limitMs(args)) { kind.answer(app, args, synchronized(lock) { screen }) }
+        val since = synchronized(lock) { line }
+        val asked = Asked { synchronized(lock) { line == since && link != null && target?.daemonId == computer } && name in connections.of(computer) }
+        // Only the phone's own screen asks the person: on another one an agent would answer.
+        return withContext(asked) { withTimeout(kind.limitMs(args)) { kind.answer(app, args, synchronized(lock) { screen }?.takeIf(::onOwnScreen)) } }
+    }
+
+    /** What the computer says of itself; null: nothing, it is from before it did. */
+    private fun heard(computer: String, frame: JSONObject?) {
+        if (frame == null && connections.said(computer)) return
+        val kinds = frame?.optJSONArray("kinds")?.let { list -> (0 until list.length()).map(list::getString) } ?: listOf("health", "photos")
+        if (connections.known(computer, kinds, frame != null)) onChange?.invoke()
     }
 
     private fun drop(computer: String, name: String) {
         if (!connections.disconnect(computer, name)) return
+        Questions.recheck()
         Log.i(TAG, "$name disconnected")
         news()
     }

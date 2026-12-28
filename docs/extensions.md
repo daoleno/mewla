@@ -431,7 +431,8 @@ your [health](#phone-health) and your [photos](#phone-photos). It needs Android
 and the APK from GitHub; the Google Play version and the iPhone app do not have
 it yet.
 
-Each kind is one row and is connected by itself. A connected row says what Mewla
+Each kind is one row and is connected by itself. Those wanted less often are
+behind **More** until they are connected. A connected row says what Mewla
 may read; tap it to change that or to disconnect that kind alone. **Your data**
 says, once for every kind, where the data goes.
 
@@ -444,10 +445,14 @@ says, once for every kind, where the data goes.
 - **Connect lets agents read. Anything they would change or send asks you first**,
   each time, in Mewla on the phone, with all of it on the screen: the number and
   the whole message, the event, the contact. Nothing happens without your tap
-  there, so Mewla has to be open.
+  there, so Mewla has to be open. There is one question at a time, and it goes
+  when the connection it came over does. An agent that uses your phone works on a
+  screen of its own and can neither answer it nor tap **Connect**.
 - **Disconnect** ends it for that computer. Android takes the permission back a
   few seconds after you leave Mewla, which closes the app. On Android 12 and
   older, take it back in Android's settings. Answers already in your chats stay.
+- **Update Mewla on your computer first** under a row means that the app has a
+  kind the computer does not know yet.
 - If you take the permission back in Android's settings, the page says so and
   offers **Allow**.
 
