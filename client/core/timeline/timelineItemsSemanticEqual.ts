@@ -58,6 +58,8 @@ export function timelineItemsSemanticEqual(
       left.work?.title === right.work?.title &&
       left.reply?.messageId === right.reply?.messageId &&
       left.reply?.words === right.reply?.words &&
+      left.reply?.askId === right.reply?.askId &&
+      left.reply?.work?.title === right.reply?.work?.title &&
       sameReactions(left.reactions, right.reactions) &&
       attachmentsEqual(left.attachments, right.attachments)
     );

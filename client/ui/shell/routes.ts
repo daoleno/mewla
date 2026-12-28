@@ -13,6 +13,8 @@ export type Route =
   | { name: "session"; workerId: string; hint?: TerminalRouteSessionHint; brain?: boolean; from?: SessionCameFrom }
   /** Every Session of the computer, by folder (the tray's "All Sessions"). */
   | { name: "allSessions" }
+  /** The Feed (Labs): the stream the person's own agent makes; at `card` when a message about one opened it. */
+  | { name: "feed"; card?: string }
   /** The cat: this computer, the other computers and everything rare. */
   | { name: "computer" }
   /** Another computer the current one uses, seen from here: its state, load and Workers there. */

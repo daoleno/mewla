@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "0.5.30",
+      "date": "2026-12-29",
+      "highlights": [
+        {
+          "id": "0.5.30-feed",
+          "title": "Try Feed",
+          "line": "In Settings, Labs: a stream your own agent finds for you. Tap the cat on the message box.",
+          "media": {
+            "scene": "feed-cards"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          }
+        }
+      ],
+      "fixes": [
+        "An answer to Brain's question shows as your answer, with the question quoted above it."
+      ]
+    },
+    {
       "version": "0.5.29",
       "date": "2026-12-29",
       "highlights": [

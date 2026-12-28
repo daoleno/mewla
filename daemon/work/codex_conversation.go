@@ -395,6 +395,12 @@ type ConversationReplyTo struct {
 	// Text is the whole piece, as an app sends it with a message: what Brain
 	// reads of it, and which asks stand in it. It is not kept.
 	Text string `json:"text,omitempty"`
+	// AskID is the ask a quoted question is; the apps go to its card.
+	AskID string `json:"ask_id,omitempty"`
+	// WorkID and Title are the Work a quoted question belongs to. They are only
+	// shown: what an app sends here is dropped.
+	WorkID string `json:"work_id,omitempty"`
+	Title  string `json:"title,omitempty"`
 }
 
 // ConversationReaction is the person's emoji on one piece of a message, named
