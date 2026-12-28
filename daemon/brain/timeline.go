@@ -330,6 +330,9 @@ type TimelineItem struct {
 	// Progress: Brain ended the message as only where a Worker stands
 	// (asks.Progress). Only what the chat shows reads it (aside.go).
 	Progress bool `json:"progress,omitempty"`
+	// Aside: the chat leaves this card out (chat_cards.go). Set on a chatView's
+	// rows, never stored.
+	Aside bool `json:"-"`
 }
 
 // timelineReadCache is the whole timeline in seq order. It is filled on first
@@ -545,13 +548,25 @@ func (s *Store) threadTimelineLocked(threadID string, limit int) ([]TimelineItem
 	return cloneTimelineItems(window), nil
 }
 
-// ThreadTimelineView is ThreadTimeline for a reader that only looks: the rows
-// are shared with every other reader of the thread and must not be changed,
-// and it costs nothing while the timeline has not.
+// ThreadTimelineView is ThreadTimeline as the thread's chat shows it, with each
+// Work's card at its place (chat_cards.go), for a reader that only looks: the
+// rows are shared with every other reader of the thread and must not be
+// changed, and it costs nothing while what it is read from has not.
 func (s *Store) ThreadTimelineView(threadID string, limit int) ([]TimelineItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.threadTimelineViewLocked(threadID, limit)
+	threadID = strings.TrimSpace(threadID)
+	if threadID == "" {
+		return []TimelineItem{}, nil
+	}
+	if limit <= 0 {
+		limit = defaultThreadTimelineLimit
+	}
+	view, err := s.chatViewLocked(threadID)
+	if err != nil {
+		return nil, err
+	}
+	return view.window(limit), nil
 }
 
 func (s *Store) threadTimelineViewLocked(threadID string, limit int) ([]TimelineItem, error) {
@@ -1308,6 +1323,7 @@ func timelineItemToConversationEvent(item TimelineItem, seq int) (work.CodexConv
 			WorkEventKind:   item.WorkerEventKind,
 			WorkDetailsJSON: item.DetailsJSON,
 			WorkWaitFor:     item.WaitFor,
+			Aside:           item.Aside,
 		}, true
 	case timelineKindHostNotice, timelineKindPluginNotice, timelineKindBrowserNotice:
 		return work.CodexConversationEvent{

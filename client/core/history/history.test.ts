@@ -16,6 +16,7 @@ import {
   searchHistory,
   stepNewer,
   stepOlder,
+  withMatches,
   type HistoryResult,
   type HistoryTransport,
 } from "./history";
@@ -204,4 +205,13 @@ describe("the hit list", () => {
     expect(filterHits(hits, "all")).toBe(hits);
     expect([whoLabel("user"), whoLabel("brain"), whoLabel("work")]).toEqual(["You", "Brain", "Work"]);
   });
+});
+
+test("a match the chat leaves out is among the page's rows, and a Work still has one card", () => {
+  const card = (id: string, work: string, aside = false) => ({ id, source: "work_result", work_id: work, aside });
+  const page = [card("news", "w1"), { id: "words", aside: false }, card("quiet", "w1", true), card("other", "w2"), { id: "progress", aside: true }];
+  const shown = (...found: string[]) => withMatches(page, new Set(found)).filter((row) => !row.aside).map((row) => row.id);
+  expect(shown()).toEqual(["news", "words", "other"]);
+  expect(shown("quiet")).toEqual(["words", "quiet", "other"]);
+  expect(shown("progress")).toEqual(["news", "words", "other", "progress"]);
 });
