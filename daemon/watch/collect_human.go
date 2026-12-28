@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -17,7 +18,8 @@ import (
 // with the assistant message it answered. Turns Brain wrote for a Worker are
 // kept apart as "delegated_message"; Mewla's own envelopes are skipped
 // because the Process source already records them, as are provider-written
-// records such as compaction summaries.
+// records such as compaction summaries and what a script asked an agent (a
+// headless run).
 
 const (
 	kindUserMessage      = "user_message"
@@ -32,6 +34,9 @@ type humanCursor struct {
 	SessionID string `json:"session_id,omitempty"`
 	CWD       string `json:"cwd,omitempty"`
 	Answered  string `json:"answered,omitempty"`
+	// TurnLaunch is the work.TranscriptScan's: who started the turn the last
+	// scan stopped in.
+	TurnLaunch string `json:"turn_launch,omitempty"`
 	// Worker is set once Mewla has delegated a turn into this conversation.
 	// Its other user turns may be the user typing or an unmarked Brain
 	// follow-up, so they carry session_role=worker for later judgment.
@@ -51,14 +56,21 @@ var turnTokenPattern = lazyre.New(`turn:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 var mewlaEnvelopePattern = lazyre.New(`<[a-z]+_(?:work_event|calendar_result)>`)
 
 // classifyUserTurn decides who wrote a user-role message: the user, Brain or
-// Mewla delegating to a Worker (kept as delegated), or Mewla and the provider
-// talking to themselves (skipped).
-func classifyUserTurn(text, origin string, admitted bool) (kind string, keep bool) {
+// Mewla delegating to a Worker (kept as delegated), or Mewla, the provider and
+// scripts (skipped). scripted is the transcript's word that a program handed
+// the agent this turn (work.TranscriptMessage).
+func classifyUserTurn(text, origin string, admitted, scripted bool) (kind string, keep bool) {
 	// Envelopes come first: a Work event quotes its Work's delegation prompt.
-	if mewlaEnvelopePattern.MatchString(text) {
+	if mewlaEnvelopePattern.MatchString(text) || brain.MewlaWrote(text) {
 		return "", false
 	}
-	if admitted || delegationText(text) {
+	if admitted {
+		return kindDelegatedMessage, true
+	}
+	if scripted {
+		return "", false
+	}
+	if delegationText(text) {
 		return kindDelegatedMessage, true
 	}
 	if work.IsPrivateHostPrompt(text) || strings.HasPrefix(text, watcher.TurnContinuationPrompt) {
@@ -79,6 +91,7 @@ func delegationText(text string) bool {
 }
 
 func (c *Collector) collectHuman(ctx context.Context) (int, error) {
+	c.noteError("human:correct", c.correctHuman(ctx))
 	since := c.horizon()
 	sources, err := c.transcripts.discover(c.home, since)
 	if err != nil && len(sources) == 0 {
@@ -124,10 +137,14 @@ func (c *Collector) collectTranscript(source work.TranscriptSource, since time.T
 	answered := cursor.Answered
 	workerSession := cursor.Worker && offset > 0
 	total := 0
+	if offset > 0 {
+		source.TurnLaunch = cursor.TurnLaunch
+	}
 	flush := func(scan work.TranscriptScan) error {
 		cwd := firstNonEmpty(scan.CWD, source.CWD, cursor.CWD)
 		projectID := ""
-		if cwd != "" {
+		// A transcript that added nothing (a script's) makes no project.
+		if cwd != "" && len(pending) > 0 {
 			projectID, _ = c.store.ProjectForCWD(cwd, time.Time{})
 		}
 		for index := range pending {
@@ -148,7 +165,7 @@ func (c *Collector) collectTranscript(source work.TranscriptSource, since time.T
 		cursor = humanCursor{
 			Offset: scan.Offset, Size: source.Size, CWD: cwd,
 			SessionID: firstNonEmpty(scan.SessionID, source.SessionID, cursor.SessionID), Answered: answered,
-			Worker: workerSession,
+			Worker: workerSession, TurnLaunch: scan.TurnLaunch,
 		}
 		return c.store.SetCursor(key, cursor)
 	}
@@ -163,7 +180,7 @@ func (c *Collector) collectTranscript(source work.TranscriptSource, since time.T
 		if text == "" {
 			return
 		}
-		kind, keep := classifyUserTurn(text, message.Origin, admitted[message.AdmissionSHA256] || admitted[message.AdmissionUnwrappedSHA256])
+		kind, keep := classifyUserTurn(text, message.Origin, admitted[message.AdmissionSHA256] || admitted[message.AdmissionUnwrappedSHA256], message.Scripted)
 		if !keep {
 			return
 		}

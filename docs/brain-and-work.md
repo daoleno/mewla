@@ -331,7 +331,8 @@ gets a Work to compact it.
 
 Brain looks up what you said or decided in its chat with
 `mewla memory search` rather than guessing; text that looks like a credential
-is masked in its index.
+is masked in its index. What Mewla or an agent sent Brain (Watch's problems, an
+outside agent's request) is searchable but is not `--from user`.
 
 ## Brain's menu
 
