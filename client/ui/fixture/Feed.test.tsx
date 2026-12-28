@@ -77,22 +77,36 @@ describe("the cat on the message box", () => {
     await app.waitFor("id:box-cat-rest-work", { timeout: 3_000 });
     await app.waitFor("id:box-cat-work", { timeout: 3_000 });
     await app.setKeyboardHeight(300);
-    await app.wait(600);
+    await app.wait(1_200);
     expect([clips(), app.shows("id:box-cat-work-still")]).toEqual([[], true]);
     await works(false);
-    await app.wait(600);
+    await app.wait(1_200);
     expect([clips(), app.shows("id:box-cat-type-still")]).toEqual([[], true]);
     await app.setKeyboardHeight(0);
     await app.waitFor("id:box-cat-rest", { timeout: 5_000 });
     await openFeed(app);
     await works(true);
-    await app.wait(600);
+    await app.wait(1_200);
     expect(clips()).toEqual([]);
     const calm = await open("./FeedApp.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true, host: phoneHost({}, { "app.feedAsked": () => null }) });
     await calm.waitFor("id:box-cat-news-still", { timeout: 10_000 });
     await calm.host.send("feed.cat", { works: true });
     await calm.waitFor("id:box-cat-work-still", { timeout: 3_000 });
     expect(["news", "work", "rest-work", "news-down"].some((clip) => calm.shows(`id:box-cat-${clip}`))).toBe(false);
+  });
+
+  test("no clip begins while the thread moves: Android would draw it late, and the cat be gone meanwhile", async () => {
+    const app = await scene({ seen: true });
+    await app.host.send("feed.cat", { long: true });
+    await app.waitFor("id:box-cat-rest", { timeout: 3_000 });
+    const ways = () => ["rest-down", "down-rest"].filter((way) => app.shows(`id:box-cat-${way}`));
+    await app.scroll("id:brain-chat", -300);
+    await app.wait(300);
+    expect([ways(), app.shows("id:box-cat-rest"), app.shows("id:box-cat-rest-still")]).toEqual([[], true, true]);
+    await app.scroll("id:brain-chat", -300);
+    await app.wait(400);
+    expect([ways(), app.shows("id:box-cat-rest-still")]).toEqual([[], true]);
+    await app.waitFor("id:box-cat-rest-down", { timeout: 3_000 });
   });
 
   test("the computer page keeps its ways in: the title, and a row in Brain's menu", async () => {

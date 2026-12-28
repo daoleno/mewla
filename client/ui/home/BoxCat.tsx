@@ -2,7 +2,7 @@ import { cleanup, effect, Image, type ImageAsset, keyboardFrame, lifecycle, redu
 import { Button } from "nsh/base";
 import { feedNew } from "../../core/feed/feed";
 import { bezier, motion } from "../../core/motion/tokens";
-import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_TIMES, LYING_WAYS, lyingEnd, type LyingLoop, lyingMs, type LyingPose, lyingPose, lyingWays } from "../../core/pets/lying";
+import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_TIMES, LYING_WAYS, lyingEnd, type LyingLoop, lyingMs, type LyingPose, lyingPose, type LyingWay, lyingWays } from "../../core/pets/lying";
 import { feed, openFeed } from "../feed/state";
 import { CanvasFade } from "../kit/CanvasFade";
 import { PRESSED } from "../kit/press";
@@ -53,8 +53,10 @@ export function BoxCat(props: {
 
 /** A clip has begun once its picture is there; one that never says so counts as begun after this. */
 const LOADS_MS = 400;
+/** What arrives while a thread scrolls, Android draws late and fades in, after it has said it is there. */
+const STILL_COMES_MS = 500;
 
-/** A picture and what it is. The one before stays under it until it is there, so nothing blinks between two. */
+/** A picture and what it is. What was there stays under it until it is, so nothing blinks between two. */
 interface Shown {
   key: number;
   src: ImageAsset;
@@ -81,34 +83,37 @@ function LyingSprite(props: { pose: () => LyingPose }) {
   };
   cleanup(stop);
 
-  const show = (name: string, src: ImageAsset, ms = 0, then?: () => void) => {
+  const show = (name: string, src: ImageAsset, there: (alone: () => void) => void) => {
     stop();
-    const now = untracked(shown);
     const next = { key: ++key, src, name };
-    shown.set([...now.slice(-1), next]);
+    shown.set([...untracked(shown).slice(-2), next]);
     begun = () => {
       stop();
-      shown.set([next]);
-      if (then) timer = setTimeout(then, ms);
+      there(() => shown.set([next]));
     };
     timer = setTimeout(begun, LOADS_MS);
   };
+  const play = (name: LyingWay | LyingLoop, ms: number, then?: () => void) =>
+    show(name, LYING_ART[wearing]!.clips[name], (alone) => {
+      alone();
+      if (then) timer = setTimeout(then, ms);
+    });
   const still = () => {
     playing = "still";
-    show(`${at}-still`, LYING_ART[wearing]!.stills[at]);
+    show(`${at}-still`, LYING_ART[wearing]!.stills[at], (alone) => void (timer = setTimeout(alone, STILL_COMES_MS)));
   };
   const settle = () => {
     playing = "held";
     if (!(LYING_LOOPS as readonly string[]).includes(at) || untracked(scrolling)) return;
     const loop = at as LyingLoop;
     playing = "loop";
-    show(loop, LYING_ART[wearing]!.clips[loop], lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : still);
+    play(loop, lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : still);
   };
   const go = () => {
     const way = lyingWays(at, untracked(props.pose))[0];
     if (!way) return settle();
     playing = "way";
-    show(way, LYING_ART[wearing]!.clips[way], lyingMs(wearing, way), () => {
+    play(way, lyingMs(wearing, way), () => {
       at = lyingEnd(way);
       go();
     });
@@ -140,10 +145,11 @@ function LyingSprite(props: { pose: () => LyingPose }) {
         return settleOr(still);
       }
       if (playing === "way") return;
-      if (want !== at) return go();
       if (held) {
+        // No clip begins then: the cat gets up or sinks once the thread is quiet.
         if (playing === "loop") still();
-      } else if (back || (at === "work" && playing !== "loop")) settleOr(still);
+      } else if (want !== at) go();
+      else if (back || (at === "work" && playing !== "loop")) settleOr(still);
     });
   });
   /** Breathes where the pose does, else shows its still. */

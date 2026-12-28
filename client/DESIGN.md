@@ -448,7 +448,9 @@ screen at rest, no setting and no words that explain.
   it is asleep. Between two poses it takes the drawn way, `<from>-<to>.webp`, to its end, through sleep or from behind the box
   where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; at work it goes on breathing and
   blinks. The next picture is laid over the last one until it is there, so nothing blinks. Reduced motion, the app or the page
-  away, the keyboard up, or anything over the page: the pose's still, no clip.
+  away, the keyboard up, or anything over the page: the pose's still, no clip. While the
+  thread moves it lies still and sinks or gets up only once it is quiet: Android draws what arrives during a scroll late, and
+  the cat would be gone meanwhile; for the same reason a still has what was there under it for half a second.
   **Reading back**, the thread goes out into the canvas under its head (`box-cat-fade`), so it never lies on a line.
   What the header's cat did is on the name in its place: "Brain" in the capsule opens the computer page, held it lists the
   computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
