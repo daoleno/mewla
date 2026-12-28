@@ -1,0 +1,14 @@
+{
+  "version": "0.5.24",
+  "date": "2026-12-28",
+  "highlights": [
+    {
+      "id": "0.5.24-in-passing",
+      "title": "Brain keeps your own times",
+      "line": "Say when you want to be asleep; near that time an answer ends with a word about it.",
+      "media": {"scene": "live-reply"},
+      "try": {"kind": "prompt", "target": "I want to be asleep by 12 every night."}
+    }
+  ],
+  "fixes": []
+}
