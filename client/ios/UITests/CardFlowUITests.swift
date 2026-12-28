@@ -110,7 +110,12 @@ final class CardFlowUITests: XCTestCase {
 
   private func say(_ text: String, in app: XCUIApplication) {
     let composer = element(in: app, identifier: "composer")
-    tapAtRest(composer)
+    // A tap while the page still settles after its launch can take no focus.
+    for _ in 0..<4 {
+      tapAtRest(composer)
+      if app.keyboards.firstMatch.waitForExistence(timeout: 5) { break }
+    }
+    XCTAssertTrue(app.keyboards.firstMatch.exists, "the composer took no focus\n\(app.debugDescription)")
     composer.typeText(text)
     tapAtRest(element(in: app, identifier: "send"))
   }

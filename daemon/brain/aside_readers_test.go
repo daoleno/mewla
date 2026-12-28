@@ -128,7 +128,7 @@ func sameReadings(t *testing.T, was, is map[string]string) {
 
 // The same day, once with progress ended as progress and once as before there
 // was that line: nothing that reads the chat reads another word. What the
-// chat shows is the one difference.
+// chat shows, and so what the person was shown, is the one difference.
 func TestWhoeverReadsTheChatReadsTheSame(t *testing.T) {
 	day := func(progress string) (*Store, []Work) {
 		store, _, _, threadID := newUserActionService(t)
@@ -194,6 +194,14 @@ func TestWhoeverReadsTheChatReadsTheSame(t *testing.T) {
 			t.Fatalf("the day gives %s nothing to read: %q", reader, was[reader])
 		}
 	}
+	// One reader asks what the person was shown: a message they were not is
+	// not what they answer.
+	const answered = "the progress judge's words of the person"
+	if !strings.Contains(was[answered], "The reviewer has it") || strings.Contains(is[answered], "The reviewer has it") || !strings.Contains(is[answered], "The header is live") {
+		t.Fatalf("what the person answered:\n%s\nwas\n%s", is[answered], was[answered])
+	}
+	delete(was, answered)
+	delete(is, answered)
 	sameReadings(t, was, is)
 	aside := func(store *Store) (n int) {
 		items, _ := store.ThreadTimeline("thread-user-action", 0)
@@ -206,7 +214,7 @@ func TestWhoeverReadsTheChatReadsTheSame(t *testing.T) {
 		}
 		return n
 	}
-	if was, is := aside(before), aside(after); was != 0 || is != 1 {
-		t.Fatalf("%d rows leave the chat, were %d; one is only progress and tells of no Work", is, was)
+	if was, is := aside(before), aside(after); was != 0 || is != 2 {
+		t.Fatalf("%d rows leave the chat, were %d; two are only progress, one of them under its Work's link", is, was)
 	}
 }

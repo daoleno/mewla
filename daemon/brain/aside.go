@@ -29,13 +29,15 @@ import (
 //
 // The line alone does not take a message away. It leaves only when all of
 // this holds, and in doubt it stays:
-//   - it asks, shows, links and names no file;
+//   - it asks, shows, links and names no file (a link to a Work, which Brain
+//     opens such a message with, delivers nothing);
 //   - it was written in a turn a Work's event opened, whose end is recorded,
 //     and the person wrote nothing in that turn (until its end is stored its
 //     rows wait, see wait);
 //   - the Work went on from it (wentOn): a turn a Work was closed in, or that
 //     read of a failure, or that left its Work with no Worker on it, stays;
-//   - the Work's page is one the person can open, and lists it (listed).
+//   - the Work's page is one the person can open, and lists it, and so does
+//     the page of every Work it links (listed).
 //
 // All of it is read from the stored chat and the records, never from the rows
 // an app is sent, so a row has one place on every device and page
@@ -276,7 +278,7 @@ func (p *chatPlaces) quiet(of int) bool {
 // leaves says whether a message of Brain's, written in the turn, is only on
 // its Work's page.
 func (p *chatPlaces) leaves(item *TimelineItem, of int) bool {
-	if !item.Progress || item.Kind != timelineKindAssistantMessage || shownInText.MatchString(item.Body) {
+	if !item.Progress || item.Kind != timelineKindAssistantMessage || shows(item.Body, true) {
 		return false
 	}
 	goes, known := p.goes[of]
@@ -287,12 +289,35 @@ func (p *chatPlaces) leaves(item *TimelineItem, of int) bool {
 	return goes && p.listed(item, of)
 }
 
-// listed says whether the page of the turn's Work has the message, whole.
+// listed says whether the page of the turn's Work has the message, whole, and
+// so does the page of every Work it links.
 func (p *chatPlaces) listed(item *TimelineItem, of int) bool {
 	turn := p.known.list[of]
 	record := TurnRecord{WorkID: turn.workID, HostHandling: true, AcceptedAt: turn.start, SettledAt: &turn.end}
-	rows := brainRowsAboutWork([]TimelineItem{*item}, []TurnRecord{record}, *p.opened(turn.workID), map[string]bool{turn.workID: true})
-	return len(rows) == 1 && utf8.RuneCountInString(asks.Readable(rows[0].Body)) <= workThreadTextLimit
+	pages := []*Work{p.opened(turn.workID)}
+	for _, link := range mewlaWorkLink.FindAllStringSubmatch(item.Body, -1) {
+		pages = append(pages, p.linked(link[1]))
+	}
+	for _, page := range pages {
+		if page == nil {
+			return false
+		}
+		rows := brainRowsAboutWork([]TimelineItem{*item}, []TurnRecord{record}, *page, map[string]bool{page.ID: true})
+		if len(rows) != 1 || utf8.RuneCountInString(asks.Readable(rows[0].Body)) > workThreadTextLimit {
+			return false
+		}
+	}
+	return true
+}
+
+// linked is the Work a link's id names, when the person can open it.
+func (p *chatPlaces) linked(id string) *Work {
+	for _, item := range p.s.presentation.BrainWork {
+		if linksWork(id, item.ID) {
+			return p.opened(item.ID)
+		}
+	}
+	return nil
 }
 
 // messages are the stored messages of Brain's in the turn.
@@ -468,7 +493,7 @@ func (s *Store) unseen(item TimelineItem, wrote time.Time) bool {
 	}
 	turn := places.known.list[of]
 	return !turn.end.IsZero() && !wrote.After(turn.end) && !places.personWrote(turn.start, wrote.Add(-1)) &&
-		places.opened(turn.workID) != nil && !shownInText.MatchString(item.Body)
+		places.opened(turn.workID) != nil && !shows(item.Body, item.Progress)
 }
 
 // stepOfBrain is a tool call or a thought between Brain's words; any other row
@@ -481,6 +506,20 @@ func stepOfBrain(event work.CodexConversationEvent) bool {
 	return false
 }
 
+// workLink is a link to a Work's page, in Markdown (its words are kept) or
+// bare.
+var workLink = regexp.MustCompile(`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\(<?mewla://brain/work/[0-9A-Za-z:_.-]+/?>?\)|mewla://brain/work/[0-9A-Za-z:_.-]+/?`)
+
+// shows says whether a message's words show or hand over something. Brain opens
+// what it says about a Work with that Work's link, so in a message it marked as
+// progress a link to a Work is only its words.
+func shows(words string, progress bool) bool {
+	if progress {
+		words = workLink.ReplaceAllString(words, " $1 ")
+	}
+	return shownInText.MatchString(words)
+}
+
 // shownInText is what a message shows or hands over: a block Mewla draws, a
 // picture, a link, a file's path.
 var shownInText = regexp.MustCompile("(?m)^ {0,3}(?:```+|~~~+)[ \\t]*mewla|\\]\\(|[A-Za-z][A-Za-z0-9+.-]*://|(?:^|[\\s\"'`(\uff08\uff1a:])(?:~/|/[\\w.-]+/|[A-Za-z]:\\\\)[\\w.-]")
@@ -489,5 +528,5 @@ func staysInChat(event work.CodexConversationEvent) bool {
 	if event.Kind != timelineKindAssistantMessage && event.Kind != timelineKindUpdate {
 		return false
 	}
-	return event.ProviderError != nil || shownInText.MatchString(event.Body)
+	return event.ProviderError != nil || shows(event.Body, event.Progress)
 }
