@@ -21,6 +21,7 @@ import (
 // workInputShown is how one such message shows in Brain chat.
 type workInputShown struct {
 	workID string
+	cardID string
 	title  string
 	text   string
 	reply  *work.ConversationReplyTo
@@ -56,10 +57,10 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 	}
 	out := map[string]workInputShown{}
 	for _, admission := range database.BrainInputAdmissions {
-		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" && admission.AskID == "" && admission.ReplyTo == nil && !admission.Emoji {
+		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" && admission.AskID == "" && admission.CardID == "" && admission.ReplyTo == nil && !admission.Emoji {
 			continue
 		}
-		shown := workInputShown{workID: admission.WorkID, text: admission.PersonText, reply: admission.ReplyTo, emoji: admission.Emoji}
+		shown := workInputShown{workID: admission.WorkID, cardID: admission.CardID, title: admission.CardTitle, text: admission.PersonText, reply: admission.ReplyTo, emoji: admission.Emoji}
 		if item, ok := works[admission.WorkID]; ok {
 			shown.title = workDisplayTitle(item)
 		}
@@ -110,6 +111,7 @@ func (s *Service) annotateWorkInputs(events []work.CodexConversationEvent) {
 		}
 		events[index].Body = about.text
 		events[index].WorkID = about.workID
+		events[index].FeedCardID = about.cardID
 		events[index].Title = about.title
 		events[index].ReplyTo = about.reply
 		events[index].Aside = about.emoji

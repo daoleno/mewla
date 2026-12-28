@@ -41,6 +41,8 @@ type Vocabulary struct {
 	Allow []string
 
 	compiled []term
+	// all: Allow and the platform's name count as any other (Named).
+	all bool
 }
 
 type term struct {
@@ -93,7 +95,7 @@ func (v *Vocabulary) compile() {
 	for _, raw := range v.Terms {
 		tokens := tokenize(raw)
 		joined := strings.Join(tokens, "")
-		if tooShort(joined) || seen[joined] || allowed[joined] || genericTerms[joined] {
+		if tooShort(joined) || seen[joined] || allowed[joined] && !v.all || genericTerms[joined] && !(v.all && joined == squash(PlatformName)) {
 			continue
 		}
 		seen[joined] = true
@@ -188,6 +190,16 @@ func tokenize(s string) []string {
 	}
 	flush()
 	return tokens
+}
+
+// Named are the names in text, those too that a post may carry: a project the
+// person made public, and Mewla. For who asks whether a text says whose it is.
+func (v *Vocabulary) Named(text string) []string {
+	if v == nil {
+		return nil
+	}
+	clean, _ := normalize(text)
+	return (&Vocabulary{Terms: v.Terms, all: true}).matchTerms(clean)
 }
 
 // matchTerms finds vocabulary terms in text on token boundaries, whatever the
