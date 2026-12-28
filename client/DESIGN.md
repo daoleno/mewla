@@ -936,19 +936,31 @@ Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
 those rows (`aside`, `daemon/brain/aside.go`), and `createChatTimeline` leaves
 them out, with "Working" while Brain is only on a Work's event. Only a message
 that itself ends with Brain's progress line leaves, and the tool steps of a turn
-none of whose messages stays. The daemon decides it from the stored chat and the
+none of whose messages stays, a Trigger's turn and what Brain goes on with after
+one among them. The daemon decides it from the stored chat and the
 records, so a row has one place on every device and page; a turn's rows wait until
 its end is stored, for 10 s at most, so none is drawn and then taken away. The
 header's state control (on wide, the pane's Work list) says what runs; the Work's page
 has Brain's words in Process. A marked message still stays when the person wrote in its turn, when
 a Work was closed in it, on a failure, with no Worker left on the Work, with no
-recorded end, and when the Work's page does not list it. Asks, cards (a Worker's
-result among them), files, pictures and links never leave. Find draws a match
-the chat leaves out, in its place.
+recorded end, and when the Work's page does not list it. Asks, files, pictures and
+links never leave. Find draws a match the chat leaves out, in its place.
 
-In the conversation, every Work result is a full slip (`WorkSlip`):
-executor · project · time, the state, the title and one line. A Work's slip
-moves to when its newest result came back. A turn's tool rows fold
+A Work's card is news, not a log of hand-overs (owner 12-29: 35 Workers' turns in
+a night, settled without a word, were 35 cards). A Work has one card in the chat
+or none, where it last was news (`daemon/brain/chat_cards.go`): right after the
+words about it that Brain wrote on its event, where the person wrote about it in
+that turn, where it was completed or cancelled, where it asked the person. Words
+that open with the Work's link draw its card themselves (`WorkHeader`), so there is
+no second one. A result Brain was never handed, or settled without a word, neither
+adds a card nor moves one; the Work's page has it, and Find finds it. The card comes
+when the turn is over and moves only to newer news, so none is drawn and then taken
+away. A card whose Work is gone or has no page, or from before turns were recorded,
+stays. No line counts what ran quietly: the state control says what runs and opens
+it, a finished Work has its card, and a count of steps asks nothing of anyone.
+
+The card says the executor · project · time, the state, the title and one line. A
+turn's tool rows fold
 into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon, and opens onto the real rows; Brain and
 a Session fold alike (`core/timeline/foldToolRuns.ts`). Calls at work fold

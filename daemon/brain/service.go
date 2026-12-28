@@ -3556,7 +3556,7 @@ func (s *Service) ThreadTimeline(threadID string, limit int) ([]TimelineItem, er
 	return s.store.ThreadTimeline(threadID, limit)
 }
 
-// ThreadTimelineView is ThreadTimeline for a reader that only looks: the rows
+// ThreadTimelineView is ThreadTimeline as the chat shows it, for a reader that only looks: the rows
 // are shared with every other reader of the thread and must not be changed.
 func (s *Service) ThreadTimelineView(threadID string, limit int) ([]TimelineItem, error) {
 	if s == nil || s.store == nil {
