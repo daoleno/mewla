@@ -56,7 +56,17 @@ func (s *Service) replyToLine(from *work.ConversationReplyTo, workID string) str
 			text = to.Words
 		}
 		ids, _ := s.asksInPiece(to.MessageID, workID, text)
+		// A quoted question may be cut, or without its link, and so name none.
+		if len(ids) == 0 && to.AskID != "" && s.store.asks != nil {
+			if _, err := s.store.asks.Get(to.AskID); err == nil {
+				ids = []string{to.AskID}
+			}
+		}
 		marks = s.asksMarks(ids, workID)
+	}
+	// A question that stands in no message is named by its words alone.
+	if said != "" && (strings.HasPrefix(to.MessageID, workQuestionID) || strings.HasPrefix(to.MessageID, "ask:")) {
+		return "(They reply to your question: \"" + said + "\"" + marks + ")"
 	}
 	if said == "" {
 		return "(They reply to " + whose + " message " + to.MessageID + marks + ".)"

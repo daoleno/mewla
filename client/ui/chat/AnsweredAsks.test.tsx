@@ -12,14 +12,15 @@ const ANSWER = "Keep the newest";
 const ASKING = `Two devices edited the notes.\n\n\`\`\`mewla-ask\n${QUESTION}\n+ ${ANSWER}\n- Both\n\`\`\``;
 const answer = (id: string, seq: number, body: string, to: Record<string, unknown>) => row(id, seq, "user", body, { reply_to: { from: "brain", ...to } });
 const ofAsk = answer("a1", 3, ANSWER, { message_id: "m1", words: QUESTION, ask_id: "a7" });
-const ofWork = answer("a2", 4, "Friday morning", { message_id: "work:w-clip", words: "When should the clip go out?" });
+const ofWork = answer("a2", 4, "Friday morning", { message_id: "work-question:w-clip", words: "When should the clip go out?" });
 const clip = { work_id: "w-clip", title: "Little Nemo clip" };
 const KEPT = { id: "a7", question: QUESTION, choices: [ANSWER, "Both"], places: [{ message_id: "m1", block: 0 }], asked_at: at(2), state: "answered", answer: ANSWER };
 
-async function brainWith(events: Record<string, unknown>[], size: { width?: number; height?: number; fontScale?: number; platform?: "android" | "ios" | "macos" } = {}) {
+async function brainWith(events: Record<string, unknown>[], size: { width?: number; height?: number; fontScale?: number; platform?: "android" | "ios" | "macos"; asks?: Record<string, unknown>[] } = {}) {
   const platform = size.platform ?? "android";
   const app = await open(APP, { platform, width: size.width ?? (platform === "macos" ? 1280 : 390), height: size.height ?? 844, fontScale: size.fontScale ?? 1, storage: paired, host: phoneHost({
-    brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, current_work: [{ work_id: "w-clip", revision: 1, title: "Little Nemo clip", status: "working", unread_result: false }], takes_emoji: true, asks: [KEPT] },
+    brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, current_work: [{ work_id: "w-clip", revision: 1, title: "Little Nemo clip", status: "working", unread_result: false }], takes_emoji: true, asks: size.asks ?? [{ ...KEPT }] },
+    admitsInput: {},
     conversations: { "brain-host": events },
   }) });
   await app.waitFor("id:bubble-quote", { timeout: 10_000 });
@@ -94,6 +95,42 @@ describe("an answered question in Brain's chat", () => {
     await app.waitUntil(() => app.count("id:bubble-quote") === 2);
   });
 
+  test("the ask's card says the answer as it was changed", async () => {
+    const app = await brainWith(thread);
+    await app.press("id:user-message-text");
+    await app.waitFor("id:edit-chip");
+    await app.clear("id:composer");
+    await app.type("id:composer", "Both");
+    await app.press("id:send");
+    // The card's line and the new message.
+    await app.waitUntil(() => app.texts().filter((text) => text === "Both").length === 2);
+  });
+
+  test("a card answered here follows a change made after it", async () => {
+    const app = await brainWith(thread, { asks: [{ ...KEPT, state: "open", answer: undefined }] });
+    await app.press("id:ask-choice-0");
+    await app.waitFor("id:ask-line");
+    await app.press("id:user-message-text");
+    await app.waitFor("id:edit-chip");
+    await app.clear("id:composer");
+    await app.type("id:composer", "Both");
+    await app.press("id:send");
+    await app.waitUntil(() => app.texts().filter((text) => text === "Both").length === 2);
+  });
+
+  test("a reply to a result card is a reply, whatever its row is called", async () => {
+    const app = await brainWith([answer("a4", 4, "Thanks", { message_id: "work:r1", words: "The preview is up." })]);
+    expect(app.count("label:In reply to Brain: The preview is up.")).toBe(1);
+  });
+
+  test("on a Mac a right click copies the answer alone", async () => {
+    const app = await brainWith(thread, { platform: "macos" });
+    await app.rightClick(bubble(app));
+    await app.press("id:hold-copy");
+    await app.wait(300);
+    expect(await app.clipboard()).toBe(ANSWER);
+  });
+
   test("a Work's answer changed later stays about that Work", async () => {
     const app = await brainWith([{ ...ofWork, ...clip }]);
     await app.press("id:user-message-text");
@@ -103,7 +140,7 @@ describe("an answered question in Brain's chat", () => {
     await app.type("id:composer", "Saturday instead");
     await app.press("id:send");
     await app.waitUntil(() => sent(app, "send_input").length === 1);
-    expect(sent(app, "send_input")[0]).toMatchObject({ text: "Saturday instead", work_id: "w-clip", reply_to: { message_id: "work:w-clip", words: "When should the clip go out?" } });
+    expect(sent(app, "send_input")[0]).toMatchObject({ text: "Saturday instead", work_id: "w-clip", reply_to: { message_id: "work-question:w-clip", words: "When should the clip go out?" } });
   });
 
   // The narrowest phone and the largest text, a long question over a long answer.
