@@ -1299,7 +1299,7 @@ func (a *controlApp) recordSpawnWorkFailure(item brain.Work, spawnErr error, aut
 	next := "Resolve the delegated Session launch failure."
 	if watcher.InputOutcomeFromError(spawnErr) == watcher.InputAmbiguous {
 		next = "Delivery is unknown; decide whether to reconcile or submit another attempt."
-		if _, err := a.brainStore.FSM().OpenReview(lifecycle.WorkID(item.ID), "submission_ambiguous", spawnErr.Error()); err != nil {
+		if _, err := a.brainStore.FSM().OpenFailureReview(lifecycle.WorkID(item.ID), "submission_ambiguous", spawnErr.Error()); err != nil {
 			workLogger.Error("could not open a review for the launch failure", applog.Err(err), applog.Work(item.ID))
 			return
 		}
@@ -1330,7 +1330,7 @@ func (a *controlApp) recordSpawnWorkFailure(item brain.Work, spawnErr error, aut
 		}
 		return
 	}
-	if _, err := a.brainStore.FSM().OpenReview(lifecycle.WorkID(item.ID), "submission_failed", spawnErr.Error()); err != nil {
+	if _, err := a.brainStore.FSM().OpenFailureReview(lifecycle.WorkID(item.ID), "submission_failed", spawnErr.Error()); err != nil {
 		workLogger.Error("could not open a review for the launch failure", applog.Err(err), applog.Work(item.ID))
 		return
 	}

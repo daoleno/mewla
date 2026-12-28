@@ -1,0 +1,6 @@
+{
+  "version": "0.5.33",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": ["A Work told to wait for the same thing again now shows as waiting."]
+}

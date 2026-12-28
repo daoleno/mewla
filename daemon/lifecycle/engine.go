@@ -170,6 +170,17 @@ func unseenSourceEvents(st *State, events []Event) []Event {
 	return admitted
 }
 
+// againSourceID names a command that a later, legitimate one repeats word for
+// word. The first keeps base; one given after its effect was undone is a fact
+// of its own, not the Event already there. The command must itself return no
+// Event while the effect still stands.
+func againSourceID(st *State, base string) string {
+	if !st.SeenSources[base] {
+		return base
+	}
+	return fmt.Sprintf("%s@%d", base, st.Revision)
+}
+
 func (e *Engine) signalWake() {
 	select {
 	case e.wake <- struct{}{}:
@@ -604,7 +615,7 @@ func (e *Engine) MarkAdmissionAmbiguous(id WorkID, token TurnToken, reason strin
 			return nil, fmt.Errorf("%w: admission is %s", ErrInvalidCommand, a.Status)
 		}
 		return []Event{{WorkID: id, Kind: KAdmissionAmbiguous, TurnToken: token,
-			SourceID: "admission-ambiguous:" + string(token), At: now,
+			SourceID: againSourceID(st, "admission-ambiguous:"+string(token)), At: now,
 			Payload: AdmissionAmbiguousPayload{Reason: reason}}}, nil
 	})
 }
@@ -642,7 +653,7 @@ func (e *Engine) abortAdmission(id WorkID, token TurnToken, receipt, payloadSHA2
 			return nil, fmt.Errorf("%w: %s admission cannot be aborted", ErrInvalidCommand, a.Status)
 		}
 		return []Event{{WorkID: id, Kind: KAdmissionAborted, TurnToken: token,
-			SourceID: "admission-abort:" + string(token), At: now,
+			SourceID: againSourceID(st, "admission-abort:"+string(token)), At: now,
 			Payload: AdmissionAbortedPayload{Reason: reason}}}, nil
 	})
 }
@@ -1077,8 +1088,8 @@ func (e *Engine) SetWait(id WorkID, kind WakeKind, ref string) (*State, error) {
 }
 
 // SetWaitUntil parks a non-owned Work on a typed external producer; a named
-// wait also carries when it ends. Setting the same wait again with another end
-// keeps its start and moves only the end.
+// wait also carries when it ends. Setting the standing wait again changes
+// nothing; with another end it keeps its start and moves only the end.
 func (e *Engine) SetWaitUntil(id WorkID, kind WakeKind, ref string, until *time.Time) (*State, error) {
 	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
 		if st == nil {
@@ -1093,6 +1104,9 @@ func (e *Engine) SetWaitUntil(id WorkID, kind WakeKind, ref string, until *time.
 		if err := validateWaitUntil(kind, until); err != nil {
 			return nil, err
 		}
+		if w := st.Wake; w != nil && w.Kind == kind && w.Ref == ref && sameEnd(w.Until, until) {
+			return nil, nil
+		}
 		source := "wake:" + string(kind) + ":" + ref
 		if until != nil {
 			at := until.UTC()
@@ -1100,10 +1114,17 @@ func (e *Engine) SetWaitUntil(id WorkID, kind WakeKind, ref string, until *time.
 			source += fmt.Sprintf(":until:%d", at.UnixNano())
 		}
 		return []Event{{
-			WorkID: id, Kind: KWakeSet, SourceID: source, At: now,
+			WorkID: id, Kind: KWakeSet, SourceID: againSourceID(st, source), At: now,
 			Payload: WakePayload{WakeKind: kind, Ref: ref, Until: until},
 		}}, nil
 	})
+}
+
+func sameEnd(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 // ClearWait releases a matching wake; mismatched producers are no-ops.
@@ -1116,7 +1137,7 @@ func (e *Engine) ClearWait(id WorkID, kind WakeKind, ref, occurrence string) (*S
 			return nil, nil
 		}
 		return []Event{{
-			WorkID: id, Kind: KWakeCleared, SourceID: "unwake:" + string(kind) + ":" + ref + ":" + occurrence, At: now,
+			WorkID: id, Kind: KWakeCleared, SourceID: againSourceID(st, "unwake:"+string(kind)+":"+ref+":"+occurrence), At: now,
 			Payload: WakeClearedPayload{WakeKind: kind, Ref: ref, Occurrence: occurrence},
 		}}, nil
 	})
@@ -1171,7 +1192,7 @@ func (e *Engine) FailReviewDelivery(id WorkID, token TurnToken, cause string) (*
 				return nil, ErrReviewLease
 			}
 			events = append(events, Event{WorkID: id, Kind: KAdmissionAborted, TurnToken: token,
-				SourceID: "admission-abort:" + string(token), At: now,
+				SourceID: againSourceID(st, "admission-abort:"+string(token)), At: now,
 				Payload: AdmissionAbortedPayload{Reason: "review_proved_not_submitted"}})
 		}
 		attempts := 1
@@ -1390,7 +1411,15 @@ func validateWaitDisposition(disposition Disposition, kind WakeKind, ref string,
 // OpenReview records an external judgment obligation (e.g. from an appended
 // actionable Event). No-op while an Event is already open.
 func (e *Engine) OpenReview(id WorkID, reason, ref string) (*State, error) {
-	return e.openReview(id, reason, ref, "evt-"+e.newID())
+	return e.openReview(id, reason, ref, "evt-"+e.newID(), false)
+}
+
+// OpenFailureReview is OpenReview for a failure that can come again in the
+// same words (a launch that fails twice with one error): once the earlier
+// review is decided, the next failure opens its own. OpenReview opens one per
+// reason and ref, ever.
+func (e *Engine) OpenFailureReview(id WorkID, reason, ref string) (*State, error) {
+	return e.openReview(id, reason, ref, "evt-"+e.newID(), true)
 }
 
 // OpenReviewEvent opens judgment for an already-existing exact actionable
@@ -1400,10 +1429,10 @@ func (e *Engine) OpenReviewEvent(id WorkID, reason, ref, eventID string) (*State
 	if eventID == "" {
 		return nil, fmt.Errorf("%w: actionable event identity required", ErrInvalidCommand)
 	}
-	return e.openReview(id, reason, ref, eventID)
+	return e.openReview(id, reason, ref, eventID, false)
 }
 
-func (e *Engine) openReview(id WorkID, reason, ref, eventID string) (*State, error) {
+func (e *Engine) openReview(id WorkID, reason, ref, eventID string, recurs bool) (*State, error) {
 	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
 		if st == nil {
 			return nil, ErrUnknownWork
@@ -1412,9 +1441,13 @@ func (e *Engine) openReview(id WorkID, reason, ref, eventID string) (*State, err
 			(st.Review.Reason == reason && st.Review.Ref == ref)) {
 			return nil, nil
 		}
+		source := "fsmreview:" + reason + ":" + ref
+		if recurs {
+			source = againSourceID(st, source)
+		}
 		return []Event{{
 			WorkID: id, Kind: KReviewOpened,
-			SourceID: "fsmreview:" + reason + ":" + ref, At: now,
+			SourceID: source, At: now,
 			Payload: ReviewOpenedPayload{EventID: eventID, Reason: reason, Ref: ref},
 		}}, nil
 	})
@@ -1469,7 +1502,7 @@ func (e *Engine) Sweep() error {
 				}
 				return []Event{{
 					WorkID: id, Kind: KReviewReleased,
-					SourceID: "claim-expired:" + current.Review.EventID, At: at,
+					SourceID: againSourceID(current, "claim-expired:"+current.Review.EventID), At: at,
 					Payload: ReviewReleasedPayload{
 						EventID: current.Review.EventID, HandlerToken: current.Review.Handler.HandlerToken,
 					},
