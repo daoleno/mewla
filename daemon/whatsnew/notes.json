@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.28",
+      "date": "2026-12-28",
+      "highlights": [],
+      "fixes": [
+        "Xiaomi Band has Xiaomi's own logo in Extensions."
+      ]
+    },
+    {
       "version": "0.5.27",
       "date": "2026-12-28",
       "highlights": [],
