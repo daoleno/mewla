@@ -60,6 +60,8 @@ export interface FakeDaemonState {
    * user message whose id is that request id, then `input_sent`. loseFirstAck: the first one is admitted and
    * echoed, but the link drops before its answer (a slow phone), so the app sends it again under the same id.
    */
+  /** The feed's cards by id, with the headline a message about one comes back with. */
+  feed_cards?: Record<string, string>;
   admitsInput?: { loseFirstAck?: boolean; /** The computer's answer to the message: an assistant message in the same conversation, right after the echo. */ reply?: string };
   /**
    * What's New's record as the daemon keeps it (daemon/whatsnew): `whats_new_get` answers it (with `releases`, the
@@ -511,8 +513,15 @@ export class FakeDaemon {
           this.admitted.add(id);
           // A message about a Work comes back as the daemon shows it: the person's words, the Work's id and title.
           const work = typeof frame.work_id === "string" ? this.workTitle(frame.work_id) : undefined;
-          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}), ...(frame.reply_to ? { reply_to: frame.reply_to } : {}) };
+          const card = typeof frame.feed_card_id === "string" ? { feed_card_id: frame.feed_card_id, title: this.state.feed_cards?.[frame.feed_card_id] ?? "" } : {};
+          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}), ...card, ...(frame.reply_to ? { reply_to: frame.reply_to } : {}) };
           this.conversation({ worker: String(frame.worker_id), upserts: [echo] });
+          const quoted = (frame.reply_to as { ask_id?: string } | undefined)?.ask_id;
+          const changed = quoted ? ((this.state.brain ?? {}) as { asks?: Record<string, unknown>[] }).asks?.find((item) => item.id === quoted && item.state === "answered") : undefined;
+          if (changed) {
+            changed.answer = frame.text;
+            this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
+          }
           if (admits.reply !== undefined) {
             const answer = { id: `${id}:reply`, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: admits.reply };
             this.conversation({ worker: String(frame.worker_id), upserts: [answer] });

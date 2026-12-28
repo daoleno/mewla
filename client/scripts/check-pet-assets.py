@@ -2,7 +2,8 @@
 """Every pet image the app names is in a platform's build.
 
 The app names its pet images in client/ui/pets/assets.ts (one import per clip, still, portrait
-and empty bed; core/pets/assets.test.ts ties that table to the pets manifest). This checks that
+and empty bed; core/pets/assets.test.ts ties that table to the pets manifest) and in
+client/ui/pets/lying.ts (each pet on the message box; core/pets/lying.test.ts). This checks that
 each one is in the packaged app, where that platform's runtime looks for it:
 
   check-pet-assets.py web <dir>          the `nsh package --target web` folder (index.html beside it):
@@ -21,22 +22,25 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLE = ROOT / "ui" / "pets" / "assets.ts"
+TABLES = [ROOT / "ui" / "pets" / name for name in ("assets.ts", "lying.ts")]
 
 
 def named() -> list[str]:
-    """The pet images assets.ts imports, as asset paths ("assets/pets/p05/waking.webp")."""
-    paths = re.findall(r'from "\.\./(assets/pets/[^"]+)"', TABLE.read_text())
-    if not paths:
-        sys.exit(f"no pet images found in {TABLE}")
-    return sorted(set(paths))
+    """The pet images the tables import, as asset paths ("assets/pets/p05/waking.webp")."""
+    paths = set()
+    for table in TABLES:
+        found = re.findall(r'from "\.\./(assets/pets[^"]+)"', table.read_text())
+        if not found:
+            sys.exit(f"no pet images found in {table}")
+        paths.update(found)
+    return sorted(paths)
 
 
 def web(folder: Path, wanted: list[str]) -> list[str]:
     html = (folder / "index.html").read_text()
     # The asset map: "assets/pets/p05/waking.webp":"/assets/assets/pets/p05/waking.cbc7fa95db.webp", from the
     # site's root (NSH 0.6; 0.5 wrote it relative, without the leading "/").
-    mapped = {name: url.lstrip("/") for name, url in re.findall(r'"(assets/pets/[^"]+)":"([^"]+)"', html)}
+    mapped = {name: url.lstrip("/") for name, url in re.findall(r'"(assets/pets[^"]+)":"([^"]+)"', html)}
     missing = []
     for path in wanted:
         target = mapped.get(path)

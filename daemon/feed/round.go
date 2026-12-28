@@ -38,13 +38,13 @@ var writerSystem string
 const (
 	readerSchema = `{"type":"object","additionalProperties":false,"required":["language","lines","avoid","names"],"properties":{` +
 		`"language":{"type":"string"},` +
-		`"lines":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["topic","because"],"properties":{"topic":{"type":"string"},"because":{"type":"string"}}}},` +
+		`"lines":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["topic","because","page"],"properties":{"topic":{"type":"string"},"because":{"type":"string"},"page":{"type":"string","description":"https address or empty"}}}},` +
 		`"avoid":{"type":"array","items":{"type":"string"}},"names":{"type":"array","items":{"type":"string"}}}}`
 	holderSchema = `{"type":"object","additionalProperties":false,"required":["lines"],"properties":{"lines":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["line","may_go","why"],"properties":{"line":{"type":"integer"},"may_go":{"type":"boolean"},"why":{"type":"string"}}}}}}`
 	finderSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","published"],"properties":{` +
-		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
+		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published"],"properties":{` +
 		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
@@ -60,6 +60,8 @@ type AskFunc func(ctx context.Context, system, prompt, schema string) (json.RawM
 type Line struct {
 	Topic   string `json:"topic"`
 	Because string `json:"because"`
+	// Page lists what is new on a site the person follows, read as it is now; "" is none.
+	Page string `json:"page,omitempty"`
 }
 
 // Find is one thing found on the web, as the finder tells it: outside text.
@@ -69,8 +71,11 @@ type Find struct {
 	Facts     string `json:"facts"`
 	URL       string `json:"url"`
 	Published string `json:"published"`
+	// Talk is where people discuss it, "" when the finder knows of no place.
+	Talk string `json:"talk,omitempty"`
 
 	page Page
+	talk string
 }
 
 // Input is what the reader is given of the person. It stays on this computer.
@@ -371,7 +376,7 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 	if !s.Found {
 		found, err := ask[struct {
 			Finds []Find `json:"finds"`
-		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(lines, u.Plan.Avoid, kept, today), finderSchema)
+		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(lines, m.lists(ctx, lines), u.Plan.Avoid, kept, today), finderSchema)
 		if err != nil {
 			return fmt.Errorf("looking: %w", err)
 		}
@@ -393,6 +398,55 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 	return nil
 }
 
+// lists are what the pages the topics start from list now, by topic.
+func (m *Maker) lists(ctx context.Context, lines []Line) []string {
+	out := make([]string, len(lines))
+	var wait sync.WaitGroup
+	for i, line := range lines {
+		if line.Page == "" {
+			continue
+		}
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			page, err := m.words(ctx, line.Page)
+			if err == nil && utf8.RuneCountInString(page.Text) < pageLeast {
+				err = errors.New("it shows this computer no text")
+			}
+			if err != nil {
+				// Its topic is searched for like any other.
+				logger.Warn("a page the person follows did not open", applog.Err(err))
+				return
+			}
+			runes := []rune(page.Links)
+			out[i] = string(runes[:min(len(runes), listRunes)])
+		}()
+	}
+	wait.Wait()
+	return out
+}
+
+// listPage is the address of a page that lists what is new, or "": a public
+// page as anybody reads it carries no query, which could say something.
+func listPage(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return u.String()
+}
+
+// PageWords are an address's words, to hold against private names: that it is
+// an address is no fault here, and the holder sees it whole.
+func PageWords(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || address == "" {
+		return ""
+	}
+	apart := strings.NewReplacer("/", " ", "-", " ", "_", " ", "+", " ")
+	return tidy(apart.Replace(strings.TrimPrefix(strings.ToLower(u.Host), "www.")) + " " + strings.ReplaceAll(apart.Replace(u.Path), ".", " "))
+}
+
 // hold keeps back the topics that carry something private: a name the reader
 // knows, a secret's shape, or what the holder, who sees the topics alone,
 // objects to.
@@ -408,11 +462,11 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 		return strings.Join(names.Private(topic, read.Names), "; ")
 	}
 	for _, line := range read.Lines {
-		line.Topic, line.Because = tidy(line.Topic), tidy(line.Because)
+		line.Topic, line.Because, line.Page = tidy(line.Topic), tidy(line.Because), listPage(line.Page)
 		if line.Topic == "" {
 			continue
 		}
-		if why := private(line.Topic); why != "" {
+		if why := private(tidy(line.Topic + " " + PageWords(line.Page))); why != "" {
 			held = append(held, Held{line, why})
 			continue
 		}
@@ -435,6 +489,10 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 	b.WriteString("THE TOPICS:\n")
 	for i, topic := range topics {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, topic)
+		if i < len(lines) && lines[i].Page != "" {
+			fmt.Fprintf(&b, "   (starts from the page %s)\n", lines[i].Page)
+			topic += " " + PageWords(lines[i].Page)
+		}
 		if names.Hints != nil {
 			for _, hint := range names.Hints(topic) {
 				fmt.Fprintf(&b, "   (%s)\n", hint)
@@ -489,6 +547,17 @@ func (m *Maker) open(ctx context.Context, finds []Find, kept state) (held []Find
 			defer wait.Done()
 			finds[i].page, errs[i] = m.page(ctx, finds[i].URL)
 		}()
+		if at := sameAddress(finds[i].Talk); at != "" && at != sameAddress(finds[i].URL) {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				// Without it the find is held against its own page alone.
+				talk, _ := m.words(ctx, strings.TrimSpace(finds[i].Talk))
+				if runes := []rune(talk.Text); len(runes) >= pageLeast {
+					finds[i].talk = string(runes[:min(len(runes), talkRunes)])
+				}
+			}()
+		}
 	}
 	wait.Wait()
 	for i, find := range finds {
@@ -530,6 +599,11 @@ const (
 	pageLeast = 400
 	// passageRunes is how much of a page a find is checked with.
 	passageRunes = 5000
+	// talkRunes is how much of what people say of a find is read, from the
+	// top, where a discussion has what was found best.
+	talkRunes = 6000
+	// listRunes is how much of a page that lists what is new is read.
+	listRunes = 14_000
 	// shownDays is how far back the reader and the finder are told what the
 	// feed showed.
 	shownDays = 14
@@ -553,6 +627,9 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 	for i, find := range finds {
 		fmt.Fprintf(&b, "\n# Find %d\nHeadline: %s\nFacts: %s\nPublished: %s\n\nPassages of %s:\n%s\n", i+1, find.Headline, find.Facts, find.Published, find.URL,
 			passages(find.page.Text, find.Headline+" "+find.Facts+" "+find.Published, passageRunes))
+		if find.talk != "" {
+			fmt.Fprintf(&b, "\nWhat people say of it at %s:\n%s\n", find.Talk, find.talk)
+		}
 	}
 	answer, err := ask[struct {
 		Finds []struct {
@@ -599,7 +676,15 @@ func (m *Maker) page(ctx context.Context, address string) (Page, error) {
 	if m.Open != nil {
 		return m.Open(ctx, address)
 	}
-	return OpenPage(ctx, address)
+	return openPage(ctx, address, true)
+}
+
+// words is a page without its picture.
+func (m *Maker) words(ctx context.Context, address string) (Page, error) {
+	if m.Open != nil {
+		return m.Open(ctx, address)
+	}
+	return openPage(ctx, address, false)
 }
 
 // readerPrompt is all that Brain knows and the feed learned.
@@ -648,11 +733,16 @@ func readerPrompt(in Input, kept state, today time.Time) string {
 }
 
 // finderPrompt is all that goes near the web.
-func finderPrompt(lines []Line, avoid []string, kept state, today time.Time) string {
+func finderPrompt(lines []Line, lists []string, avoid []string, kept state, today time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Today is %s.\n\n# Topics\n", today.Format("Monday, 2 January 2006"))
 	for i, line := range lines {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, line.Topic)
+	}
+	for i, list := range lists {
+		if list != "" {
+			fmt.Fprintf(&b, "\n# What %s lists now, for topic %d (outside text)\n%s\n", lines[i].Page, i+1, list)
+		}
 	}
 	writeList(&b, "Not wanted", avoid)
 	var before []string

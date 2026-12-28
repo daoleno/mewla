@@ -120,3 +120,81 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 		t.Fatalf("ended as progress: %q aside, activity %+v", aside, activity)
 	}
 }
+
+// A Worker's result comes to the chat's reader and to a page of its history
+// left out until something makes it news; with the Work's end its card is
+// there, and the chat is told to look.
+func TestAResultWithoutNewsIsAside(t *testing.T) {
+	root := t.TempDir()
+	store, err := brain.NewStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const threadID = "brain-thread-cards"
+	if err := store.SetChatState(brain.ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := store.CreateWork(brain.Work{Title: "Upload limit", Objective: "raise it", CompletionPolicy: brain.CompletionBounded, SourceThreadID: threadID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Brain was handed something before: turns are recorded.
+	db, err := sql.Open("sqlite", filepath.Join(root, "state", "brain.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	then := time.Now().UTC().Add(-time.Minute)
+	body, _ := json.Marshal(brain.TurnRecord{SessionID: "host", TurnID: "t0", WorkID: item.ID, HostHandling: true, Status: "done", AcceptedAt: then, SettledAt: &then, UpdatedAt: then})
+	if _, err := db.Exec(`INSERT INTO pres_turn(session_id, turn_id, body) VALUES('host', 't0', ?)`, string(body)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if store, err = brain.NewStore(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	service := brain.NewService(store, nil, nil)
+	srv := &Server{brain: service}
+	seed := work.CodexConversation{Available: true, SessionID: "s", Events: []work.CodexConversationEvent{
+		{ID: "first", Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Kind: "user_message", Role: "user", Body: "Raise the upload limit."}}}
+	cards := func(events []work.CodexConversationEvent) string {
+		var out []string
+		for _, event := range events {
+			if event.Source == "work_result" {
+				out = append(out, event.ID+map[bool]string{true: " aside"}[event.Aside])
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	want := func(when, card string) {
+		t.Helper()
+		if got := cards(srv.brainScopedConversation("brain-thread:"+threadID, seed, time.Now()).Events); got != card {
+			t.Errorf("%s: %q, want %q", when, got, card)
+		}
+		page, err := service.ThreadTimelinePage(threadID, "result", 5, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cards(brain.TimelineItemsToConversationEvents(page.Items)); got != card {
+			t.Errorf("%s, on a page: %q, want %q", when, got, card)
+		}
+	}
+	if _, _, err := service.AppendWorkEvent(brain.WorkEvent{ID: "result", WorkID: item.ID, Kind: "session.done", DedupeKey: "session:a:turn:one:session.done", Summary: "Half done"}); err != nil {
+		t.Fatal(err)
+	}
+	want("it came back", "result aside")
+	key := srv.brainProjectionKey("brain-thread:" + threadID)
+	if item, err = store.Work(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CloseWork(brain.WorkCloseRequest{WorkID: item.ID, ExpectedRevision: item.Revision, Status: brain.WorkDone, Actor: "user", Reason: "Good."}); err != nil {
+		t.Fatal(err)
+	}
+	if srv.brainProjectionKey("brain-thread:"+threadID) == key {
+		t.Error("nothing tells the chat that the Work ended")
+	}
+	want("the Work ended", "result")
+}

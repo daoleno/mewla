@@ -1,6 +1,6 @@
 # Mewla documentation
 
-Find the page for what you want to do. New here? Start with [Get started](get-started.md).
+Mewla is a personal agent on your own computer. Find the page for what you want to do. New here? Start with [Get started](get-started.md).
 
 ## Get it running
 

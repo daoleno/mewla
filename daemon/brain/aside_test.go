@@ -357,9 +357,6 @@ func TestAWorkThePersonCannotOpenKeepsItsRows(t *testing.T) {
 		d := newAsideDay(t)
 		d.turn(workID, 10, 30)
 		d.expect(workID, "", false, step("s", 12), says("end", 30, "Nothing new."+progress))
-		if _, onEvent := d.leaves(true, step("s", 12)); onEvent {
-			t.Errorf("%s: the chat does not say Working", workID)
-		}
 	}
 }
 
@@ -457,23 +454,6 @@ func TestAStoppedTurnWaitsForItsEnd(t *testing.T) {
 
 	d, _ = start()
 	d.expect("the person wrote in it", "", false, append([]work.CodexConversationEvent{writes("mine", 11, "And?")}, rows...)...)
-}
-
-// A Worker's result has no mark of Brain's: its card is in the chat whatever
-// its Work does next.
-func TestAWorkersResultNeverLeavesTheChat(t *testing.T) {
-	for _, status := range []WorkStatus{WorkOpen, WorkRunning, WorkWaiting, WorkNeedsInput, WorkDone, WorkCancelled} {
-		for _, current := range []bool{true, false} {
-			d := newAsideDay(t)
-			d.store.presentation.BrainWork[0].Status = status
-			d.turn("w1", 5, 0)
-			card := work.CodexConversationEvent{ID: "card", Timestamp: daySecond(9).Format(time.RFC3339Nano), Kind: "status", Source: workResultConversationSource,
-				WorkID: "w1", Status: "session.done", WorkAttention: "done", WorkResultCurrent: current}
-			for _, running := range []bool{true, false} {
-				d.expect(fmt.Sprint(status, current, running), "", running, card)
-			}
-		}
-	}
 }
 
 // What the person's "ok" answers is a message they had seen.

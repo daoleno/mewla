@@ -10,7 +10,7 @@ export interface PlaceRoute {
   name: string;
 }
 
-export type PlaceKind = "home" | "sessions" | "work" | "calendar" | "files" | "screen" | "stats" | "resources" | "extensions" | "settings" | "computer" | "app";
+export type PlaceKind = "home" | "sessions" | "feed" | "work" | "calendar" | "files" | "screen" | "stats" | "resources" | "extensions" | "settings" | "computer" | "app";
 
 export interface Place<R extends PlaceRoute> {
   /** Above home, bottom to top. */
@@ -24,6 +24,7 @@ export interface Place<R extends PlaceRoute> {
 const KINDS: Record<string, PlaceKind> = {
   home: "home",
   session: "sessions", allSessions: "sessions", "files-preview": "sessions",
+  feed: "feed",
   workDetail: "work", workFile: "work",
   calendar: "calendar", item: "calendar", run: "calendar", triggers: "calendar", trigger: "calendar", triggerCheck: "calendar",
   "files-workspace": "files",
@@ -62,6 +63,7 @@ export function firstPlace(kind: PlaceKind, alone = false): Place<PlaceRoute> {
     case "home": case "app": return at();
     case "work": return { ...at(), tray: true };
     case "sessions": return at("allSessions");
+    case "feed": return at("feed");
     case "calendar": return at("calendar");
     case "files": return at("files-workspace");
     case "computer": return at("computer");

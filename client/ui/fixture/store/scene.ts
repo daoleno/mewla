@@ -5,8 +5,9 @@ import { installPlatform, platform } from "../../../core/platform";
 import { FakeDaemon, type FakeDaemonState } from "../../testing/fakeDaemon";
 import { scenario } from "../scenario";
 
-/** Which moment of Brain's chat is on the screen; every scene opens the same Work, Sessions, Calendar and computers. */
-export type StoreScene = "morning" | "goal" | "ask" | "venues" | "session";
+/** Which moment of Brain's chat is on the screen; every scene opens the same Work, Sessions, Calendar and computers.
+ *  `day` and `tickets` are the homepage's (scripts/shots/product-shots.sh home), which shows `venues` and `ask` too. */
+export type StoreScene = "morning" | "goal" | "ask" | "venues" | "session" | "day" | "tickets";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -53,7 +54,7 @@ function state(scene: StoreScene): FakeDaemonState {
   const running = (work: string, title: string, session: string, minutes: number) => card(work, title, session, "", minutes, { work_result_current: false });
 
   const asking = scene === "ask";
-  const agents = scene === "morning" ? AGENTS.slice(5) : AGENTS;
+  const agents = scene === "morning" || scene === "day" || scene === "tickets" ? AGENTS.slice(5) : AGENTS;
   const sessions = agents.map((a) => ({
     id: a.id, name: a.name, status: "running", project: "workbench", cwd: `/home/me/${a.id}`, command: a.provider, provider: a.provider === "agy" ? "antigravity" : a.provider,
     delegated: true, summary: "", last_output_lines: [], started_at: ago(HOUR), updated_at: ago(MIN), activity: a.act, running_since: ago(a.minutes * MIN),
@@ -79,6 +80,15 @@ function state(scene: StoreScene): FakeDaemonState {
       card("w-server", "Home server", "server", "Cleared 38 GB of old logs.", 4 * 60 + 40),
       card(VENUE, "Venue for 80 guests", "venues", "Garden Hall, $850.", 3 * 60 + 5),
       reply("Good morning! All three are done.", 1),
+    ],
+    day: [
+      user("How did I sleep, and what's on today?", 3),
+      reply("You slept **7 h 10 min**, 40 minutes more than last week.\n\nThree things today:\n\n- **11:00** Call Garden Hall\n- **2:30** Collect this week's sales\n- **6:00** Water the plants", 2),
+    ],
+    tickets: [
+      user("Saturday's concert is sold out. Tell me if two seats come back.", 10 * 60 + 31),
+      reply("I check the ticket page every 10 minutes and write when something changes.", 10 * 60 + 30),
+      reply("Two seats are back: **row F, $64 each**.", 3 * 60 + 1),
     ],
     goal: [
       user("Get Monday's sales meeting ready.", 12),
@@ -117,7 +127,7 @@ function state(scene: StoreScene): FakeDaemonState {
     brain: {
       chat_thread_id: "t-now",
       host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me/workspace", command: "claude", provider: "claude", started_at: ago(6 * HOUR) },
-      current_work: scene === "morning" ? [] : [
+      current_work: scene === "morning" || scene === "day" || scene === "tickets" ? [] : [
         workOf(SALES, "Monday's sales meeting", "The numbers, the feedback, the slides and a one-page handout.", 60),
         workOf(VENUE, "Venue for 80 guests", "A place for 80 guests on Friday, under $1,000.", 80),
       ],
