@@ -256,13 +256,33 @@ func (s *Store) lastAskedBeforeLocked(reply TimelineItem) time.Time {
 }
 
 // SeenTold records the replies an app says the person saw, by the Work each
-// was seen for: in Chat, under New, or by opening the Work.
+// was seen for: in Chat, under New, or by opening the Work. Those words may
+// carry the Work's card (chat_cards.go), so its result is read with them,
+// unless it came back after they were written.
 func (s *Store) SeenTold(seen map[string][]string) (changed bool, err error) {
-	return s.settleTold(func(file toldFile) {
+	last := map[string]time.Time{}
+	changed, err = s.settleTold(func(file toldFile) {
 		for id, messages := range seen {
-			file.settle(strings.TrimSpace(id), func(told Told) bool { return slices.Contains(messages, told.MessageID) })
+			id = strings.TrimSpace(id)
+			file.settle(id, func(told Told) bool {
+				if !slices.Contains(messages, told.MessageID) {
+					return false
+				}
+				if told.At.After(last[id]) {
+					last[id] = told.At
+				}
+				return true
+			})
 		}
 	})
+	if err != nil {
+		return changed, err
+	}
+	for id, at := range last {
+		_, markErr := s.markWorkCardsRead(id, at)
+		err = errors.Join(err, markErr)
+	}
+	return changed, err
 }
 
 // SeenAllTold settles all news of one Work: an app from before SeenTold read

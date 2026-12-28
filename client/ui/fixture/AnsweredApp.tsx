@@ -32,7 +32,7 @@ const events = [
   answered("an-a3", 8, "an-m3", LOGIN),
   row("an-m4", 9, "assistant", "Signed in. The clip is 24 seconds, ready with its caption."),
   // A Work's own question, answered on its card or its page.
-  { ...row("an-a4", 10, "user", "Post it on Friday morning"), work_id: "w-nemo", title: "Little Nemo clip", reply_to: { message_id: "work:w-nemo", from: "brain", words: "When should the clip go out?" } },
+  { ...row("an-a4", 10, "user", "Post it on Friday morning"), work_id: "w-nemo", title: "Little Nemo clip", reply_to: { message_id: "work-question:w-nemo", from: "brain", words: "When should the clip go out?" } },
   row("an-m5", 11, "assistant", "Scheduled for Friday at 9:00."),
 ];
 

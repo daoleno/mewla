@@ -1,7 +1,7 @@
 {
   "name": "Mewla",
   "short_name": "Mewla",
-  "description": "An AI orchestrator for everything you need done.",
+  "description": "A personal agent on your own computer.",
   "start_url": "/",
   "scope": "/",
   "display": "browser",

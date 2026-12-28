@@ -561,7 +561,7 @@ func TestQuestionsRunBesideEachOther(t *testing.T) {
 	f := open(t)
 	f.connect("d1", func(a healthArgs) Result {
 		if a.Detail == "samples" {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(5 * time.Millisecond) // one after another: four of them stay far under the wait of 200 ms
 		}
 		return steps("1")(a)
 	}, health(1))

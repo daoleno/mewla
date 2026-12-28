@@ -13,6 +13,7 @@ import {
 } from "../../../core/web/shortcuts";
 import { Icon } from "../../kit/Icon";
 import { browseWorkspace, openBrainHost, startNewChat } from "../../home/Home";
+import { feedOn, toggleFeed } from "../../feed/state";
 import { newSessionOpen } from "../../screens/NewSession";
 import { brain, servers, workers } from "../../session";
 import { workSurface } from "../../work/state";
@@ -67,6 +68,8 @@ export function runDesktopCommand(action: PaletteAction | DesktopCommand) {
   }
 }
 
+const FEED_KEY = "mod+j";
+
 /** A key the shell bound: what the keyboard model makes of it. */
 function pressed(keystroke: string) {
   const result = resolveGlobalKey(keyOfKeystroke(keystroke), { pendingGo: untracked(pendingGo), target: null });  pendingGo.set(result.pendingGo);
@@ -82,6 +85,11 @@ function bindKeys() {
   effect(() => {
     if (terminalOwnsKeys()) return;
     keymap.bind("mod+k", () => paletteOpen.set(!untracked(paletteOpen)));
+  });
+  // To the Feed and back (Labs), from the message box too.
+  effect(() => {
+    if (!feedOn() || terminalOwnsKeys() || paletteOpen() || shortcutsOpen()) return;
+    keymap.bind(FEED_KEY, toggleFeed);
   });
   // The pane toggles, from a field too (a modified key types nothing). Mewla for Mac's View menu carries them there,
   // a focused terminal included.
@@ -140,7 +148,7 @@ function Palette() {
     return buildPaletteItems({ sessions, work, computers, panes: {
       left: state.leftToggle ? pane("left", !leftShown()) : undefined,
       right: state.rightToggle ? pane("right", !state.right) : undefined,
-    } });
+    }, feed: feedOn() ? keymap.label(FEED_KEY) : undefined });
   });
   const shown = computed(() => filterPaletteItems(all(), query()));
   const byId = computed(() => new Map(shown().map((item) => [item.id, item])));
@@ -201,7 +209,7 @@ function Shortcuts() {
         </Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="max-h-[460px]" contentClass="p-1.5">
-        {desktopShortcutRows(mod(), { left: keymap.label(paneKey("left", isMacApp())), right: keymap.label(paneKey("right", isMacApp())) }, canSwitch() ? { last: lastComputerLabel(), number: numberLabel(1) && `${numberLabel(1)}…9` } : undefined).map((row) => (
+        {desktopShortcutRows(mod(), { left: keymap.label(paneKey("left", isMacApp())), right: keymap.label(paneKey("right", isMacApp())) }, canSwitch() ? { last: lastComputerLabel(), number: numberLabel(1) && `${numberLabel(1)}…9` } : undefined, feedOn()).map((row) => (
           <View class="min-h-[34px] flex-row items-center gap-3 px-3">
             <Text class="flex-1 text-sub">{row.label}</Text>
             <Key text={row.keys} />

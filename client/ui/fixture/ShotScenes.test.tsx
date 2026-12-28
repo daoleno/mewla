@@ -31,6 +31,15 @@ const SCENES: Record<string, Scene> = {
   "android-fold-brain": { entry: "./FixtureApp.tsx", platform: "android", width: 841, height: 701, ready: ["id:work-card"] },
   "android-first-run": { entry: "./FirstRunApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:scan-now"] },
   "android-pair-ask": { entry: "./FirstRunAskApp.tsx", platform: "android", width: 411, height: 914, ready: ["text:Pair this phone?"] },
+  // The homepage's (product-shots.sh home): the store pictures' everyday stories, and two of its own.
+  "android-phone-day": { entry: "./store/DayApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:home-title", "text:Three things today:"] },
+  "android-phone-venues": { entry: "./store/VenuesApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:home-title", "text:River Loft"] },
+  "android-phone-tickets": { entry: "./store/TicketsApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:home-title"] },
+  "android-phone-ask": { entry: "./store/AskApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:home-title", "text:Book it"] },
+  "android-phone-computer": {
+    entry: "./store/GoalApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:home-title", "id:work-card"],
+    step: async (app) => { await app.press("id:home-cat"); await app.waitFor("text:studio"); },
+  },
   "ios-phone-brain": { entry: "./FixtureApp.tsx", platform: "ios", width: 402, height: 874, ready: ["id:home-title", "id:work-card"] },
   "web-phone-brain": { entry: "./FixtureApp.tsx", platform: "ios", width: 393, height: 852, ready: ["id:home-title", "id:work-card"] },
 };
@@ -50,6 +59,8 @@ function fingerprint(app: App): string {
     return l && [round(l.x), round(l.y), round(l.width), round(l.height), l.hidden, l.clipped];
   };
   const chrome = CHROME.map((id) => {
+    const views = app.count(`id:${id}`);
+    if (views > 1) return [id, views]; // a page pushed over Brain has a capsule of its own
     const style = app.viewStyle(`id:${id}`);
     return [id, box(`id:${id}`), style && [style.backgroundColor ?? null, style.opacity]];
   });
@@ -106,4 +117,4 @@ test("the product shots' scenes render as their pictures were taken (shotScenes.
       + "scripts/shots/manifest.py scenes, then retake the pictures (scripts/shots/product-shots.sh --help)");
   }
   expect(Object.keys(now).length).toBe(Object.keys(SCENES).length * 2);
-}, 180_000);
+}, 300_000);

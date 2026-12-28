@@ -483,3 +483,85 @@ func TestADiscussedCardIsMarkedAsOutsideText(t *testing.T) {
 		t.Error(said)
 	}
 }
+
+func TestATopicStartsFromThePageThePersonFollows(t *testing.T) {
+	r := newRig(t)
+	const list, own, talk = "https://news.example/best", "https://kettles.example/4", "https://news.example/item?id=7"
+	r.read.answer = `{"language":"en","avoid":[],"names":["` + secretName + `"],"lines":[` +
+		`{"topic":"The best of Example News","because":"They read it.","page":"` + list + `"},` +
+		`{"topic":"What is new at the office","because":"Theirs.","page":"https://news.example/` + secretName + `"},` +
+		`{"topic":"Kettles","because":"Tea.","page":"https://kettles.example/find?who=me"}]}`
+	r.pages[list] = Page{Text: strings.Repeat("A thing and another. ", 40), Links: "Kettle 4 is out <" + own + "> 90 comments <" + talk + ">"}
+	r.pages[talk] = Page{Text: "Half of them say it is too loud." + strings.Repeat(" Too loud. No, it is not.", 40)}
+	r.find.answer = `{"finds":[{"topic":1,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","url":"` + own + `","talk":"` + talk + `","published":"2030-03-05"}]}`
+	round := r.make(t)
+	if len(round.Cards) != 1 || round.Cards[0].URL != own {
+		t.Fatalf("%+v %+v", round.Cards, round.Dropped)
+	}
+	for _, has := range []string{"What " + list + " lists now, for topic 1", own, talk} {
+		if !strings.Contains(r.find.asked, has) {
+			t.Errorf("the finder was not given %q: %s", has, r.find.asked)
+		}
+	}
+	if strings.Contains(r.find.asked, "who=me") || strings.Contains(r.find.asked, secretName) {
+		t.Errorf("an address said something of the person: %s", r.find.asked)
+	}
+	if !strings.Contains(r.hold.asked, "starts from the page "+list) {
+		t.Errorf("the holder did not see the page: %s", r.hold.asked)
+	}
+	if len(round.Held) != 1 || !strings.Contains(round.Held[0].Topic, "office") {
+		t.Errorf("held %+v", round.Held)
+	}
+	if !strings.Contains(r.check.asked, "What people say of it at "+talk+":\nHalf of them say it is too loud.") {
+		t.Errorf("the checker did not get the discussion: %s", r.check.asked)
+	}
+}
+
+func TestAPageThatDoesNotOpenLeavesItsTopicToTheSearch(t *testing.T) {
+	r := newRig(t)
+	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[{"topic":"New electric kettles","because":"Tea.","page":"https://wall.example/new"}]}`
+	for _, wall := range []map[string]Page{{}, {"https://wall.example/new": {Text: "Reddit \n", Links: "Reddit \n"}}} {
+		r.Store = &Store{Dir: t.TempDir()}
+		for at, page := range wall {
+			r.pages[at] = page
+		}
+		if round := r.make(t); len(round.Cards) != 1 {
+			t.Fatalf("%+v", round)
+		}
+		if strings.Contains(r.find.asked, "lists now") {
+			t.Errorf("%s", r.find.asked)
+		}
+	}
+}
+
+func TestTheFindersOwnDayIsNoCardsDay(t *testing.T) {
+	r := newRig(t)
+	const talk = "https://news.example/item?id=7"
+	r.pages["https://kettles.example/4"] = Page{Text: strings.Repeat("An essay on kettles without any day. ", 40)}
+	r.pages[talk] = Page{Text: strings.Repeat("I like it. ", 80)}
+	r.find.answer = strings.Replace(r.find.answer, `"published"`, `"talk":"`+talk+`","published"`, 1)
+	r.check.answer = strings.Replace(r.check.answer, "2030-03-05", "", 1)
+	if round := r.make(t); len(round.Cards) != 0 || len(round.Dropped) != 1 || round.Dropped[0].Why != "its page gives no day" {
+		t.Errorf("%+v %+v", round.Cards, round.Dropped)
+	}
+	r.Store = &Store{Dir: t.TempDir()}
+	r.check.answer = strings.Replace(r.check.answer, `"published":""`, `"published":"2030-03-05"`, 1)
+	if round := r.make(t); len(round.Cards) != 1 || round.Cards[0].Published != "2030-03-05" {
+		t.Errorf("%+v %+v", round.Cards, round.Dropped)
+	}
+}
+
+func TestAPagesWordsAreHeldAgainstNamesToo(t *testing.T) {
+	r := newRig(t)
+	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[{"topic":"New releases of a tool","because":"x","page":"https://www.code.example/someone/tidepool-app/releases"}]}`
+	names, hinted := r.Maker.Names, ""
+	r.Maker.Names = func() Names {
+		n := names()
+		n.Hints = func(topic string) []string { hinted += topic; return nil }
+		return n
+	}
+	r.make(t)
+	if hinted != "New releases of a tool code.example someone tidepool app releases" {
+		t.Errorf("%q", hinted)
+	}
+}

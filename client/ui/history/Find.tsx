@@ -24,6 +24,7 @@ import {
   stepNewer,
   stepOlder,
   whoLabel,
+  withMatches,
   type HistoryFilter,
   type HistoryHit,
   type HistoryResult,
@@ -355,7 +356,7 @@ function HitView(props: { capsuleTop: () => number; under?: () => number }) {
   const rows = computed(() => {
     const open = view();
     if (!open) return [];
-    const events = open.events.map((event) => (event.aside === true && found().has(String(event.id)) ? { ...event, aside: false } : event));
+    const events = withMatches(open.events, found());
     return timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events }) });
   });
   // A reply that streamed has a row id of its own: its row is the one with the message's id.

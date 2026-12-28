@@ -33,7 +33,7 @@ func (s *Store) ThreadTimelinePage(threadID, id string, before, after int) (Time
 	after = min(max(after, 0), maxTimelinePageSide)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	view, err := s.timelineThreadViewLocked(threadID)
+	view, err := s.chatViewLocked(threadID)
 	if err != nil {
 		return TimelinePage{}, err
 	}

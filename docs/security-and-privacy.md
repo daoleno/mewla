@@ -512,6 +512,54 @@ when you ask for one.
 - **Off means off:** what is being made stops, and nothing goes on later by
   itself. An order Onlora already took can't be called back.
 
+## Feed (Labs)
+
+Off until you turn it on in **Settings → Labs → Feed**. A round has five steps,
+and only one of them can use the web.
+
+- **What is read at home:** Brain's notes, what you wrote to Brain lately, the
+  cards you had and what you did with them, and what you said about the feed.
+  Your agent reads this without the web and writes down topics to look for, and
+  apart from them why each one is for you. It goes to that agent's model
+  provider, as any message to Brain does.
+- **What goes out to search:** the topics alone. The agent that searches never
+  gets your notes, your messages or the reasons. Before it starts, a second
+  reading of the topics holds back any that says something private about you,
+  and Mewla holds back any that carries a name marked private or something
+  shaped like a secret.
+- **What is not recognized:** something private that both readings miss.
+- **Who sees the topics:** the searching runs in Claude Code, so Anthropic and
+  the search it uses do.
+- **Who sees your computer:** it opens each page a card comes from, the page's
+  picture, a page where people discuss it, and the front page of a site you
+  follow, such as Hacker News, itself. The address of such a front page is
+  checked like a topic, and one with a query is never used. Those sites see its address, as when you open them in
+  a browser there. It asks only public addresses, and sends no sign-in or
+  cookie.
+- **What the web can do:** nothing but be read. Mewla marks page text as
+  outside text for every model it hands it to: the steps that check and write,
+  the reading for the next round, and Brain, also for a card you discuss. The
+  step that searches can search, nothing else: it opens no page. The steps
+  after it have no web. Whether Brain did what you asked is judged by your
+  words about a card, never by the card's.
+- **What a card claims** is held against the text of its page before you see
+  it. When a site shows this computer no page, there is no card. The site named
+  on a card is the address it opens.
+- **What is kept:** the cards under `<state>/feed` on your computer, only for
+  your user, with what they cost. Each new round drops cards older than 30 days,
+  but for the ones you saved, and the topics and reasons of rounds older than 7
+  days. With the feed off no round comes, so what is there stays. The app and
+  Brain get the cards, never the topics that were held back.
+- **A round cut short:** its topics and finds are kept beside the cards, so that
+  Mewla goes on with it after a restart and does not pay for a step twice. They
+  go when the round is done or you turn the feed off; more than 24 hours old,
+  the next round drops them and starts anew.
+- **What Share sends:** the headline and the link. Why the card is there for
+  you stays.
+- **When it runs:** once by itself before you usually start, then only as you
+  near the end of the stream or ask for more.
+- **Off means off:** no round starts, and one that is running stops.
+
 ## Friends (Labs)
 
 Off until you turn it on in **Settings › General › Friends** (one switch per computer). A

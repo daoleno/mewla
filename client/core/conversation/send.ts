@@ -35,6 +35,8 @@ export interface SendInput {
   workId?: string;
   /** Brain only: the piece of its thread the message answers. A computer from before it reads the message as it is. */
   reply?: MessageReply;
+  /** Brain only: the card of the feed the person attached (daemon feed/view.go `Discuss`). */
+  feedCardId?: string;
 }
 
 /**
@@ -73,6 +75,7 @@ export function sendInput(transport: Transport, input: SendInput): StructuredCom
         ...(input.conversationScopeKey ? { conversation_scope_key: input.conversationScopeKey } : {}),
         ...(input.workId ? { work_id: input.workId } : {}),
         ...(input.reply ? { reply_to: { message_id: input.reply.messageId, from: input.reply.from, words: input.reply.words, ...(input.reply.askId ? { ask_id: input.reply.askId } : {}), ...(input.reply.text ? { text: input.reply.text } : {}) } } : {}),
+        ...(input.feedCardId ? { feed_card_id: input.feedCardId } : {}),
       });
     } catch {
       settle({ kind: "connection_closed" });

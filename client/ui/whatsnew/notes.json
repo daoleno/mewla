@@ -1,11 +1,11 @@
 {
   "releases": [
     {
-      "version": "0.5.31",
+      "version": "0.5.32",
       "date": "2026-12-29",
       "highlights": [
         {
-          "id": "0.5.31-phone-people",
+          "id": "0.5.32-phone-people",
           "title": "Ask about messages and plans",
           "line": "Android APK: Extensions, Phone now has contacts, SMS, calls, calendar and location.",
           "media": {
@@ -23,9 +23,31 @@
       "fixes": []
     },
     {
-      "version": "0.5.30",
+      "version": "0.5.31",
       "date": "2026-12-29",
       "highlights": [],
+      "fixes": [
+        "Brain's chat no longer fills with a card for each step of a Worker; finished Works still show.",
+        "Change an answer you gave Brain, and its card shows the new one."
+      ]
+    },
+    {
+      "version": "0.5.30",
+      "date": "2026-12-29",
+      "highlights": [
+        {
+          "id": "0.5.30-feed",
+          "title": "Try Feed",
+          "line": "In Settings, Labs: a stream your own agent finds for you. Tap the cat on the message box.",
+          "media": {
+            "scene": "feed-cards"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          }
+        }
+      ],
       "fixes": [
         "An answer to Brain's question shows as your answer, with the question quoted above it."
       ]
