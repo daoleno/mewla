@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -14,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.provider.Settings
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
@@ -49,7 +47,7 @@ class PhotosKind : DataKind {
     private val places = ConcurrentHashMap<Long, DoubleArray>()
 
     override suspend fun access(context: Context): Access {
-        fun has(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        fun has(permission: String) = has(context, permission)
         val allowed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33) {
             if (has(Manifest.permission.READ_MEDIA_IMAGES)) allowed += "photos"
@@ -63,15 +61,12 @@ class PhotosKind : DataKind {
     }
 
     override suspend fun ask(activity: ComponentActivity) {
-        val asked = SystemClock.elapsedRealtime()
-        activity.resultOf(ActivityResultContracts.RequestMultiplePermissions(), permissions())
-        // Refused twice, the system answers without showing its question: its settings page is the way left.
-        if (access(activity).allowed.isEmpty() && SystemClock.elapsedRealtime() - asked < NO_SHEET_MS) settings(activity)
+        activity.askFor(permissions()) { access(activity).allowed.isNotEmpty() }
     }
 
     override suspend fun giveBack(context: Context) {
         places.clear()
-        if (Build.VERSION.SDK_INT >= 33) context.revokeSelfPermissionsOnKill(permissions().toList())
+        returnPermissions(context, permissions().toList())
     }
 
     override fun limitMs(args: JSONObject): Long = if (args.optString("op") == "trash") TRASH_MS else super.limitMs(args)
@@ -247,7 +242,7 @@ class PhotosKind : DataKind {
         val found = rows(screen, null, (0 until ids.length()).map { ids.getString(it).toLong() })
         if (found.isEmpty()) throw Refused(Refused.FAILED, "Those photos are not on the phone any more, or Mewla may not see them")
         val question = MediaStore.createTrashRequest(screen.contentResolver, found.map(::uri), true)
-        val result = screen.resultOf(ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(question.intentSender).build())
+        val result = Questions.ask { screen.resultOf(ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(question.intentSender).build()) }
         return JSONObject().put("moved", if (result.resultCode == Activity.RESULT_OK) found.size else 0)
     }
 
@@ -259,11 +254,8 @@ class PhotosKind : DataKind {
     override fun open(activity: ComponentActivity, page: String, app: String?) {
         val chosen = Build.VERSION.SDK_INT >= 34 &&
             ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED
-        if (chosen) ActivityCompat.requestPermissions(activity, permissions(), MORE) else settings(activity)
+        if (chosen) ActivityCompat.requestPermissions(activity, permissions(), MORE) else appSettings(activity)
     }
-
-    private fun settings(activity: Activity) =
-        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
 
     private fun permissions(): Array<String> = when {
         Build.VERSION.SDK_INT >= 34 -> arrayOf(
@@ -277,7 +269,6 @@ class PhotosKind : DataKind {
     private companion object {
         /** Only the photos the person chose in Android's question. */
         const val CHOSEN = "chosen"
-        const val NO_SHEET_MS = 700L
         const val MORE = 7301
         /** The longest side of a small copy: text on a menu or a whiteboard is still readable. */
         const val SMALL = 1280

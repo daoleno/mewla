@@ -70,4 +70,17 @@ class ConnectionsTest {
         kept = "{not json"
         assertTrue(open().of("home").isEmpty())
     }
+
+    @Test fun whatTheComputerKnowsIsBelievedUntilItSaysMore() {
+        var kept: String? = null
+        val c = Connections({ kept }, { kept = it })
+        c.connect("one", "sms", 1)
+        assertTrue("unheard, it is not said to be old", c.knows("one", "sms"))
+        assertTrue(c.known("one", listOf("health", "photos"), false))
+        assertFalse(c.knows("one", "sms"))
+        assertFalse("said twice is no news", c.known("one", listOf("health", "photos"), false))
+        assertTrue(c.known("one", listOf("health", "photos", "sms"), true))
+        assertTrue(c.knows("one", "sms") && c.said("one"))
+        assertTrue(Connections({ kept }, { kept = it }).said("one"))
+    }
 }

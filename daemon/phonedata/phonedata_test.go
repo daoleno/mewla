@@ -20,6 +20,7 @@ type fakePhone struct {
 	asked  []healthArgs
 	off    []string
 	closed int
+	knows  []string
 	handle func(healthArgs) Result
 	raw    func(Request) Result // any kind; instead of handle
 }
@@ -35,6 +36,12 @@ func (p *fakePhone) Send(frame []byte) error {
 		var d Disconnect
 		_ = json.Unmarshal(frame, &d)
 		p.off = append(p.off, d.Kinds...)
+		return nil
+	}
+	if head.Type == TypeComputer {
+		var c Computer
+		_ = json.Unmarshal(frame, &c)
+		p.knows = c.Kinds
 		return nil
 	}
 	var r Request
@@ -554,7 +561,7 @@ func TestQuestionsRunBesideEachOther(t *testing.T) {
 	f := open(t)
 	f.connect("d1", func(a healthArgs) Result {
 		if a.Detail == "samples" {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(5 * time.Millisecond) // one after another: four of them stay far under the wait of 200 ms
 		}
 		return steps("1")(a)
 	}, health(1))
@@ -589,4 +596,14 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 	}
 	t.Fatal("did not happen in time")
+}
+
+// An App with more kinds than this computer says so on their rows: it has to hear which ones are known here.
+func TestThePhoneIsToldWhatThisComputerKnows(t *testing.T) {
+	p := open(t).connect("phone-1", nil, health(1))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if strings.Join(p.knows, " ") != strings.Join(AllKinds(), " ") {
+		t.Fatalf("the phone heard %v", p.knows)
+	}
 }

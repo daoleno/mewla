@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -24,7 +25,11 @@ type Tool struct {
 var tools map[string][]Tool
 
 func init() {
-	tools = map[string][]Tool{KindHealth: {healthTool()}, KindPhotos: photosTools()}
+	tools = map[string][]Tool{
+		KindContacts: contactsTools(), KindSMS: smsTools(), KindCallLog: callLogTools(),
+		KindCalendar: calendarTools(), KindHealth: {healthTool()}, KindLocation: locationTools(),
+		KindPhotos: photosTools(),
+	}
 }
 
 // Tools returns the tools of the kinds named, in the order given.
@@ -40,7 +45,20 @@ func Tools(kinds []string) []Tool {
 const callBudget = wakeWait + answerWait + 5*time.Second
 
 // AllKinds are the kinds this computer knows, in the page's order.
-func AllKinds() []string { return []string{KindHealth, KindPhotos} }
+func AllKinds() []string {
+	return []string{KindContacts, KindSMS, KindCallLog, KindCalendar, KindHealth, KindLocation, KindPhotos}
+}
+
+// KindName is what the person's page calls a kind.
+func KindName(kind string) string {
+	switch kind {
+	case KindSMS:
+		return "SMS"
+	case KindCallLog:
+		return "Call log"
+	}
+	return strings.ToUpper(kind[:1]) + kind[1:]
+}
 
 func find(name string) (Tool, bool) {
 	for _, list := range tools {

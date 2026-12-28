@@ -55,7 +55,8 @@ func TestAPairedPhoneAnswersOverItsOwnSignedConnection(t *testing.T) {
 	}
 	go func() {
 		var r phonedata.Request
-		if conn.ReadJSON(&r) == nil {
+		// What the computer says of itself comes first.
+		if conn.ReadJSON(&r) == nil && r.Type == phonedata.TypeComputer && conn.ReadJSON(&r) == nil {
 			_ = conn.WriteJSON(phonedata.Result{Type: phonedata.TypeResult, ID: r.ID, OK: true, Data: json.RawMessage(`{"days":[]}`)})
 		}
 	}()

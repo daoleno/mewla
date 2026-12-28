@@ -169,6 +169,8 @@ const SPEAKER = soft(
   1.5,
   true,
 );
+/** A telephone's handset, its corner to the top right free for what the call does. */
+const HANDSET = "M8.6,3.5H5.75A2.25,2.25 0 0 0 3.5,5.9C4.1,13.6 10.4,19.9 18.1,20.5A2.25,2.25 0 0 0 20.5,18.25V15.4A1.5,1.5 0 0 0 19.4,13.95L16.3,13.1A1.5,1.5 0 0 0 14.75,13.6L13.9,14.7A12.5,12.5 0 0 1 9.3,10.1L10.4,9.25A1.5,1.5 0 0 0 10.9,7.7L10.05,4.6A1.5,1.5 0 0 0 8.6,3.5Z";
 const CLOUD = "M7,18.5A4.5,4.5 0 0 1 6.37,9.54A6,6 0 0 1 17.63,9.54A4.5,4.5 0 0 1 17,18.5Z";
 const CLOUD_OPEN = "M8,18.5H7A4.5,4.5 0 0 1 6.37,9.54A6,6 0 0 1 17.63,9.54A4.5,4.5 0 0 1 17,18.5H16";
 const CHECK: Point[] = [
@@ -239,6 +241,7 @@ function bubble(withEars: boolean): string {
 export const MEWLA_GLYPHS = {
   add: { strokes: ["M12,4.75V19.25", "M4.75,12H19.25"] },
   "add-circle": { strokes: [RING, "M12,8.25V15.75", "M8.25,12H15.75"] },
+  alarm: { strokes: [circle(12, 13, 7.75), "M12,9V13L14.5,15", "M3.25,6.75L6.5,3.75", "M20.75,6.75L17.5,3.75"] },
   alert: { strokes: ["M12,4.75V14.25"], fills: [dot(12, 18.75, 1.1)] },
   "alert-circle": { strokes: [RING, "M12,7.75V12.75"], fills: [dot(12, 16.1)] },
   "alert-circle-fill": {
@@ -293,6 +296,7 @@ export const MEWLA_GLYPHS = {
   attach: {
     strokes: ["M19.25,11.25L12.5,18a4.6,4.6 0 0 1 -6.5,-6.5L13.25,4.25a3.06,3.06 0 0 1 4.33,4.33L10.4,15.75a1.53,1.53 0 0 1 -2.17,-2.17L14.75,7.1"],
   },
+  bluetooth: { strokes: ["M7,7.5L16.5,16L12,20.25V3.75L16.5,8L7,16.5"] },
   book: {
     strokes: [
       "M12,6.75C9.9,5.15 7,4.6 4.25,4.85A1.4,1.4 0 0 0 3,6.25V17.4a1.4,1.4 0 0 0 1.5,1.4C7.15,18.6 9.95,19.15 12,20.6C14.05,19.15 16.85,18.6 19.5,18.8a1.4,1.4 0 0 0 1.5,-1.4V6.25a1.4,1.4 0 0 0 -1.25,-1.4C17,4.6 14.1,5.15 12,6.75Z",
@@ -344,6 +348,8 @@ export const MEWLA_GLYPHS = {
         dot(12, 17, 1.15),
     ],
   },
+  call: { strokes: [HANDSET, "M14.75,9.25L20.25,3.75", "M16.25,3.75H20.25V7.75"] },
+  "call-log": { strokes: [HANDSET, "M14.5,4H20.5", "M14.5,7.5H20.5"] },
   camera: {
     strokes: [
       "M2.75,10.5a4,4 0 0 1 4,-4H7.9L9.2,4.6a1.6,1.6 0 0 1 1.33,-.72h2.94a1.6,1.6 0 0 1 1.33,.72L16.1,6.5h1.15a4,4 0 0 1 4,4v5.75a4,4 0 0 1 -4,4H6.75a4,4 0 0 1 -4,-4Z",
@@ -862,6 +868,7 @@ export const MEWLA_GLYPHS = {
   "more-circle": { strokes: [RING], fills: [dot(8, 12), dot(12, 12), dot(16, 12)] },
   "more-horizontal": { strokes: [], fills: [dot(5.25, 12, 1.5), dot(12, 12, 1.5), dot(18.75, 12, 1.5)] },
   "more-vertical": { strokes: [], fills: [dot(12, 5.25, 1.5), dot(12, 12, 1.5), dot(12, 18.75, 1.5)] },
+  music: { strokes: ["M9,17.5V6.25L19.5,4V15.25", circle(6.5, 17.5, 2.5), circle(17, 15.25, 2.5)] },
   navigate: {
     strokes: [
       soft(

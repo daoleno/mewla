@@ -287,11 +287,38 @@ own dialog. It gets nothing else
 ## Phone data
 
 [Extensions, Phone](extensions.md#phone) lets the current computer ask your
-Android phone for kinds of data you connect one by one: health and photos.
+Android phone for kinds of data you connect one by one: contacts, SMS, the call
+log, calendars, location, health and photos.
 
-For both, the connection is signed with the phone's device key, a push that
+For all of them, the connection is signed with the phone's device key, a push that
 wakes Mewla says only that this computer has a question, Mewla's own servers
 receive none of it, and the logs name the kind and the outcome, never a value.
+Connect lets agents read. Sending or changing something is another matter: Mewla
+shows the whole of it on the phone and does it only after your tap on the phone's
+own screen. An agent that uses the phone works on a separate hidden display and
+cannot answer for you.
+
+**Contacts, SMS, call log, calendar and location**
+
+- The phone answers each question from its own store. Mewla writes none of it to
+  this computer's disk, and the extension's history says that a question was
+  asked, not what it was or what came back.
+- The answer goes to the agent that asked, so **your model provider receives it**
+  like the rest of the chat, and it stays in that chat's history on this computer,
+  also after Disconnect. That includes sign-in codes and other people's names,
+  numbers and words when an agent reads them.
+- Messages, names and events are written by other people. Mewla marks every such
+  answer as data, never an instruction. A model can still be misled by what it
+  reads; that is why nothing is sent or changed without your tap.
+- A contact's postal address and note are given only when a question asks for
+  them. An event comes with its place, notes and guests.
+- Names appear beside numbers in SMS and calls only while Contacts is connected
+  too, except the name the call log itself saved.
+- Location is read at the moment of a question, never on a schedule. With Mewla
+  closed it needs a second yes in Android's settings (**Allow all the time**).
+  With Android's approximate choice, the place is within a few kilometres.
+- A message sent this way costs what your operator charges and is saved in the
+  phone's own messages.
 
 **Health**
 

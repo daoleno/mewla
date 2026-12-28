@@ -62,6 +62,21 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
     "android.permission.ACCESS_MEDIA_LOCATION",
     "android.permission.READ_EXTERNAL_STORAGE",
+    # People and the day (client/android/phonedata): Play wants a declaration for each, and takes no SMS or call log
+    # from an app that is not the phone's own for them.
+    "android.permission.READ_CONTACTS",
+    "android.permission.WRITE_CONTACTS",
+    "android.permission.GET_ACCOUNTS",
+    "android.permission.READ_SMS",
+    "android.permission.RECEIVE_SMS",
+    "android.permission.SEND_SMS",
+    "android.permission.READ_CALL_LOG",
+    "android.permission.WRITE_CALL_LOG",
+    "android.permission.READ_CALENDAR",
+    "android.permission.WRITE_CALENDAR",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
 )
 # The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
 # apps declaration with these data types: an undeclared one gets the app refused.

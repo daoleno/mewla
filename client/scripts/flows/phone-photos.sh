@@ -48,7 +48,7 @@ adb push "$w/Screenshot_20251105-100000.jpg" "$shots/" > /dev/null
 scan
 
 # `phone.sh install` grants everything (adb install -g), and then Android has nothing to ask: taken back first. It ends the app.
-for permission in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do adb shell pm revoke "$pkg" "android.permission.$permission"; done
+"$PHONE" ungrant
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
 "$PHONE" shows home-cat 20
 "$PHONE" tap home-cat
