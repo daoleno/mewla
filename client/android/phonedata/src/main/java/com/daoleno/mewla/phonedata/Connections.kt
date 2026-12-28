@@ -49,6 +49,21 @@ class Connections(private val read: () -> String?, private val write: (String) -
         return true
     }
 
+    /** The person turned the Extension off, or on again, on the computer; returns whether that is news. */
+    @Synchronized
+    fun turned(computer: String, off: Boolean): Boolean {
+        val entry = computers.optJSONObject(computer) ?: return false
+        if (entry.optBoolean("off") == off) return false
+        entry.put("off", off)
+        write(root.toString())
+        return true
+    }
+
+    /** Whether any computer has [kind] and is not turned off: only then this phone keeps something for it. */
+    @Synchronized
+    fun inUse(kind: String): Boolean =
+        computers.keys().asSequence().any { computers.getJSONObject(it).let { c -> !c.optBoolean("off") && c.optJSONObject("kinds")?.has(kind) == true } }
+
     /** Whether the computer has said itself what it knows. One put back to an older version keeps the word until it says another. */
     @Synchronized
     fun said(computer: String): Boolean = computers.optJSONObject(computer)?.optBoolean("said") == true

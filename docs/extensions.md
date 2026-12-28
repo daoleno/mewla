@@ -427,7 +427,8 @@ On the computer: `mewla connections add --integration weread`.
 
 **Phone** lets your agents ask your phone for data that lives there: your
 [contacts, calendar, SMS, call log and location](#phone-people-and-your-day),
-your [health](#phone-health) and your [photos](#phone-photos). It needs Android
+its [notifications, files and apps](#phone-notifications-files-and-apps), your
+[health](#phone-health) and your [photos](#phone-photos). It needs Android
 and the APK from GitHub; the Google Play version and the iPhone app do not have
 it yet.
 
@@ -483,6 +484,31 @@ says, once for every kind, where the data goes.
   Mewla keeps no history of where you were.
 - An event that repeats changes in all its repeats; its time can only be changed
   in your calendar app.
+
+### Phone: notifications, files and apps
+
+| Row | What agents can answer | What they can do after your yes |
+| --- | --- | --- |
+| **Notifications** | "What did I miss this afternoon?", "has my parcel arrived?" | Reply, press a button, clear |
+| **Files** | "Find the contract I downloaded", "transcribe yesterday's recording" | Delete files |
+| **App use** | "How long was I on my phone today?", for about the last week | |
+
+- **Android gives these on a page of its settings**, not with a
+  question. **Connect** opens that page: switch **Mewla** on and go back. Mewla
+  cannot switch it off again for you, so after **Disconnect** it reads nothing
+  more, and you turn the access off in Android's settings.
+- **Android locks some of them** for apps that did not come from a store:
+  notifications since Android 13, app use since 15. The row then says **Unlock**:
+  in App info, tap ⋮ and **Allow restricted settings**, then **Connect** again.
+- **Notifications** of the last day are kept on the phone, so that agents can
+  also find what you swiped away. They are deleted there when you disconnect.
+  Android 15 and later hide most sign-in codes in notifications.
+- **Files** are the phone's shared storage: downloads, documents, recordings,
+  what chat apps saved there. Other apps' private data stays closed. A file an
+  agent opens is copied to your computer, up to 200 MB, and deleted there after a
+  day unless it was put where you asked. Needs Android 11.
+- **Turned off on your computer**, the phone keeps no notifications for it any
+  more, from the moment it hears of it.
 
 ### Phone health
 

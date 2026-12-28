@@ -1,6 +1,7 @@
 package com.daoleno.mewla.phonedata
 
 import android.os.Build
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -106,3 +107,7 @@ internal fun JSONObject.codesHeldBack(maker: String? = Build.MANUFACTURER, sdk: 
     if (maker.orEmpty().lowercase() !in WITHHOLDERS && sdk < 37) return@apply
     put("codes", "This phone can hold sign-in codes back from other apps, some for hours, without saying so. A code that is not here may still have arrived, and an older one is not the new one: then the person reads it on the phone.")
 }
+
+/** A piece of one file; [size] is the whole file's (daemon/phonedata/came.go). */
+internal fun filePart(name: String, type: String, size: Long, bytes: ByteArray, length: Int): JSONObject =
+    JSONObject().put("name", name).put("type", type).put("size", size).put("bytes", Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP))

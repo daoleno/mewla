@@ -54,12 +54,12 @@ describe("the phone's data", () => {
     const every = Object.keys(KINDS).map((kind) => ({ kind, state: "off" as const, allowed: [], background: true }));
     const names = (kinds: { kind: string }[]) => kinds.map((k) => k.kind);
     const off = pageKinds([...every].reverse());
-    expect(names(off.front)).toEqual(["sms", "contacts", "calendar", "location", "health", "photos"]);
-    expect(names(off.more)).toEqual(["call_log"]);
+    expect(names(off.front)).toEqual(["notifications", "sms", "contacts", "calendar", "location", "health", "photos", "files"]);
+    expect(names(off.more)).toEqual(["call_log", "app_use"]);
     for (const state of ["connected", "taken_back", "old_computer"] as const) {
       const on = pageKinds(every.map((k) => (k.kind === "call_log" ? { ...k, state } : k)));
       expect(names(on.front).at(-1)).toBe("call_log");
-      expect(on.more).toEqual([]);
+      expect(names(on.more)).toEqual(["app_use"]);
     }
   });
 

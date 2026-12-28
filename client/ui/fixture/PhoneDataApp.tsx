@@ -22,6 +22,9 @@ phoneKinds.set([
   { kind: "location", state: "connected", allowed: ["exact"], background: false },
   { kind: "health", state: "connected", allowed: ["steps", "distance", "active_calories", "sleep", "heart_rate", "oxygen", "workouts"], background: true },
   { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true },
+  { kind: "files", state: "off", allowed: [], background: true },
+  { kind: "notifications", state: "connected", allowed: ["notifications"], background: true },
+  { kind: "app_use", state: "off", allowed: [], background: true },
 ]);
 phoneLooks.set({
   health: {

@@ -48,7 +48,9 @@ type saved struct {
 	Kinds map[string]Connected `json:"kinds"`
 	// Dropped is when the person turned a kind off on this side: a phone that still names it connected it earlier.
 	Dropped map[string]int64 `json:"dropped,omitempty"`
-	Health  *healthCopy      `json:"health,omitempty"`
+	// Off is the Extension switched off. Kept, so that a phone is not woken again for it at every start.
+	Off    bool        `json:"off,omitempty"`
+	Health *healthCopy `json:"health,omitempty"`
 }
 
 // Manager keeps the phones' connections and what is connected.
@@ -161,7 +163,7 @@ func (m *Manager) Attach(hello Hello, conn Conn) (*Link, error) {
 	if old != nil {
 		old.conn.Close(CloseReplaced, "A newer connection from this phone took this one's place.")
 	}
-	l.send(Computer{Type: TypeComputer, Kinds: AllKinds()})
+	l.sayComputer()
 	m.told(l, stale, changed)
 	return l, nil
 }
@@ -218,8 +220,8 @@ func (m *Manager) forgetCopyLocked(kind string) {
 	switch kind {
 	case KindHealth:
 		m.state.Health = nil
-	case KindPhotos:
-		m.forgetPhotos()
+	case KindPhotos, KindFiles:
+		m.forgetCame(kind)
 	}
 }
 
@@ -310,7 +312,7 @@ func (l *Link) send(frame any) {
 }
 
 // Drop is the person turning kinds off on this side (all of them when none is named): the copy is deleted now and
-// the phone lets go of its permission now, or when it next connects.
+// the phone lets go of its permission now, or when it next connects, which a closed App is asked to do.
 func (m *Manager) Drop(kinds ...string) {
 	m.mu.Lock()
 	if len(kinds) == 0 {
@@ -318,7 +320,7 @@ func (m *Manager) Drop(kinds ...string) {
 			kinds = append(kinds, kind)
 		}
 	}
-	links := map[*Link][]string{}
+	links, away := map[*Link][]string{}, map[string]bool{}
 	for _, kind := range kinds {
 		was, ok := m.state.Kinds[kind]
 		if !ok {
@@ -330,6 +332,8 @@ func (m *Manager) Drop(kinds ...string) {
 		m.forgetCopyLocked(kind)
 		if l := m.links[was.Device]; l != nil {
 			links[l] = append(links[l], kind)
+		} else {
+			away[was.Device] = true
 		}
 	}
 	_ = m.saveLocked()
@@ -338,16 +342,55 @@ func (m *Manager) Drop(kinds ...string) {
 	for l, kinds := range links {
 		go m.told(l, kinds, false)
 	}
+	m.wake(away)
 }
 
-// ForgetCopies deletes what this computer kept, and leaves everything connected: the Extension was switched off.
-func (m *Manager) ForgetCopies() {
+// Enable follows the Extension's switch. Off deletes what this computer kept and leaves everything connected; the phones
+// hear of it now, or when they next connect (a closed App is asked to), and stop keeping anything for this computer.
+func (m *Manager) Enable(on bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for kind := range m.state.Kinds {
-		m.forgetCopyLocked(kind)
+	if m.state.Off == !on {
+		m.mu.Unlock()
+		return
+	}
+	m.state.Off = !on
+	away := map[string]bool{}
+	for kind, c := range m.state.Kinds {
+		if !on {
+			m.forgetCopyLocked(kind)
+		}
+		if m.links[c.Device] == nil {
+			away[c.Device] = true
+		}
 	}
 	_ = m.saveLocked()
+	var links []*Link
+	for _, l := range m.links {
+		links = append(links, l)
+	}
+	m.mu.Unlock()
+	// Its caller may hold a lock of its own, and a phone on a bad network is slow to take a frame.
+	for _, l := range links {
+		go l.sayComputer()
+	}
+	m.wake(away)
+}
+
+// wake asks the closed Apps on devices to connect, so that they hear what changed. One that cannot be asked hears it later.
+func (m *Manager) wake(devices map[string]bool) {
+	if m.opts.Wake == nil {
+		return
+	}
+	for device := range devices {
+		go func() { _ = m.opts.Wake(device) }()
+	}
+}
+
+func (l *Link) sayComputer() {
+	l.m.mu.Lock()
+	off := l.m.state.Off
+	l.m.mu.Unlock()
+	l.send(Computer{Type: TypeComputer, Kinds: AllKinds(), Off: off})
 }
 
 // ForgetDevice is a phone that is no longer paired: its connection and what it had connected end, and its copy is deleted.

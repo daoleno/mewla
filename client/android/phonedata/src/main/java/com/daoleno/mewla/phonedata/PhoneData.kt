@@ -79,7 +79,7 @@ object PhoneData {
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
         // Names beside numbers only while the contacts are connected to the same computer.
         val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
-        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind())
+        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind())
         target = readTarget()
     }
 
@@ -93,6 +93,7 @@ object PhoneData {
         }
         connections.keep(paired)
         Questions.recheck()
+        keepOnlyWhatIsInUse()
         settle()
     }
 
@@ -153,6 +154,7 @@ object PhoneData {
             ownScreen(activity)
             connections.connect(computer, name, System.currentTimeMillis())
             Log.i(TAG, "$name connected")
+            keepOnlyWhatIsInUse()
             news()
         }
         return status()
@@ -166,9 +168,12 @@ object PhoneData {
     /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
     fun disconnect(name: String): JSONObject {
         val computer = synchronized(lock) { target?.daemonId } ?: return status()
-        drop(computer, name)
+        drop(computer, listOf(name))
         return status()
     }
+
+    /** Whether something is kept here for [name]: a computer has it and is not turned off. */
+    fun inUse(name: String): Boolean = synchronized(lock) { ::connections.isInitialized && connections.inUse(name) }
 
     fun look(name: String): JSONObject = runBlocking { withTimeout(ANSWER_MS) { kind(name).look(app) } }
 
@@ -264,7 +269,7 @@ object PhoneData {
             if (frame.optString("type") == "computer") return heard(computer, frame)
             if (frame.optString("type") != "disconnect") return
             val names = frame.optJSONArray("kinds") ?: return
-            for (i in 0 until names.length()) drop(computer, names.getString(i))
+            drop(computer, (0 until names.length()).map(names::getString))
         }
 
         override fun execute(request: JSONObject): JSONObject {
@@ -328,14 +333,25 @@ object PhoneData {
     private fun heard(computer: String, frame: JSONObject?) {
         if (frame == null && connections.said(computer)) return
         val kinds = frame?.optJSONArray("kinds")?.let { list -> (0 until list.length()).map(list::getString) } ?: listOf("health", "photos")
-        if (connections.known(computer, kinds, frame != null)) onChange?.invoke()
+        val news = connections.known(computer, kinds, frame != null)
+        // An older computer does not say that it is off: nothing changes then.
+        if (frame?.has("off") == true && connections.turned(computer, frame.optBoolean("off"))) keepOnlyWhatIsInUse()
+        if (news) onChange?.invoke()
     }
 
-    private fun drop(computer: String, name: String) {
-        if (!connections.disconnect(computer, name)) return
+    private fun drop(computer: String, names: List<String>) {
+        val gone = names.filter { connections.disconnect(computer, it) }
+        if (gone.isEmpty()) return
         Questions.recheck()
-        Log.i(TAG, "$name disconnected")
+        keepOnlyWhatIsInUse()
+        Log.i(TAG, "${gone.joinToString()} disconnected")
         news()
+    }
+
+    /** What the phone itself keeps for a kind goes when no computer uses it any more, and so does the work of keeping it. */
+    private fun keepOnlyWhatIsInUse() {
+        if (!inUse("notifications")) NotificationStore.of(app).forget()
+        NotificationListener.settle(app)
     }
 
     /**
@@ -345,7 +361,7 @@ object PhoneData {
      */
     private fun tidy() {
         if (busy()) return
-        val free = kinds.filter { !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
+        val free = kinds.filter { it.returnable && !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
         if (free.isEmpty()) return
         synchronized(lock) {
             if (foreground) return
@@ -363,6 +379,7 @@ object PhoneData {
 
     private fun end() {
         if (busy()) return // the next time Mewla is left
+        if (inUse("notifications")) NotificationStore.of(app).write()
         Log.i(TAG, "ending, so that Android takes the permission back now")
         Process.killProcess(Process.myPid())
     }
@@ -370,6 +387,12 @@ object PhoneData {
     /** Something is under way here, of the phone's data or of the rest of Mewla (Phone use, a live notification, a push). */
     private fun busy(): Boolean {
         if (synchronized(lock) { foreground || asks > 0 || working > 0 || sheets > 0 }) return true
+        val system = app.getSystemService(ActivityManager::class.java)
+        @Suppress("DEPRECATION") // for an app's own services it still answers
+        val ours = system.getRunningServices(Int.MAX_VALUE).filter { it.service.packageName == app.packageName && it.service != NotificationListener.name(app) }
+        if (ours.any { it.foreground || it.started || it.clientCount > 0 }) return true
+        // A bound notification listener counts as work in front for as long as the person allows it, whatever goes on here.
+        if (NotificationListener.current != null) return false
         val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
         return state.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
     }

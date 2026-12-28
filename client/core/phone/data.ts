@@ -34,7 +34,7 @@ export interface KindWords {
   /** Wanted less often: behind the page's More until it is connected. */
   more?: true;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
   /** Not every part, but a choice of its own in the system's question, and its word on the row. */
@@ -43,6 +43,8 @@ export interface KindWords {
   keptAtMost?: string;
   /** What a Disconnect does not take back: the chats have it. */
   stays: string;
+  /** Android gave the access on a page of its own, where only the person can take it back. */
+  settings?: true;
   /** What an agent may do beside reading, each time only after the person's yes on the phone. */
   acts?: string;
   /** What the person should know before others' secrets pass here, in the kind's sheet. */
@@ -57,6 +59,7 @@ const ANSWERS_STAY = "Answers already in your chats stay.";
 
 /** In the page's order. */
 export const KINDS: Record<string, KindWords> = {
+  notifications: { name: "Notifications", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", note: "This phone keeps them for a day, so agents can say what you missed." },
   sms: { name: "SMS", icon: "chat-dots", parts: { messages: "messages" }, stays: ANSWERS_STAY, acts: "Sending", note: "Sign-in codes arrive here too. Your agent's model sees what is asked for." },
   contacts: { name: "Contacts", icon: "person", parts: { contacts: "contacts" }, stays: ANSWERS_STAY, acts: "Changes" },
   calendar: { name: "Calendar", icon: "calendar-blank", parts: { events: "events" }, stays: ANSWERS_STAY, acts: "Changes" },
@@ -78,7 +81,9 @@ export const KINDS: Record<string, KindWords> = {
     keptAtMost: "a day",
     stays: "Answers and pictures already opened in your chats stay there.",
   },
+  files: { name: "Files", icon: "folder", parts: { files: "files" }, keptAtMost: "a day", stays: "Answers and files already opened in your chats stay there.", settings: true, acts: "Deleting" },
   call_log: { name: "Call log", more: true, icon: "call-log", parts: { calls: "calls" }, stays: ANSWERS_STAY },
+  app_use: { name: "App use", more: true, icon: "time", parts: { use: "use" }, stays: ANSWERS_STAY, settings: true },
 };
 
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);

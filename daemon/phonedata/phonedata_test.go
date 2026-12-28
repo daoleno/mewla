@@ -13,6 +13,43 @@ import (
 	"time"
 )
 
+// A closed App keeps notifications until it hears of Off or Disconnect: it is asked to connect, once each time.
+func TestAClosedPhoneIsAskedToHearOfOffAndDisconnect(t *testing.T) {
+	var mu sync.Mutex
+	woken := 0
+	count := func() int { mu.Lock(); defer mu.Unlock(); return woken }
+	opts := Options{Dir: t.TempDir(), Wake: func(device string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if device == "phone-1" {
+			woken++
+		}
+		return nil
+	}}
+	m, err := Open(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := m.Attach(Hello{Version: Version, Device: "phone-1", Kinds: []KindState{health(1), {Kind: KindPhotos, Since: 1}}}, &fakePhone{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Detach()
+	m.Enable(false)
+	waitFor(t, func() bool { return count() == 1 })
+	// The daemon starts again with the Extension still off: the phone knows, or hears it when it connects.
+	if m, err = Open(opts); err != nil {
+		t.Fatal(err)
+	}
+	m.Enable(false)
+	time.Sleep(20 * time.Millisecond)
+	if count() != 1 {
+		t.Fatalf("woken %d times", count())
+	}
+	m.Drop()
+	waitFor(t, func() bool { return count() == 2 })
+}
+
 // fakePhone is a phone that answers through handle.
 type fakePhone struct {
 	mu     sync.Mutex
@@ -21,6 +58,7 @@ type fakePhone struct {
 	off    []string
 	closed int
 	knows  []string
+	idle   bool // told that the Extension is off
 	handle func(healthArgs) Result
 	raw    func(Request) Result // any kind; instead of handle
 }
@@ -41,7 +79,7 @@ func (p *fakePhone) Send(frame []byte) error {
 	if head.Type == TypeComputer {
 		var c Computer
 		_ = json.Unmarshal(frame, &c)
-		p.knows = c.Kinds
+		p.knows, p.idle = c.Kinds, c.Off
 		return nil
 	}
 	var r Request
@@ -389,7 +427,7 @@ func cancelled() context.Context {
 }
 
 func TestNothingIsKeptOnceSwitchedOffAlsoMidAnswer(t *testing.T) {
-	for name, off := range map[string]func(*Manager){"switched off": (*Manager).ForgetCopies, "disconnected": func(m *Manager) { m.Drop() }} {
+	for name, off := range map[string]func(*Manager){"switched off": func(m *Manager) { m.Enable(false) }, "disconnected": func(m *Manager) { m.Drop() }} {
 		f := open(t)
 		f.connect("d1", func(a healthArgs) Result { off(f.m); return steps("4000")(a) }, health(1))
 		if _, err := f.ask(nil); err != nil {
@@ -605,5 +643,32 @@ func TestThePhoneIsToldWhatThisComputerKnows(t *testing.T) {
 	defer p.mu.Unlock()
 	if strings.Join(p.knows, " ") != strings.Join(AllKinds(), " ") {
 		t.Fatalf("the phone heard %v", p.knows)
+	}
+}
+
+// Off on the computer reaches the phone: at once on an open line, else when it next connects.
+func TestThePhoneHearsThatTheExtensionIsOff(t *testing.T) {
+	f := open(t)
+	p := f.connect("phone-1", nil, health(1))
+	idle := func(p *fakePhone) bool { p.mu.Lock(); defer p.mu.Unlock(); return p.idle }
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	if idle(p) {
+		t.Fatal("off from the start")
+	}
+	f.m.Enable(false)
+	until("the open line did not say off", func() bool { return idle(p) })
+	if !idle(f.connect("phone-1", nil, health(1))) {
+		t.Fatal("a later connection did not say off")
+	}
+	f.m.Enable(true)
+	if idle(f.connect("phone-1", nil, health(1))) {
+		t.Fatal("still off")
 	}
 }

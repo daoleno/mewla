@@ -356,7 +356,7 @@ func (m *Manager) pruneLocked() bool {
 // Run deletes old copies on time, asked for or not, until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
 	for {
-		m.prunePhotos()
+		m.pruneCame()
 		m.mu.Lock()
 		if m.pruneLocked() {
 			_ = m.saveLocked()

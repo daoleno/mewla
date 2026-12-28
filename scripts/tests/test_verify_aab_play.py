@@ -83,8 +83,12 @@ class PlayManifestTests(unittest.TestCase):
         for name in sorted(asked):
             self.assertEqual(len(self.check(manifest([name]))), 1, name)
 
+    def test_rejects_a_reader_of_other_apps_notifications(self):
+        service = '<service android:name="ai.mewla.Listener" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"/></application>'
+        self.assertEqual(len(self.check(manifest().replace("</application>", service))), 1)
+
     def test_phone_data_permissions_are_only_in_the_github_channels_module(self):
-        names = ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION", "_CONTACTS", "_SMS", "_CALL_LOG", "_CALENDAR", "_LOCATION\"")
+        names = ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION", "_CONTACTS", "_SMS", "_CALL_LOG", "_CALENDAR", "_LOCATION\"", "MANAGE_EXTERNAL_STORAGE", "PACKAGE_USAGE_STATS", "QUERY_ALL_PACKAGES", "NOTIFICATION_LISTENER")
         holders = {p.relative_to(self.ANDROID).parts[0] for p in self.ANDROID.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in names)}
         self.assertEqual(holders, {"phonedata"})
         gradle = (self.ANDROID / "app/build.gradle.kts").read_text()

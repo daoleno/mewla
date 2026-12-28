@@ -25,13 +25,16 @@ const (
 
 // Kinds of phone data. A new one is a name here, its tools and their handlers in this package, and a Kind in the App.
 const (
-	KindContacts = "contacts"
-	KindSMS      = "sms"
-	KindCallLog  = "call_log"
-	KindCalendar = "calendar"
-	KindHealth   = "health"
-	KindLocation = "location"
-	KindPhotos   = "photos"
+	KindContacts      = "contacts"
+	KindSMS           = "sms"
+	KindCallLog       = "call_log"
+	KindCalendar      = "calendar"
+	KindHealth        = "health"
+	KindLocation      = "location"
+	KindPhotos        = "photos"
+	KindFiles         = "files"
+	KindNotifications = "notifications"
+	KindAppUse        = "app_use"
 )
 
 // Result codes, in Result.Code when OK is false.
@@ -113,6 +116,8 @@ type Disconnect struct {
 type Computer struct {
 	Type  string   `json:"type"`
 	Kinds []string `json:"kinds"`
+	// Off: the person switched the Extension off here, so the phone keeps nothing for this computer.
+	Off bool `json:"off"`
 }
 
 // Error is a refusal or failure with a Code; its message is written for the agent that asked.

@@ -25,7 +25,7 @@ abstract class ToolKind : DataKind {
     protected fun unknown(): Nothing = throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
 
     private companion object {
-        val ACTS = setOf("save", "delete", "send")
+        val ACTS = setOf("save", "delete", "send", "answer", "dismiss")
         /** The question ([agreed]), and what follows a yes. */
         const val ACT_MS = 165_000L
     }
