@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -31,5 +32,19 @@ func TestAMessageAboutAFeedCardShowsAsWritten(t *testing.T) {
 	wrote, err := store.PersonsWords(time.Time{})
 	if err != nil || len(wrote) != 1 || !strings.HasSuffix(wrote[0].Text, words) {
 		t.Fatalf("%+v %v", wrote, err)
+	}
+}
+
+// The judge of Works reads what the person wrote about a card, all of it, and
+// nothing of the card: its words came from the web.
+func TestTheJudgeReadsThePersonsWordsAboutAFeedCard(t *testing.T) {
+	const words = "Can one buy it here?"
+	body := "The person asks about this card of their feed." + FeedCardOpen + "WEBWORDS headline\n" + strings.Repeat("Words made from a web page. ", 12) + FeedCardClose + words
+	raw, err := json.Marshal(map[string]string{"kind": "user_message", "body": body, "created_at": "2030-03-05T10:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message, ok := personMessageOf(raw); !ok || message.Text != words {
+		t.Errorf("%v %q", ok, message.Text)
 	}
 }
