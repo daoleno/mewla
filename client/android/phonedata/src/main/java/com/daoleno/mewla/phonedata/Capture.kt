@@ -11,10 +11,15 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -54,24 +59,53 @@ class CameraKind : PermissionKind("camera", "camera", Manifest.permission.CAMERA
 
     override fun offered(context: Context): Boolean = context.packageManager.hasSystemFeature("android.hardware.camera.any")
 
+    /** The camera while it is open; true once the picture is ready, false when none was taken. */
+    @Volatile private var taking: Deferred<Boolean>? = null
+
+    /**
+     * "take" answers as soon as the person opened the camera, and "get" says how it went on: with the camera in front of
+     * it Android may cut Mewla off the network, and an answer that waited for the picture would be lost with the line.
+     */
     override suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject {
         val made = Made(context, "picture.jpg")
-        if (op == "get") return made.part(args.optLong("offset"), "image/jpeg")
+        if (op == "get") {
+            if (!args.optBoolean("wait")) return made.part(args.optLong("offset"), "image/jpeg")
+            val open = taking ?: throw Refused(Refused.FAILED, "It is not on the phone any more")
+            val took = withTimeoutOrNull(WAIT_MS) { open.await() } ?: return JSONObject().put("waiting", true)
+            return JSONObject().put("none", !took)
+        }
         if (op != "take") unknown()
         if (!agreed(screen, "Take a picture?", listOf("For your agent" to args.getString("of")), "Open camera", ASK_FIRST_MS)) return notDone()
+        taking?.cancel()
+        made.file.delete()
+        val opened = CompletableDeferred<Unit>()
+        taking = MainScope().async { PhoneData.holding { take(context, screen!!, made.file, opened) } }
+        try {
+            withTimeoutOrNull(5_000) { opened.await() }
+        } catch (e: ActivityNotFoundException) {
+            throw Refused(Refused.FAILED, "This phone has no camera app")
+        }
+        return JSONObject().put("done", true)
+    }
+
+    private suspend fun take(context: Context, screen: ComponentActivity, to: File, opened: CompletableDeferred<Unit>): Boolean {
         val raw = Made(context, "camera.jpg").file
         raw.delete()
-        try {
-            val took = try {
-                withTimeoutOrNull(ACT_MS - ASK_FIRST_MS - 10_000) { screen!!.resultOf(ActivityResultContracts.TakePicture(), FileProvider.getUriForFile(context, "${context.packageName}.phonecapture", raw)) }
-            } catch (e: ActivityNotFoundException) {
-                throw Refused(Refused.FAILED, "This phone has no camera app")
+        return try {
+            val took = withTimeoutOrNull(CAMERA_MS) {
+                val page = async { screen.resultOf(ActivityResultContracts.TakePicture(), FileProvider.getUriForFile(context, "${context.packageName}.phonecapture", raw)) }
+                yield()
+                opened.complete(Unit)
+                page.await()
             }
-            if (took != true || raw.length() == 0L) return notDone()
-            small(raw, made.file)
-            return JSONObject().put("done", true)
+            if (took != true || raw.length() == 0L) return false
+            withContext(Dispatchers.IO) { small(raw, to) }
+            true
+        } catch (e: ActivityNotFoundException) {
+            opened.completeExceptionally(e)
+            false
         } catch (e: IOException) {
-            throw Refused(Refused.FAILED, "The phone could not read the picture")
+            false
         } finally {
             raw.delete()
         }
@@ -90,6 +124,9 @@ class CameraKind : PermissionKind("camera", "camera", Manifest.permission.CAMERA
 
     private companion object {
         const val LONGEST = 2400
+        /** How long one "get" waits for the picture; the computer asks again. */
+        const val WAIT_MS = 15_000L
+        const val CAMERA_MS = 110_000L
     }
 }
 
@@ -99,7 +136,8 @@ class MicrophoneKind : PermissionKind("microphone", "microphone", Manifest.permi
 
     override suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject {
         val made = Made(context, "recording.m4a")
-        if (op == "get") return made.part(args.optLong("offset"), "audio/mp4")
+        // Recorded with Mewla in front all the while, so it is there, or the answer to "record" said that it is not.
+        if (op == "get") return if (args.optBoolean("wait")) JSONObject().put("none", !made.file.isFile) else made.part(args.optLong("offset"), "audio/mp4")
         if (op != "record") unknown()
         val seconds = args.optInt("seconds", 60).coerceIn(1, 90)
         if (!agreed(screen, "Record now?", listOf("For your agent" to args.getString("of"), "Up to" to "$seconds seconds"), "Record", ASK_FIRST_MS)) return notDone()

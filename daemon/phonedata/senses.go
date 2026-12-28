@@ -2,9 +2,12 @@ package phonedata
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The rest of what a phone has: calling, its sound files, camera and microphone, what plays, its alarms, quiet, devices,
@@ -51,6 +54,13 @@ func audioTools() []Tool {
 // fetch brings what the phone just made (a picture, a recording) and says where it is.
 func fetch(kind string) func(m *Manager, ctx context.Context, answer map[string]any) error {
 	return func(m *Manager, ctx context.Context, answer map[string]any) error {
+		if gone, err := m.made(ctx, kind); err != nil || gone {
+			if gone {
+				answer["done"] = false
+				answer["note"] = "The person closed the camera without a picture. Do not ask again unless they do."
+			}
+			return err
+		}
 		path, first, err := m.bring(ctx, kind, cameDirs[kind], func(offset int64) any { return map[string]any{"op": "get", "offset": offset} },
 			func(name string) string {
 				return m.opts.Now().Format("20060102-150405") + strings.ToLower(filepath.Ext(safeName(name)))
@@ -60,6 +70,34 @@ func fetch(kind string) func(m *Manager, ctx context.Context, answer map[string]
 		}
 		answer["path"], answer["bytes"], answer["deleted_after"] = path, first.Size, "a day"
 		return nil
+	}
+}
+
+// made waits until the phone has what the person is making, and says when they made nothing. The phone may be cut off
+// while its camera is in front of Mewla, so an unanswered question is asked again as long as the call has time.
+func (m *Manager) made(ctx context.Context, kind string) (gone bool, err error) {
+	until := time.Now().Add(m.opts.AnswerWait * 5)
+	for {
+		data, err := m.ask(ctx, kind, map[string]any{"op": "get", "wait": true})
+		var state struct {
+			Waiting bool `json:"waiting"`
+			None    bool `json:"none"`
+		}
+		if err == nil && json.Unmarshal(data, &state) == nil && !state.Waiting {
+			return state.None, nil
+		}
+		var e *Error
+		if away := errors.As(err, &e) && e.Code == CodeAway; err != nil && !away || time.Now().After(until) {
+			if err == nil {
+				err = errAway()
+			}
+			return false, openMewla(err)
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(m.opts.AnswerWait / 100):
+		}
 	}
 }
 

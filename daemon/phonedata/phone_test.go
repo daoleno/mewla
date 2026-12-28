@@ -109,15 +109,28 @@ func TestEveryKindHasAToolAndAName(t *testing.T) {
 }
 
 func TestAPictureIsFetchedOnlyAfterItWasTaken(t *testing.T) {
-	for name, done := range map[string]bool{"taken": true, "refused": false} {
+	for name, done := range map[string]bool{"taken": true, "refused": false, "closed": true} {
 		f := open(t)
 		var ops []string
 		p := f.connect("phone", nil, KindState{Kind: KindCamera, Since: 1, Allowed: []string{"camera"}, Background: true})
 		p.mu.Lock()
 		p.raw = func(r Request) Result {
-			var ask struct{ Op string }
+			var ask struct {
+				Op   string
+				Wait bool
+			}
 			_ = json.Unmarshal(r.Args, &ask)
 			ops = append(ops, ask.Op)
+			if ask.Wait {
+				// The camera is still open the first time, and cut Mewla off the second.
+				switch {
+				case len(ops) == 2:
+					return Result{OK: true, Data: json.RawMessage(`{"waiting":true}`)}
+				case len(ops) == 3:
+					return Result{Code: CodeAway}
+				}
+				return Result{OK: true, Data: json.RawMessage(map[bool]string{true: `{"none":true}`, false: `{"none":false}`}[name == "closed"])}
+			}
 			if ask.Op == "take" {
 				return Result{OK: true, Data: json.RawMessage(map[bool]string{true: `{"done":true}`, false: `{"done":false}`}[done])}
 			}
@@ -129,16 +142,16 @@ func TestAPictureIsFetchedOnlyAfterItWasTaken(t *testing.T) {
 			t.Fatal(name, err)
 		}
 		path, _ := answer["path"].(string)
-		if done {
-			if raw, err := os.ReadFile(path); err != nil || string(raw) != "abc" || filepath.Ext(path) != ".jpg" || len(ops) != 2 {
+		if name == "taken" {
+			if raw, err := os.ReadFile(path); err != nil || string(raw) != "abc" || filepath.Ext(path) != ".jpg" || len(ops) != 5 {
 				t.Errorf("%v, %v: %v", answer, ops, err)
 			}
 			f.m.Drop(KindCamera)
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Errorf("the picture stayed after Disconnect: %v", err)
 			}
-		} else if path != "" || len(ops) != 1 {
-			t.Errorf("after a no: %v, %v", answer, ops)
+		} else if path != "" || answer["done"] != false || len(ops) != map[string]int{"refused": 1, "closed": 4}[name] {
+			t.Errorf("%s: %v, %v", name, answer, ops)
 		}
 	}
 }

@@ -137,20 +137,25 @@ object PhoneData {
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.FAILED, "Choose a computer first")
         synchronized(lock) {
             if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
-            sheets++
         }
-        try {
-            // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
-            if (kind.access(app).allowed.isEmpty()) kind.ask(activity)
-        } finally {
-            synchronized(lock) { sheets-- }
-        }
+        // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
+        holding { if (kind.access(app).allowed.isEmpty()) kind.ask(activity) }
         if (kind.access(app).allowed.isNotEmpty()) {
             connections.connect(computer, name, System.currentTimeMillis())
             Log.i(TAG, "$name connected")
             news()
         }
         return status()
+    }
+
+    /** While [work] has another app's page in front of Mewla, Mewla is not left. */
+    internal suspend fun <T> holding(work: suspend () -> T): T {
+        synchronized(lock) { sheets++ }
+        try {
+            return work()
+        } finally {
+            synchronized(lock) { sheets-- }
+        }
     }
 
     /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
