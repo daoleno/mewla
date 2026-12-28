@@ -4,6 +4,7 @@
  * that prompt first ("rewind"). Everywhere else, and always in Brain's own thread, it goes out as a new
  * message with the text prefilled ("copy").
  */
+import type { AboutWork, MessageReply } from "./types";
 export type MessageEditMode = "rewind" | "copy";
 
 export interface MessageActionSubject {
@@ -48,4 +49,6 @@ export interface MessageEdit {
    * the person has cleared the box.
    */
   rewound?: boolean;
+  /** The message answered a question: the changed answer quotes it too, and stays about its Work. */
+  answers?: { reply: MessageReply; work?: AboutWork };
 }

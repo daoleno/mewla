@@ -3062,7 +3062,9 @@ type WorkInput struct {
 	WorkID string
 	// AskID is the ask the message answers from its card (AnswerAsk), instead.
 	AskID string
-	Text  string
+	// CardID and CardTitle are the feed card it is about, instead.
+	CardID, CardTitle string
+	Text              string
 	// ReplyTo is the piece of the thread the message answers.
 	ReplyTo *work.ConversationReplyTo
 	// Emoji: it is an emoji on a piece of the thread (reactions.go).
@@ -3103,6 +3105,7 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 	if err != nil || !hostInput {
 		return admission, false, err
 	}
+	admission.CardID, admission.CardTitle = strings.TrimSpace(about.CardID), strings.TrimSpace(about.CardTitle)
 	admission.WorkID, admission.AskID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.AskID), strings.TrimSpace(about.Text)
 	admission.ReplyTo, admission.Emoji = CleanReplyTo(about.ReplyTo), about.Emoji
 	if retrySessionID != "" {

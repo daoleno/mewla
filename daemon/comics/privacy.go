@@ -171,6 +171,10 @@ func carries(text, name string) bool {
 	return joined(wordsOf(text), want, nil)
 }
 
+// Carries says whether text holds the name, as a comic's check reads it: a
+// short name and one in Chinese, Japanese or Korean too.
+func Carries(text, name string) bool { return carries(plain(text), plain(name)) }
+
 // carriesInitial says whether text calls somebody by one letter: beside
 // Chinese (K说他到了) or before a colon ("K: a tall colleague").
 func carriesInitial(text, letter string) bool {
