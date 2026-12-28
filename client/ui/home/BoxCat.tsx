@@ -4,7 +4,6 @@ import { feedNew } from "../../core/feed/feed";
 import { bezier, motion } from "../../core/motion/tokens";
 import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_TIMES, LYING_WAYS, lyingEnd, type LyingLoop, lyingMs, type LyingPose, lyingPose, type LyingWay, lyingWays } from "../../core/pets/lying";
 import { feed, openFeed } from "../feed/state";
-import { CanvasFade } from "../kit/CanvasFade";
 import { PRESSED } from "../kit/press";
 import { scrolling } from "../pets/hold";
 import { LYING_ART } from "../pets/lying";
@@ -16,7 +15,7 @@ import { catNow } from "./Cat";
 /**
  * Brain's cat lying on the edge of the message box (Labs, Feed; client/DESIGN.md "The cat on the box"). It is the header's
  * cat, which is not there then. It stands in a row of its own height at the top of the dock, so the thread ends above it and
- * it goes up with whatever is on the box. A tap opens the Feed, whatever it does; something new there it has fetched itself.
+ * it goes up with whatever is on the box. Nothing stands behind it: only its drawing covers what is read. A tap opens the Feed, whatever it does; something new there it has fetched itself.
  */
 export function BoxCat(props: {
   /** Brain asks something here. */
@@ -31,23 +30,17 @@ export function BoxCat(props: {
   const pose = () => lyingPose({ state: catNow(), asks: props.asks(), typing: props.typing(), reading: props.reading(), taken: props.taken(), news: feedNew(feed()) });
   const width = LYING_CANVAS.right - LYING_CANVAS.left;
   return (
-    <>
-      {/* What the person reads goes out under its head, not behind it. */}
-      <View class="absolute left-0 right-0 top-0" style={{ height: LYING.height + 24, pointerEvents: "none" }}>
-        <CanvasFade testID="box-cat-fade" edge="bottom" solid={() => LYING.height + 24 - LYING.fade} fade={LYING.fade} />
-      </View>
-      <View testID="box-cat-row" class="w-full flex-row items-end justify-end" style={{ height: LYING.height, zIndex: 1, overflow: "visible", pointerEvents: "box-none", paddingRight: LYING.end }}>
-        {/* Pressed it gives on the edge it lies on, in the first frame. */}
-        <Button testID="box-cat" accessibilityLabel={pose() === "news" ? "Feed, something new" : "Feed"} onPress={() => openFeed()}
-          style={{ width, height: LYING.target, overflow: "visible", transformOrigin: "50% 100%", transitionProperty: "opacity, transform", transitionDuration: motion.dur.fast, transitionTimingFunction: bezier("exit") }}
-          activeStyle={{ ...PRESSED, ...(reduceMotion() ? { opacity: 0.7 } : { transform: [{ scaleX: 1.03 }, { scaleY: 0.94 }] }) }}
-          class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
-          <View class="absolute" style={{ left: -LYING_CANVAS.left, top: LYING.target - LYING_CANVAS.edge, width: LYING_CANVAS.width, height: LYING_CANVAS.height, pointerEvents: "none", opacity: catNow() === "offline" ? 0.5 : 1 }}>
-            <LyingSprite pose={pose} />
-          </View>
-        </Button>
-      </View>
-    </>
+    <View testID="box-cat-row" class="w-full flex-row items-end justify-end" style={{ height: LYING.target, marginTop: LYING.height - LYING.target, zIndex: 1, overflow: "visible", pointerEvents: "box-none", paddingRight: LYING.end }}>
+      {/* Pressed it gives on the edge it lies on, in the first frame. */}
+      <Button testID="box-cat" accessibilityLabel={pose() === "news" ? "Feed, something new" : "Feed"} onPress={() => openFeed()}
+        style={{ width, height: LYING.target, overflow: "visible", transformOrigin: "50% 100%", transitionProperty: "opacity, transform", transitionDuration: motion.dur.fast, transitionTimingFunction: bezier("exit") }}
+        activeStyle={{ ...PRESSED, ...(reduceMotion() ? { opacity: 0.7 } : { transform: [{ scaleX: 1.03 }, { scaleY: 0.94 }] }) }}
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
+        <View class="absolute" style={{ left: -LYING_CANVAS.left, top: LYING.target - LYING_CANVAS.edge, width: LYING_CANVAS.width, height: LYING_CANVAS.height, pointerEvents: "none", opacity: catNow() === "offline" ? 0.5 : 1 }}>
+          <LyingSprite pose={pose} />
+        </View>
+      </Button>
+    </View>
   );
 }
 

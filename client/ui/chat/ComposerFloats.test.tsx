@@ -4,6 +4,7 @@ import { paired, phoneHost } from "../testing/fixtures";
 /**
  * Owner 12-25: a band stood behind the composer and cut the conversation off in a straight line. The composer
  * floats over the thread: the thread runs to the bottom of the page, and ends above whatever height the composer has.
+ * Owner 12-29: the band was back, as a fade under the cat on the box.
  */
 const APP = "../FakeDaemonApp.tsx";
 const SLOW = { timeout: 10_000 };
@@ -30,11 +31,23 @@ const bottom = (app: App, id: string) => {
   const box = app.layout(id)!;
   return box.y + box.height;
 };
+/** Nothing in the dock reaches from one side of the page to the other, so no fill or fade there cuts the thread off; and neither the dock nor the cat's row is painted. */
+function noBand(app: App, what: string) {
+  const all = (nodes: ReturnType<App["layoutTree"]>): ReturnType<App["layoutTree"]> => nodes.flatMap((node) => [node, ...all(node.children)]);
+  const dock = all(app.layoutTree()).find((node) => node.testID === "composer-dock")!;
+  const across = all(dock.children).filter((node) => !node.hidden && node.frame.width >= dock.frame.width - 1 && node.frame.height > 0);
+  expect([what, across.map((node) => `${node.testID ?? node.type} ${Math.round(node.frame.height)} high`)]).toEqual([what, []]);
+  for (const id of ["id:composer-dock", "id:box-cat-row"]) {
+    const paint = app.shows("id:box-cat") || id === "id:composer-dock" ? app.viewStyle(id)?.backgroundColor : null;
+    expect([what, id, !paint || paint.endsWith("00")]).toEqual([what, id, true]);
+  }
+}
 /** The last line stands above all of the composer, just above it: neither under it nor far off. */
 function endsAbove(app: App, what: string, line = "text:The very last line.") {
   const gap = app.layout("id:composer-dock")!.y - bottom(app, line);
   expect([what, gap >= 0 && gap < 60 ? "just above" : Math.round(gap)]).toEqual([what, "just above"]);
   expect([what, app.shows("id:jump-latest")]).toEqual([what, false]);
+  noBand(app, what);
 }
 
 for (const [where, platform] of [["brain", "android"], ["session", "android"], ["brain", "ios"], ["session", "ios"]] as const) {
@@ -89,3 +102,32 @@ for (const [where, platform] of [["brain", "android"], ["session", "android"], [
     }, 60_000);
   });
 }
+
+describe("the cat on the box stands before the thread, nothing behind it", () => {
+  for (const [platform, width] of [["android", 390], ["ios", 390], ["web", 1280], ["macos", 1280]] as const) {
+    test(`${platform}, ${width} wide: at rest, read back, asking, with a suggestion, a chip or the keyboard`, async () => {
+      const app = await open("../fixture/FeedApp.tsx", { platform, width, height: 844, host: phoneHost({}, { "app.feedAsked": () => null }) });
+      await app.waitFor("id:box-cat", { timeout: 10_000 });
+      await app.host.send("feed.cat", { long: true });
+      await app.wait(800);
+      const list = "id:brain-chat";
+      const under = (what: string) => {
+        noBand(app, what);
+        expect([what, Math.round(bottom(app, list))]).toEqual([what, Math.round(bottom(app, "id:composer-dock"))]);
+      };
+      under("something new in the Feed");
+      for (const [what, now] of [["a suggested message", { suggests: "Morning, sum it up for me" }], ["a quote on the box", { lies: "quote" }], ["a Work on the box", { lies: "work" }], ["Brain works", { lies: "nothing", works: true }], ["Brain asks", { works: false, asks: true }]] as const) {
+        await app.host.send("feed.cat", now);
+        await app.wait(400);
+        under(what);
+      }
+      await app.scroll(list, -600);
+      await app.wait(400);
+      under("read back");
+      if (width > 600) return;
+      await app.setKeyboardHeight(300);
+      await app.wait(400);
+      under("the keyboard up");
+    }, 60_000);
+  }
+});

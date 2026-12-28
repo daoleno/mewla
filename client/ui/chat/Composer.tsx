@@ -8,7 +8,6 @@ import { registerComposer } from "../shell/desktop/keys";
 import { belowSections, bottomBarInset } from "../shell/below";
 import { keyboardLift } from "../../core/shell/belowStack";
 import { CAPSULE } from "../../core/shell/capsule";
-import { CanvasFade } from "../kit/CanvasFade";
 import { composerSize } from "../kit/density";
 import { delayed, Spinner } from "../kit/wait";
 import { RING } from "../../core/motion/tokens";
@@ -356,8 +355,6 @@ export function Composer(props: {
     <View testID="composer-dock" class={over ? `absolute left-0 right-0 ${size.dock}` : size.dock}
       onLayout={over ? ({ bounds }) => over.set(bounds.size.height) : undefined}
       style={{ ...(over ? { bottom: lift(), maxHeight: props.room?.() } : { marginBottom: lift() }), paddingBottom: foot(), pointerEvents: "box-none" }}>
-      {/* What passes under the field's foot goes out softly into the canvas, down to the screen's edge; none of it shows above the field. */}
-      <If when={over}><CanvasFade testID="composer-fade" edge="bottom" fade={foot() + size.fade} /></If>
       {props.children as never}
       {/* One surface pill, 52 high and growing to 128: attach inside at the left, Send inside at the right. Open (a
           control beside Send, or a draft past one line): the field across the top, a tools row below ([+] … control,

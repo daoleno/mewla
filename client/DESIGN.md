@@ -86,9 +86,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   row. A 20 pt × sits in the corner, 44 pt to the finger. A screen reader
   hears the name and the state. The terminal's Attach uses the same tiles.
 - **The composer floats** (owner 12-25): nothing is painted behind it. The
-  thread runs under it to the bottom of the page, fading into the canvas only
-  below the middle of the field, and what stands on it (chips, a line said over
-  it) has a surface of its own. The page hands one height signal to the composer
+  thread runs under it to the bottom of the page, in full, and what stands on
+  it (chips, a line said over it) has a surface of its own. The page hands one height signal to the composer
   (`over`) and the thread (`under`): the newest row, the jump control and a card
   brought into view all stand above the composer's real height.
 - **Composer**: a pasted picture or file is attached (`onFiles`); Esc
@@ -435,24 +434,27 @@ screen at rest, no setting and no words that explain.
 - **The cat on the box** (Labs, Feed; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
   While the Feed is on, Brain's cat lies on the top edge of Brain's message box, chin and two short paws over the edge, tail
   hanging down, and is not in the header: never two. A tap opens the Feed, whatever it does. No press-and-hold, nothing else
-  to learn. It stands in a row of its own, 56 high, first in the dock, so the thread ends above it and whatever lies on the
-  box (a chip, an edit) lifts it; its target is 86 × 48 over the edge and takes no tap of the box, 50 from the box's end,
-  clear of Send and of a chip's ×.
+  to learn. It stands in a row of its own, 37 high, first in the dock, so the thread ends above it and whatever lies on the
+  box (a chip, an edit) lifts it; its target is 56 × 44 over the edge (up into the dock's own 8) and takes no tap of the box,
+  50 from the box's end, clear of Send and of a chip's ×.
+  **Nothing full-width stands behind the box or the cat**, no fill and no fade (owner 12-25, again 12-29): read back, the thread
+  passes behind them to the bottom of the page, and only the cat's own drawing covers any of it (`ComposerFloats.test.tsx`).
+  **Small** (owner 12-29: "too large, it steals the show"): 0.65 of its drawings' points, the sleeping body 56 wide and its head
+  about a line of text over the box.
   **Six poses**, the first that holds: the person reads back, it is *down* behind the edge to its eyes and paws; Brain asks, it
   is up, looks at the person and pats the edge twice with one paw; Brain or a Worker works, it is up and watches the thread;
   the person types, it opens one eye; something new is in the Feed, it went down, fetched a paper and sleeps on it; else it
   sleeps. Offline it sleeps, faded. The paper is fetched only onto a free box: not while a chip, an edit, an attachment or a
   suggested message is where it would hang; seen once, it is taken back.
   **Drawn for that edge** (owner 12-28: the first one, cut from the header's drawings, looked "stuck on"; 12-29: drawn, not
-  felt). Every picture is a whole drawing with the edge in it, on one canvas (96 × 80 points, the edge at 56) and at one scale
-  for all six pets (the sleeping body 86 wide). Nothing is cut, moved or laid over it in the app, and no limb is longer than
+  felt). Every picture is a whole drawing with the edge in it, on one canvas (96 × 80 of the drawings' points, the edge at 56)
+  and at one scale for all six pets. Nothing is cut, moved or laid over it in the app, and no limb is longer than
   it is asleep. Between two poses it takes the drawn way, `<from>-<to>.webp`, to its end, through sleep or from behind the box
   where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; at work it goes on breathing and
   blinks. The next picture is laid over the last one until it is there, so nothing blinks. Reduced motion, the app or the page
   away, the keyboard up, or anything over the page: the pose's still, no clip. While the
   thread moves it lies still and sinks or gets up only once it is quiet: Android draws what arrives during a scroll late, and
   the cat would be gone meanwhile; for the same reason a still has what was there under it for half a second.
-  **Reading back**, the thread goes out into the canvas under its head (`box-cat-fade`), so it never lies on a line.
   What the header's cat did is on the name in its place: "Brain" in the capsule opens the computer page, held it lists the
   computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
   computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
