@@ -167,6 +167,8 @@ export function Composer(props: {
    * as typed; what of a paste is attached is `pasteAttaches`'s.
    */
   onFiles?: (incoming: IncomingFiles) => void;
+  /** What the message answers (chat/hold/quote.tsx), inside the field's card over its files and text. */
+  quote?: () => unknown;
   children?: unknown;
 }) {
   const value = () => props.text.text();
@@ -361,6 +363,7 @@ export function Composer(props: {
           the composer opens. */}
       {/* Disabled, what is in the field dims and its surface stays whole: the thread passes behind it. */}
       <View testID="composer-field" class={`bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
+        {props.quote?.() as never}
         <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
         <View class={`flex-row items-end ${disabled() ? "opacity-40" : ""}`}>
           <If when={!expanded()}>{leading() as never}</If>

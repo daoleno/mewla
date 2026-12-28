@@ -55,6 +55,8 @@ export function timelineItemsSemanticEqual(
       left.delegatedTask === right.delegatedTask &&
       left.work?.id === right.work?.id &&
       left.work?.title === right.work?.title &&
+      left.reply?.messageId === right.reply?.messageId &&
+      left.reply?.words === right.reply?.words &&
       attachmentsEqual(left.attachments, right.attachments)
     );
   }

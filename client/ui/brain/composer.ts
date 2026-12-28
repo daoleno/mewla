@@ -11,6 +11,7 @@ import { MAX_COMPOSER_ATTACHMENTS } from "../../core/files/uploads";
 import { mentionPanelOpen } from "./MentionPanel";
 import { currentBrain, type BrainSource } from "./source";
 import { brainAboutWork } from "../work/AboutWork";
+import { replyingTo } from "../chat/hold/quote";
 
 /**
  * What Brain's composer does besides typing (soft-final/SPEC.md §1.4): attach
@@ -67,9 +68,11 @@ export function createBrainComposer(options: {
     send: (value: string, before: ComposerAttachment[] = []): void => {
       const chat = source.chat();
       if (!chat) return;
-      chat.send(value, [...before, ...uploads.ready()], untracked(brainAboutWork) ?? undefined);
+      const answers = untracked(replyingTo);
+      chat.send(value, [...before, ...uploads.ready()], answers?.work ?? untracked(brainAboutWork) ?? undefined, answers ?? undefined);
       uploads.clear();
       brainAboutWork.set(null);
+      replyingTo.set(null);
       options.onSent?.();
     },
   };

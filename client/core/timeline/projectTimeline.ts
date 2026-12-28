@@ -558,6 +558,8 @@ function isBoundedStreamingFieldDelta(
     previous.plugin_account_id === next.plugin_account_id &&
     previous.grant_permission === next.grant_permission &&
     previous.comic_json === next.comic_json &&
+    previous.reply_to?.message_id === next.reply_to?.message_id &&
+    previous.reply_to?.words === next.reply_to?.words &&
     JSON.stringify(previous.answered) === JSON.stringify(next.answered) &&
     previous.work_wait_for === next.work_wait_for &&
     previous.explanation === next.explanation &&

@@ -197,6 +197,7 @@ export function buildTimelineFromSortedEvents(
         ...(turnFocusAnchorId ? { turnFocusAnchorId } : {}),
         ...(task ? { delegatedTask: task } : {}),
         ...(work ? { work } : {}),
+        ...(event.reply_to && event.kind === "user_message" ? { reply: { messageId: event.reply_to.message_id, from: event.reply_to.from === "you" ? "you" : "brain", words: event.reply_to.words ?? "", ...(work ? { work } : {}) } } : {}),
       });
       continue;
     }
@@ -495,6 +496,7 @@ export function mergePendingUserMessagesIntoTimeline(
       body: message.body,
       attachments: message.attachments,
       ...(message.work ? { work: message.work } : {}),
+      ...(message.reply ? { reply: message.reply } : {}),
     };
     // Only an undeliverable row has anything to tap: resend, or delete on a
     // long press. Waiting rows show just the clock.

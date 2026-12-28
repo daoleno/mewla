@@ -1,3 +1,4 @@
+import { Tap, TextSelects } from "./hold/Holdable";
 import { cleanup, computed, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { sidewaysScroller } from "../kit/sideways";
 import { bezier, motion } from "../../core/motion/tokens";
@@ -119,6 +120,7 @@ export function CodeBlock(props: { code: string; language?: string; content?: Te
   };
   // Its code scrolls sideways: Brain's swipe leaves a drag begun on it (kit/sideways.tsx).
   const scroller = sidewaysScroller();
+  const selects = TextSelects();
   return (
     <View testID="code-block" ref={scroller} class="my-1 overflow-hidden rounded-(--radius-group) bg-card">
       <View class="h-12 flex-row items-center gap-2 pl-4 pr-1">
@@ -127,7 +129,7 @@ export function CodeBlock(props: { code: string; language?: string; content?: Te
           <Icon name={copied() ? "check" : "copy"} size={18} color="muted-foreground" />
         </Button>
       </View>
-      <TextView document={{ blocks: [{ type: "codeBlock", code: props.code, language: props.language ?? "", ...(props.content ? { content: props.content } : {}) }] }} selectable class={SELECTION}
+      <TextView document={{ blocks: [{ type: "codeBlock", code: props.code, language: props.language ?? "", ...(props.content ? { content: props.content } : {}) }] }} selectable={selects()} class={SELECTION}
         classes={{ codeBlock: "m-0 rounded-none border-0 bg-transparent p-0", codeBlockScroll: "m-0 p-0", codeBlockCode: "m-0 px-4 pb-4 pt-0" }} />
     </View>
   );
@@ -547,13 +549,13 @@ export function WorkHeader(props: { id: string; label: string; onOpen?: (workId:
     return workHeaderRow([...t.fresh, ...t.progress, ...t.stuck, ...t.waiting, ...t.parts, ...t.today, ...t.done], t.needs, props.id, props.label);
   });
   return (
-    <Button ref={(view) => { node = view; if (view) props.place?.header(view, untracked(() => props.message?.() ?? ""), props.id); }} testID="work-header" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}
+    <Tap ref={(view) => { node = view; if (view) props.place?.header(view, untracked(() => props.message?.() ?? ""), props.id); }} testID="work-header" label={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}
       class="mb-1 mt-3 min-h-[60px] flex-row items-center gap-3 rounded-(--radius-group) bg-card px-3.5 py-2.5 active:opacity-70">
       <RowTile tile={() => row().tile} mark={() => row().mark} />
       <RowText row={row} unselectable />
       <RowEnd row={row} unselectable />
       <If when={props.onOpen}><KitIcon name="chevron-right" size={16} tone="faint" /></If>
-    </Button>
+    </Tap>
   );
 }
 

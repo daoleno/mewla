@@ -3,7 +3,7 @@ import { chatCacheKey } from "./draft";
 import type { MessageOutbox, OutboxEntry, OutboxEvent } from "./outbox";
 import { UNCERTAIN_SEND_ERROR, undeliveredSendError } from "./pendingUserMessages";
 import { readingPlaceOf } from "../timeline/readingPlace";
-import type { AboutWork } from "../timeline/types";
+import type { AboutWork, MessageReply } from "../timeline/types";
 import { subscribeConversation, type ConversationResume, type ConversationTarget, FIRST_EVENTS } from "./subscription";
 import {
   initialInterfaceChatThreadState,
@@ -92,14 +92,14 @@ export class Chat {
   }
 
   /** Queues the message: the row shows at once, delivery (now or after a reconnect) is the outbox's. */
-  send(text: string, attachments: ComposerAttachment[] = [], work?: AboutWork): void {
+  send(text: string, attachments: ComposerAttachment[] = [], work?: AboutWork, reply?: MessageReply): void {
     const body = text.trim();
     if ((!body && attachments.length === 0) || this.closed) return;
     const { outbox, serverId, target } = this.options;
     const requestId = outbox.mintId();
-    const rowId = this.addPending({ body, sentText: text, attachments, lifecycle: "pending", dispatchRequestId: requestId, ...(work ? { work } : {}) });
+    const rowId = this.addPending({ body, sentText: text, attachments, lifecycle: "pending", dispatchRequestId: requestId, ...(work ? { work } : {}), ...(reply ? { reply } : {}) });
     this.rowByRequest.set(requestId, rowId);
-    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text, attachments: sendAttachments(attachments), ...(work ? { work } : {}) });
+    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text, attachments: sendAttachments(attachments), ...(work ? { work } : {}), ...(reply ? { reply } : {}) });
   }
 
   /** "Send again" or "Delete" on a message that could not be delivered. */
@@ -119,7 +119,7 @@ export class Chat {
     const requestId = outbox.mintId();
     this.rowByRequest.set(requestId, message.id);
     this.dispatch({ type: "begin_pending_user_message_attempt", id: message.id, requestId });
-    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text: message.sentText, attachments: sendAttachments(message.attachments), ...(message.work ? { work: message.work } : {}) });
+    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text: message.sentText, attachments: sendAttachments(message.attachments), ...(message.work ? { work: message.work } : {}), ...(message.reply ? { reply: message.reply } : {}) });
   }
 
   /** Reads the conversation again ("Try again" on a chat that did not load); a no-op while disconnected. */
@@ -268,6 +268,7 @@ export class Chat {
         dispatchRequestId: entry.id,
         sentAt: entry.createdAt,
         ...(entry.work ? { work: entry.work } : {}),
+        ...(entry.reply ? { reply: entry.reply } : {}),
         ...(failed ? { failureCode: entry.failureCode, failureMessage: undeliveredSendError(entry.failureCode) } : {}),
       });
       this.rowByRequest.set(entry.id, rowId);

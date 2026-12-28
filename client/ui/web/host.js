@@ -23,6 +23,7 @@
 //   the tab to `/plugins`.
 // - web.visible / web.visibility: whether the tab is in front of the person (the page's visibilityState and
 //   focus' absence alike never pause NSH's web lifecycle): a result read by being seen is only read in a tab shown.
+// - web.holdMenu: where a piece of Brain's thread was right-clicked, for its own menu (listenForHoldMenu).
 // - web.fullscreen: shows a view full size ({testID, label}: the element NSH drew for it), and locks
 //   the keyboard where the browser can (Chrome), so ⌘W, Ctrl+T and Esc reach a remote screen; a
 //   frame cannot do it itself (NSH's web views are sandboxed frames without fullscreen), and the
@@ -123,6 +124,21 @@ function pageShown() {
 
 function listenForVisibility(player) {
   document.addEventListener("visibilitychange", () => player.hostEvent("web.visibility", { visible: pageShown() }));
+}
+
+/**
+ * A right click on a piece of Brain's thread (chat/hold/Holdable.tsx) opens Mewla's menu for it, at the pointer. The
+ * browser's own stays where it is the better one: with words selected, on a link or a picture, in a field.
+ */
+function listenForHoldMenu(player) {
+  window.addEventListener("contextmenu", (event) => {
+    const on = event.target instanceof Element ? event.target : null;
+    if (!on?.closest('[data-testid="holdable"]') || on.closest("a, img, input, textarea") || !matchMedia("(pointer: fine)").matches) return;
+    if (String(window.getSelection() ?? "")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    player.hostEvent("web.holdMenu", { x: event.clientX, y: event.clientY });
+  }, true);
 }
 
 function listenForSteps(player) {
@@ -772,6 +788,7 @@ export function createHost(player) {
     if (player) listenForSteps(player);
     if (player) listenForVisibility(player);
     if (player) listenForDrops(player);
+    if (player) listenForHoldMenu(player);
     unlockKeyboardOnExit();
   }
   const handlers = {
