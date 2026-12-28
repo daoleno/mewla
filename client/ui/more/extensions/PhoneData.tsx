@@ -1,10 +1,12 @@
-import { cleanup, effect, lifecycle, openUrl, platform, signal, untracked, View } from "nsh";
+import { effect, lifecycle, openUrl, platform, Scroll, signal, untracked, View } from "nsh";
+import type { JSX } from "nsh";
 import type { PluginAccount } from "../../../core/extensions/connections";
-import { allowedShare, couldShare, KINDS, sharedBy, type PhoneKind, type PhoneLook } from "../../../core/phone/data";
+import { allowedShare, couldShare, KINDS, sharedBy, type PhoneKind } from "../../../core/phone/data";
 import { serverDisplayName } from "../../../core/extensions/serverDisplayName";
 import { confirmDestructive, EmptyState, Notice, Row, RowButton, Section, Spinner } from "../../kit/kit";
 import { StateLine, tile } from "../../kit/RowTile";
-import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds } from "../../phone/data";
+import { Sheet, SheetRoom } from "../../kit/Sheet";
+import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds, phoneLooks } from "../../phone/data";
 import { daemonName } from "../daemon";
 import { PRIVACY_URL } from "../settings/Settings";
 import { connection } from "../../session";
@@ -15,25 +17,101 @@ const computer = () => serverDisplayName(daemonName(), "This computer");
 /** Whether this phone itself has something connected, which its own rows show better than the computer's account. */
 export const phoneShowsItself = (): boolean => phoneDataHere() === true && (phoneKinds() ?? []).some((k) => k.state === "connected" || k.state === "taken_back");
 
+/** What a kind's row and its sheet do: one thing at a time, and what went wrong said where the person is. */
+interface Acting {
+  busy: () => string | null;
+  error: () => string;
+  run: (kind: string, work: () => Promise<unknown>) => Promise<void>;
+}
+
 /**
- * Extensions, Phone: the kinds of data on this phone the current computer may ask about. Each is connected by itself,
- * through the system's own sheet, and taken back here. Elsewhere than on a phone that can do it, only where it is done.
+ * Extensions, Phone: the kinds of data on this phone the current computer may ask about, one row each. A row connects
+ * its kind through the system's own sheet, then shows what Mewla may read and opens the kind's sheet, where that is
+ * changed or taken back. Where the data goes is the same for every kind and said once, behind Your data.
  */
 export function PhoneDataPanel(props: { account: PluginAccount | null }) {
+  const busy = signal<string | null>(null);
   const error = signal("");
+  const acting: Acting = {
+    busy,
+    error,
+    run: async (kind, work) => {
+      if (busy()) return;
+      busy.set(kind);
+      error.set("");
+      try {
+        await work();
+      } catch (reason) {
+        error.set(reason instanceof Error && reason.message ? reason.message : "Try again");
+      } finally {
+        busy.set(null);
+      }
+    },
+  };
+  const opened = signal<string | null>(null);
+  const yourData = signal(false);
+  // The open sheet's kind; gone from it when the kind was disconnected.
+  const openKind = () => (phoneKinds() ?? []).find((k) => k.kind === opened() && canOpen(k)) ?? null;
+  // Disconnected, its sheet closed for good: connecting the kind again does not bring it back.
+  effect(() => {
+    if (opened() && phoneKinds() && !openKind()) opened.set(null);
+  });
+  const show = (kind: string | null) => {
+    error.set("");
+    opened.set(kind);
+  };
   return (
     <View>
-      <If when={error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
+      <If when={openKind() ? "" : error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
       <If when={phoneShowsItself() && props.account && !props.account.enabled}>
         <Notice testID="phone-data-off" tone="info" title={`Turned off on ${computer()}`} action="Turn on" busy={flowState().running === `enabled:${props.account?.id}`} onAction={() => props.account && plugins()?.setEnabled(props.account, true)} />
       </If>
       <If when={phoneDataHere() !== false} else={<If when={!props.account}><Elsewhere /></If>}>
         <If when={phoneKinds()} else={<EmptyState busy title="Reading this phone" />}>
-          {(kinds) => <Each of={kinds()} key={(k) => k.kind}>{(k) => <Kind kind={k()} onError={(text) => error.set(text)} />}</Each>}
+          {(kinds) => (
+            <View>
+              <Section testID="phone-kinds">
+                <Each of={kinds()} key={(k) => k.kind}>{(k) => <KindRow kind={k()} acting={acting} onOpen={() => show(k().kind)} />}</Each>
+              </Section>
+              <Section>
+                <Row testID="phone-your-data" lead={tile("shield-check")} title="Your data" chevron onPress={() => yourData.set(true)} />
+              </Section>
+            </View>
+          )}
         </If>
       </If>
+      <Sheet testID="phone-kind-sheet" open={() => openKind() !== null} onClose={() => show(null)} title={() => KINDS[openKind()?.kind ?? ""]?.name ?? ""}>
+        <If when={openKind()}>{(kind) => <KindSheet kind={kind()} acting={acting} />}</If>
+      </Sheet>
+      <Sheet testID="phone-your-data-sheet" open={yourData} onClose={() => yourData.set(false)} title="Your data">
+        <YourData />
+      </Sheet>
     </View>
   );
+}
+
+/** Its row opens a sheet: there is something to change or take back. */
+const canOpen = (kind: PhoneKind) => kind.state === "connected" || kind.state === "taken_back";
+
+/** Where every kind's data goes: the same for all of them, so said once. */
+function YourData() {
+  return (
+    <SheetBody>
+      <Section flush sheet>
+        <Row title={`Copies on ${computer()}`} value="Up to 7 days" />
+        <Row title="Linked computers" value="Can ask too" />
+        <Row title="Answers go through" value="Your agent's model" />
+        <Row title="Deleting on this phone" value="Android asks you" />
+        <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
+      </Section>
+    </SheetBody>
+  );
+}
+
+/** What a sheet of this page shows, scrolling in the room the sheet leaves. */
+function SheetBody(props: { children: JSX.Element }) {
+  const room = SheetRoom();
+  return <Scroll keyboardShouldPersistTaps="handled" style={{ maxHeight: room() }}><View class="px-4 pb-2">{props.children}</View></Scroll>;
 }
 
 /** This client cannot connect it: where it is done. */
@@ -43,22 +121,9 @@ function Elsewhere() {
   return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Connect it on your phone" detail="Open Mewla on your Android phone, then Extensions, Phone." />;
 }
 
-function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
-  const words = KINDS[untracked(() => props.kind.kind)]!;
+function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void }) {
   const id = untracked(() => props.kind.kind);
-  const working = signal(false);
-  const act = async (work: () => Promise<unknown>) => {
-    if (working()) return;
-    working.set(true);
-    props.onError("");
-    try {
-      await work();
-    } catch (reason) {
-      props.onError(reason instanceof Error && reason.message ? reason.message : "Try again");
-    } finally {
-      working.set(false);
-    }
-  };
+  const words = KINDS[id]!;
   const state = () => props.kind.state;
   /** The row's one button. */
   const fix = (): { label: string; run: () => Promise<unknown> } | null => {
@@ -67,90 +132,84 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
     if (state() === "update") return { label: "Update", run: () => openPhoneData(id, "update") };
     return null;
   };
-  const trouble = () => (state() === "taken_back" ? "Permission taken back" : state() === "update" ? "Health Connect needs an update" : undefined);
-  const on = () => state() === "connected";
-  return (
-    <View testID={`phone-${id}`}>
-      <Section>
-        <Row
-          testID={`phone-${id}-row`}
-          lead={tile(words.icon)}
-          title={words.name}
-          subtitle={trouble()}
-          subtitleTone="warn"
-          value={state() === "unsupported" ? "Not on this phone" : undefined}
-          trailing={
-            <If when={fix()} else={<If when={on()}><StateLine testID={`phone-${id}-state`} tone="ok" label="Connected" /></If>}>
-              {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={working()} onPress={() => void act(f().run)} />}
-            </If>
-          }
-        />
-        <If when={on()}>
-          <Row testID={`phone-${id}-allowed`} title="Mewla may read" value={allowedShare(props.kind)} chevron onPress={() => void act(() => openPhoneData(id, "permissions"))} />
-          <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => void act(() => openPhoneData(id, "permissions"))} /></If>
+  const trouble = () => (state() === "taken_back" ? "Permission taken back" : state() === "update" ? words.update : undefined);
+  // Read again when the person comes back from another app's page.
+  effect(() => {
+    if (words.shared && lifecycle() === "active" && state() === "connected") untracked(() => void lookAtPhoneKind(id));
+  });
+  // Connected, and no app has put anything there yet: its sheet has the way to them.
+  const empty = () => {
+    const look = phoneLooks()[id];
+    return Boolean(words.shared && look && look !== "failed" && !look.sources.length);
+  };
+  // A row takes its press when it is made, so one that starts or stops opening its sheet is made anew.
+  const row = (open?: () => void) => (
+    <Row
+      testID={`phone-${id}`}
+      lead={tile(words.icon)}
+      title={words.name}
+      subtitle={trouble()}
+      subtitleTone="warn"
+      value={state() === "unsupported" ? "Not on this phone" : undefined}
+      trailing={
+        <If when={fix()} else={<If when={state() === "connected"}><StateLine testID={`phone-${id}-state`} tone={empty() ? "warn" : "off"} label={empty() ? "No data yet" : allowedShare(props.kind)} /></If>}>
+          {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={props.acting.busy() === id} onPress={() => void props.acting.run(id, f().run)} />}
         </If>
-      </Section>
-      <If when={on()}><SharedBy kind={id} onOpen={(app) => void act(() => openPhoneData(id, "share", app))} /></If>
-      <If when={state() !== "unsupported"}>
-        <Section title="Your data">
-          <Row title="Access" value="Read only" />
-          <Row title={`Kept on ${computer()}`} value={words.kept} />
-          <Row title="Linked computers" value="Can ask too" />
-          <Row title="Answers go through" value="Your agent's model" />
-          <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
+      }
+      chevron={Boolean(open)}
+      onPress={open}
+    />
+  );
+  return <If when={canOpen(props.kind)} else={row()}>{() => row(() => props.onOpen())}</If>;
+}
+
+/** One connected kind: what Mewla may read of it, who shares it, and the end of it. */
+function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
+  const id = untracked(() => props.kind.kind);
+  const words = KINDS[id]!;
+  const act = (work: () => Promise<unknown>) => void props.acting.run(id, work);
+  const on = () => props.kind.state === "connected";
+  const disconnect = async () => {
+    const copy = connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
+    if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it. ${copy} ${words.stays}`, "Disconnect"))) return;
+    act(() => disconnectPhoneKind(id));
+  };
+  return (
+    <SheetBody>
+      <If when={props.acting.error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
+      <If when={on()} else={<Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => act(() => connectPhoneKind(id))} /></Section>}>
+        <Section flush sheet>
+          <Row testID={`phone-${id}-allowed`} title="Mewla may read" value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
+          <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => act(() => openPhoneData(id, "permissions"))} /></If>
         </Section>
       </If>
-      <If when={on() || state() === "taken_back"}>
-        <Section>
-          <Row
-            testID={`${id}-disconnect`}
-            title="Disconnect"
-            destructive
-            disabled={working()}
-            onPress={() => void (async () => {
-              const copy = connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
-              if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it. ${copy} Answers already in your chats stay.`, "Disconnect"))) return;
-              await act(() => disconnectPhoneKind(id));
-            })()}
-          />
-        </Section>
-      </If>
-    </View>
+      <If when={on() && words.shared}><SharedBy kind={id} onOpen={(app) => act(() => openPhoneData(id, "share", app))} /></If>
+      <Section sheet><Row testID={`${id}-disconnect`} title="Disconnect" destructive disabled={props.acting.busy() === id} onPress={() => void disconnect()} /></Section>
+    </SheetBody>
   );
 }
 
 /** The apps behind the data and how new it is; with none, the apps on this phone that have to share first. */
 function SharedBy(props: { kind: string; onOpen: (app: string) => void }) {
-  const look = signal<PhoneLook | null>(null);
-  const failed = signal(false);
   const kind = untracked(() => props.kind);
-  let live = true;
-  cleanup(() => (live = false));
-  // Read again when the person comes back from the other app's page.
-  effect(() => {
-    if (lifecycle() !== "active") return;
-    untracked(() => void lookAtPhoneKind(kind).then(
-      (read) => {
-        if (!live) return;
-        look.set(read);
-        failed.set(false);
-      },
-      () => live && look() === null && failed.set(true),
-    ));
-  });
+  const failed = () => phoneLooks()[kind] === "failed";
+  const look = () => {
+    const read = phoneLooks()[kind];
+    return read && read !== "failed" ? read : null;
+  };
   const sharing = () => (look() ? sharedBy(kind, look()!, Date.now()) : []);
   const could = () => (look() ? couldShare(look()!) : []);
   return (
     <View>
       <If when={failed()}><Notice testID="phone-look-failed" tone="failed" title="Could not read Health Connect" /></If>
-      <If when={!look() && !failed()}><Section title="Shared by"><Row title="Apps" trailing={<Spinner size={16} />} /></Section></If>
+      <If when={!look() && !failed()}><Section sheet title="Shared by"><Row title="Apps" trailing={<Spinner size={16} />} /></Section></If>
       <If when={look()}>
-        <Section title="Shared by">
+        <Section sheet title="Shared by">
           <Each of={sharing()} key={(s) => s.package}>{(s) => <Row testID={`shared-${s().package}`} title={s().app} titleOneLine subtitle={s().what} value={s().newest} />}</Each>
-          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" subtitle={could().length ? undefined : "In the app your watch or band uses, turn on Health Connect."} /></If>
+          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" subtitle={could().length ? undefined : "If an app of yours offers Health Connect, turn it on there."} /></If>
         </Section>
         <If when={could().length}>
-          <Section title="Can share">
+          <Section sheet title="Nothing shared yet">
             <Each of={could()} key={(a) => `${a.package}:${a.allowed}`}>
               {(a) => <Row testID={`could-${a().package}`} title={a().app} titleOneLine subtitle={a().allowed ? "Allowed, nothing yet" : "Not allowed yet"} trailing={<RowButton label="Open" accessibilityLabel={`Open sharing for ${a().app}`} onPress={() => props.onOpen(a().package)} />} />}
             </Each>

@@ -56,6 +56,12 @@ FORBIDDEN_PERMISSIONS = (
     # Restricted Play declarations (Play build uses user-granted SCHEDULE_EXACT_ALARM and heads-up notifications).
     "android.permission.USE_EXACT_ALARM",
     "android.permission.USE_FULL_SCREEN_INTENT",
+    # The phone's photos (client/android/phonedata): Play wants a declaration of why its photo picker is not enough.
+    "android.permission.READ_MEDIA_IMAGES",
+    "android.permission.READ_MEDIA_VIDEO",
+    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+    "android.permission.ACCESS_MEDIA_LOCATION",
+    "android.permission.READ_EXTERNAL_STORAGE",
 )
 # The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
 # apps declaration with these data types: an undeclared one gets the app refused.

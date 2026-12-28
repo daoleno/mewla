@@ -214,8 +214,11 @@ func same(a, b Connected) bool {
 
 func (m *Manager) forgetCopyLocked(kind string) {
 	m.forgot++
-	if kind == KindHealth {
+	switch kind {
+	case KindHealth:
 		m.state.Health = nil
+	case KindPhotos:
+		m.forgetPhotos()
 	}
 }
 
@@ -377,6 +380,11 @@ func (m *Manager) ForgetDevice(device string) {
 
 // ask puts one question to the phone that connected kind, waking its App first when it is away.
 func (m *Manager) ask(ctx context.Context, kind string, args any) (json.RawMessage, error) {
+	return m.askFor(ctx, kind, args, m.opts.AnswerWait)
+}
+
+// askFor is ask with its own time for the answer: a person may have to give it.
+func (m *Manager) askFor(ctx context.Context, kind string, args any, wait time.Duration) (json.RawMessage, error) {
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return nil, err
@@ -401,7 +409,7 @@ func (m *Manager) ask(ctx context.Context, kind string, args any) (json.RawMessa
 		m.mu.Unlock()
 	}()
 	l.send(Request{Type: TypeRequest, ID: id, Kind: kind, Args: raw})
-	timer := time.NewTimer(m.opts.AnswerWait)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case r, ok := <-answer:

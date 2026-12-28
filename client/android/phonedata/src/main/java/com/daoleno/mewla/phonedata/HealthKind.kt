@@ -29,7 +29,6 @@ import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -40,8 +39,6 @@ import java.time.Period
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
@@ -69,16 +66,7 @@ class HealthKind(private val since: () -> Long?) : DataKind {
         if (offers(client, HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)) wanted += HISTORY
         val before = client.permissionController.getGrantedPermissions()
         val asked = System.currentTimeMillis()
-        suspendCancellableCoroutine { done ->
-            lateinit var sheet: androidx.activity.result.ActivityResultLauncher<Set<String>>
-            // registry.register with no lifecycle: this is called from a tap, long after the activity started.
-            sheet = activity.activityResultRegistry.register("mewla-health-${calls.incrementAndGet()}", PermissionController.createRequestPermissionResultContract()) {
-                sheet.unregister()
-                if (done.isActive) done.resume(Unit)
-            }
-            done.invokeOnCancellation { activity.runOnUiThread { sheet.unregister() } }
-            sheet.launch(wanted)
-        }
+        activity.resultOf(PermissionController.createRequestPermissionResultContract(), wanted)
         // Refused twice, the system answers without showing its sheet: its settings page is the way left.
         val after = client.permissionController.getGrantedPermissions()
         if (after == before && PARTS.values.none { permission(it) in after } && System.currentTimeMillis() - asked < NO_SHEET_MS) open(activity, "permissions", null)
@@ -88,7 +76,7 @@ class HealthKind(private val since: () -> Long?) : DataKind {
         if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) client(context).permissionController.revokeAllPermissions()
     }
 
-    override suspend fun answer(context: Context, args: JSONObject): JSONObject {
+    override suspend fun answer(context: Context, args: JSONObject, screen: ComponentActivity?): JSONObject {
         val ask = try {
             HealthAsk.of(args)
         } catch (e: Exception) {
@@ -333,7 +321,6 @@ class HealthKind(private val since: () -> Long?) : DataKind {
     }
 
     private companion object {
-        val calls = AtomicInteger()
         const val PAGE = 2_000
         const val MAX_RECORDS = 20_000
         const val NO_SHEET_MS = 700L

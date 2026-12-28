@@ -53,6 +53,8 @@ object PhoneData {
     private var link: PhoneLink? = null
     private var target: LinkTarget? = null
     private var foreground = false
+    /** Mewla's screen while it is in front: a system question can be shown over it. */
+    private var screen: ComponentActivity? = null
     private var asks = 0
     private var working = 0
     private var answeredAt = 0L
@@ -70,7 +72,7 @@ object PhoneData {
         if (::app.isInitialized) return@synchronized
         app = context.applicationContext
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
-        kinds = listOf(HealthKind { connections.first("health") })
+        kinds = listOf(HealthKind { connections.first("health") }, PhotosKind())
         target = readTarget()
     }
 
@@ -86,9 +88,11 @@ object PhoneData {
         settle()
     }
 
-    fun foreground(on: Boolean) {
+    /** [activity] came to the front, or left it. */
+    fun foreground(activity: ComponentActivity, on: Boolean) {
         synchronized(lock) {
             foreground = on
+            screen = activity.takeIf { on }
             leaving?.cancel(false)
             leaving = if (on) null else timer.schedule({ settle() }, LEAVE_MS, TimeUnit.MILLISECONDS)
             tidying?.cancel(false)
@@ -251,7 +255,7 @@ object PhoneData {
             val name = request.optString("kind")
             synchronized(lock) { working++ }
             try {
-                val data = runBlocking { withTimeout(ANSWER_MS) { answer(name, request.optJSONObject("args") ?: JSONObject()) } }
+                val data = runBlocking { answer(name, request.optJSONObject("args") ?: JSONObject()) }
                 Log.i(TAG, "$name answered")
                 return DataFrames.answer(id, data)
             } catch (e: Refused) {
@@ -286,7 +290,7 @@ object PhoneData {
         if (access.state != "ready") throw Refused(Refused.UNSUPPORTED)
         if (access.allowed.isEmpty()) throw Refused(Refused.TAKEN_BACK)
         if (!access.background && !synchronized(lock) { foreground }) throw Refused(Refused.OPEN_APP)
-        return kind.answer(app, args)
+        return withTimeout(kind.limitMs(args)) { kind.answer(app, args, synchronized(lock) { screen }) }
     }
 
     private fun drop(computer: String, name: String) {

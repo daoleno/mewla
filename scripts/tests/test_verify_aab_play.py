@@ -69,9 +69,13 @@ class PlayManifestTests(unittest.TestCase):
         alias = manifest().replace("</application>", '<activity-alias android:name="com.daoleno.mewla.phonedata.HealthPermissionUsage"/></application>')
         self.assertEqual(len(self.check(alias)), 1)
 
-    def test_health_permissions_are_only_in_the_github_channels_module(self):
+    def test_rejects_the_photo_library(self):
+        for name in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "READ_EXTERNAL_STORAGE"):
+            self.assertEqual(len(self.check(manifest([f"android.permission.{name}"]))), 1, name)
+
+    def test_health_and_photo_permissions_are_only_in_the_github_channels_module(self):
         android = pathlib.Path(__file__).parents[2] / "client/android"
-        holders = {p.relative_to(android).parts[0] for p in android.glob("*/src/**/AndroidManifest.xml") if "android.permission.health." in p.read_text()}
+        holders = {p.relative_to(android).parts[0] for p in android.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION"))}
         self.assertEqual(holders, {"phonedata"})
         gradle = (android / "app/build.gradle.kts").read_text()
         github = gradle[gradle.index('if (channel == "github") {'):]

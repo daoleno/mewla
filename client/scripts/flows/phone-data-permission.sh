@@ -19,9 +19,9 @@ granted() { adb shell dumpsys package "$pkg" | grep -c 'permission.health.*grant
 pid() { adb shell pidof "$pkg" || true; }
 front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; }
 away() { adb shell input keyevent HOME; }
-page() { front; "$PHONE" shows 'home-cat|service-page' 20; if ! "$PHONE" shows service-page 0; then "$PHONE" tap home-cat; "$PHONE" tap-scroll '^Extensions$'; "$PHONE" tap-scroll service-phone; fi; "$PHONE" shows 'health-connect|phone-health-state' 15; }
-revoke() { for p in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.health\.[A-Z_]+: granted=true' | cut -d: -f1 | sort -u); do adb shell pm revoke "$pkg" "$p"; done; }
-disconnect() { "$PHONE" tap-scroll health-disconnect; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows health-connect; }
+page() { front; "$PHONE" shows 'home-cat|service-page' 20; if ! "$PHONE" shows service-page 0; then "$PHONE" tap home-cat; "$PHONE" tap-scroll '^Extensions$'; "$PHONE" shows service- 5 || "$PHONE" tap-scroll '^Extensions$'; "$PHONE" tap-scroll service-phone; fi; "$PHONE" shows 'health-connect|phone-health-state' 15; }
+revoke() { for p in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.(health\.[A-Z_]+|READ_MEDIA_[A-Z_]+|ACCESS_MEDIA_LOCATION): granted=true' | cut -d: -f1 | sort -u); do adb shell pm revoke "$pkg" "$p"; done; }
+disconnect() { "$PHONE" tap 'phone-health$'; "$PHONE" tap health-disconnect; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows health-connect; }
 # Where a node is: the taps of a quick person, faster than looking each time.
 at() { adb shell uiautomator dump /sdcard/at.xml > /dev/null 2>&1; adb shell cat /sdcard/at.xml | python3 -I -c '
 import re,sys
@@ -91,6 +91,6 @@ if wants push; then
   adb logcat -d -s MewlaPush MewlaPhoneData | grep -E 'calendar alert push|link online' | tail -3
   adb logcat -d -s MewlaPush | grep -q 'calendar alert push' || fail "push: the calendar alert waits behind the question"
   said "ok push, the alert came while the question was open"
-  sleep 8 # its banner lies over the top of the screen
+  adb shell am force-stop "$pkg" # its banner lies over the top of the screen, and stays while the screen is read
 fi
 page; disconnect

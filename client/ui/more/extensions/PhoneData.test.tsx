@@ -9,11 +9,13 @@ type Kind = { kind: string; state: string; allowed: string[]; background: boolea
 const off: Kind = { kind: "health", state: "off", allowed: [], background: false };
 const on: Kind = { kind: "health", state: "connected", allowed: everything, background: true };
 
+const photos: Kind = { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true };
+
 /** A phone that can connect its data (or, with no `kind`, a build that cannot), and the computer's account of it. */
-function phone(kind: Kind | null, opts: { look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios" } = {}) {
+function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios" } = {}) {
   const box = { kind, calls: [] as [string, unknown][], asked: [] as Record<string, unknown>[] };
   const secure = new Map<string, string>();
-  const status = () => ({ computer: "a", kinds: [box.kind] });
+  const status = () => ({ computer: "a", kinds: [box.kind, ...(opts.others ?? [])] });
   const data = kind
     ? {
         "phoneData.status": status,
@@ -56,15 +58,39 @@ function phone(kind: Kind | null, opts: { look?: unknown; accounts?: unknown[]; 
 }
 
 describe("Extensions, Phone", () => {
-  test("Health is connected through the system's sheet, and says what happens to the data first", async () => {
-    const p = phone(off);
+  test("Health is connected through the system's sheet, and its row then says what Mewla may read", async () => {
+    const p = phone(off, { look: { sources: [{ kind: "sleep", app: "Band", package: "com.example.band", newest: new Date().toISOString() }], apps: [] } });
     const app = await open(HARNESS, p.options);
     await app.waitFor("id:health-connect");
-    for (const words of ["Read only", "Day totals, 7 days", "Can ask too", "Your agent's model"]) expect(app.texts()).toContain(words);
     await app.press("id:health-connect");
     await app.waitFor("id:phone-health-state");
     expect(p.box.calls.filter(([name]) => name === "connect")).toEqual([["connect", { kind: "health" }]]);
-    expect(app.texts()).toContain("Everything");
+    expect(app.texts()).toContain("All");
+    // The row that was connected here opens its sheet.
+    await app.press("id:phone-health");
+    await app.waitFor("id:health-disconnect");
+  });
+
+  test("where the data goes is one row for every kind, and one sheet behind it", async () => {
+    const app = await open(HARNESS, phone(on, { others: [photos] }).options);
+    await app.waitFor("id:phone-photos-state");
+    // A connected kind is its name and what may be read; the page explains nothing.
+    expect(app.texts().filter((text) => /may read|Disconnect|copies|Linked|model|Privacy/i.test(text))).toEqual([]);
+    await app.press("id:phone-your-data");
+    await app.waitFor("id:phone-data-privacy");
+    for (const words of ["Up to 7 days", "Linked computers", "Can ask too", "Your agent's model", "Android asks you"]) expect(app.texts()).toContain(words);
+  });
+
+  test("a kind is changed in its own sheet, with no list of apps where none share it", async () => {
+    const p = phone(on, { others: [photos] });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-photos-state");
+    expect(app.texts()).toContain("Selected");
+    await app.press("id:phone-photos");
+    await app.waitFor("id:phone-photos-allowed");
+    expect(app.texts()).not.toContain("Shared by");
+    await app.press("id:phone-photos-allowed");
+    expect(p.box.calls).toContainEqual(["open", { kind: "photos", page: "permissions" }]);
   });
 
   test("a refused sheet leaves it off", async () => {
@@ -74,7 +100,7 @@ describe("Extensions, Phone", () => {
     await app.press("id:health-connect");
     await app.waitFor("id:health-connect");
     expect(app.texts()).toContain("Connect");
-    expect(app.texts()).not.toContain("Connected");
+    expect(app.texts()).not.toContain("All");
   });
 
   test("shows which apps share, how new their data is, and which could", async () => {
@@ -85,6 +111,8 @@ describe("Extensions, Phone", () => {
       },
     });
     const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-health-state");
+    await app.press("id:phone-health");
     await app.waitFor("id:shared-com.example.band");
     expect(app.texts()).toContain("2h");
     expect(app.texts()).toContain("Not allowed yet");
@@ -92,24 +120,32 @@ describe("Extensions, Phone", () => {
     expect(p.box.calls).toContainEqual(["open", { kind: "health", page: "share", app: "com.example.runner" }]);
   });
 
-  test("with no data from any app it says where to turn sharing on", async () => {
+  test("with no data from any app the row says so, and its sheet where to turn sharing on", async () => {
     const app = await open(HARNESS, phone(on).options);
+    await app.waitFor("text:No data yet");
+    await app.press("id:phone-health");
     await app.waitFor("id:shared-none");
-    expect(app.texts()).toContain("In the app your watch or band uses, turn on Health Connect.");
+    expect(app.texts()).toContain("If an app of yours offers Health Connect, turn it on there.");
   });
 
   test("a permission taken back in the system's settings is asked for again here", async () => {
     const p = phone({ ...on, state: "taken_back", allowed: [] }, { accounts: [account] });
     const app = await open(HARNESS, p.options);
     await app.waitFor("text:Permission taken back");
-    expect(app.texts()).not.toContain("Connected");
+    expect(app.texts()).not.toContain("All");
+    await app.press("id:phone-health");
+    await app.waitFor("id:health-disconnect");
+    await app.back();
+    await app.waitFor("text:Allow");
     await app.press("text:Allow");
     await app.waitFor("id:phone-health-state");
   });
 
-  test("Disconnect asks once, and nothing else is needed", async () => {
-    const p = phone(on);
+  test("Disconnect asks once, closes the sheet and leaves the other kinds", async () => {
+    const p = phone(on, { others: [photos] });
     const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-health-state");
+    await app.press("id:phone-health");
     await app.waitFor("id:health-disconnect");
     let answer = "Cancel";
     app.onDialog((dialog) => {
@@ -122,11 +158,34 @@ describe("Extensions, Phone", () => {
     answer = "Disconnect";
     await app.press("id:health-disconnect");
     await app.waitFor("id:health-connect");
-    expect(p.box.calls.some(([name]) => name === "disconnect")).toBe(true);
+    expect(p.box.calls.filter(([name]) => name === "disconnect")).toEqual([["disconnect", { kind: "health" }]]);
+    await app.waitFor("id:phone-photos-state");
+    await app.wait(400);
+    expect(app.texts()).not.toContain("Mewla may read");
+    // Connected again, the page stays the page.
+    await app.press("id:health-connect");
+    await app.waitFor("id:phone-health-state");
+    await app.wait(400);
+    expect(app.texts()).not.toContain("Mewla may read");
+  });
+
+  test("a failed Disconnect says so in the sheet it was asked in", async () => {
+    const p = phone(on);
+    (p.options.host.handlers as Record<string, unknown>)["phoneData.disconnect"] = () => { throw new Error("Not now"); };
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-health-state");
+    await app.press("id:phone-health");
+    await app.waitFor("id:health-disconnect");
+    app.onDialog(() => "Disconnect");
+    await app.press("id:health-disconnect");
+    await app.waitFor("id:phone-data-error");
+    expect(app.texts().filter((text) => text === "That did not work")).toHaveLength(1);
   });
 
   test("Disconnect says when the copy goes, also with the computer away", async () => {
     const app = await open(HARNESS, phone(on).options);
+    await app.waitFor("id:phone-health-state");
+    await app.press("id:phone-health");
     await app.waitFor("id:health-disconnect");
     const said: string[] = [];
     app.onDialog((dialog) => {
@@ -141,6 +200,21 @@ describe("Extensions, Phone", () => {
     await app.wait(50);
     expect(said[0]).toContain("deletes its copy. Answers");
     expect(said[1]).toContain("cannot be reached: it deletes its copy when Mewla next connects to it, and after 7 days at the latest.");
+  });
+
+  test("Disconnect of Photos says that pictures opened in chats stay", async () => {
+    const app = await open(HARNESS, phone(photos).options);
+    await app.waitFor("id:phone-photos-state");
+    await app.press("id:phone-photos");
+    await app.waitFor("id:photos-disconnect");
+    let said = "";
+    app.onDialog((dialog) => {
+      said = dialog.message ?? "";
+      return "Cancel";
+    });
+    await app.press("id:photos-disconnect");
+    await app.wait(50);
+    expect(said).toContain("deletes its copy. Answers and pictures already opened in your chats stay there.");
   });
 
   test("turned off on the computer, the phone's page says so and turns it on", async () => {
