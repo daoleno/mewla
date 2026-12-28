@@ -279,12 +279,14 @@ func (s *Service) DismissAsk(id string) (asks.Ask, error) {
 }
 
 // withoutStatements takes Brain's closing statement out of its replies: Chat
-// never shows it, and a reply that is nothing else is no message.
+// never shows it, and a reply that is nothing else is no message. That it said
+// it is only progress stays with the row (Progress), beside its text.
 func withoutStatements(events []work.CodexConversationEvent) []work.CodexConversationEvent {
 	var out []work.CodexConversationEvent
 	for index, event := range events {
 		body := event.Body
 		if strings.TrimSpace(event.Kind) == timelineKindAssistantMessage {
+			event.Progress = event.Progress || asks.IsProgress(body)
 			body = asks.Shown(body, event.Partial)
 		}
 		if body == event.Body {

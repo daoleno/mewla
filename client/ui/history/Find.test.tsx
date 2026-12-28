@@ -82,6 +82,29 @@ describe("Find in Brain (history/Find.tsx)", () => {
   }, 40_000);
 });
 
+/** The words of the row Find is at. */
+const lit = (app: Awaited<ReturnType<typeof phone>>) => app.texts("id:find-lit-row").join("");
+
+describe("Find goes to what the chat leaves to a Work's page", () => {
+  test("each match is drawn and lit, in the view it opened and stepping in it; the chat around them stays as it is", async () => {
+    const app = await phone();
+    await findFromMenu(app);
+    await app.type("id:find-field", "footer");
+    await app.waitFor("id:find-lit-row", { timeout: 10_000 });
+    expect(app.texts()).toContain("1 of 2");
+    expect(lit(app)).toContain("The second Worker sent the footer back.");
+    await app.press("id:find-older");
+    await app.waitFor("text:2 of 2");
+    await app.waitUntil(() => lit(app).includes("Handed the footer to a second Worker."));
+    // Another word: neither is a match, and neither is drawn.
+    await app.press("id:find-clear");
+    await app.type("id:find-field", "rate-limit");
+    await app.waitFor("id:find-lit-row", { timeout: 10_000 });
+    await app.wait(300);
+    expect(app.texts().join(" ")).not.toContain("second Worker");
+  }, 40_000);
+});
+
 describe("Find lights the words in the thread (owner 12-04)", () => {
   test("a word in a bullet list item with bold, in a reply and in the person's own message, is bold ink; the lit row's is shaded as well", async () => {
     const app = await phone();

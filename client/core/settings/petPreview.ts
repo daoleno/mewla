@@ -3,7 +3,7 @@
  * nap or back into it in between. Clip lengths and canvases are the pack's (`core/pets/manifest`).
  */
 
-export type PetState = "homeless" | "offline" | "waking" | "idle" | "working" | "delegating" | "attention" | "delivered";
+export type PetState = "homeless" | "offline" | "waking" | "idle" | "working" | "delegating" | "attention" | "delivered" | "laptop";
 
 const NAPPING = new Set<PetState>(["homeless", "offline", "idle"]);
 

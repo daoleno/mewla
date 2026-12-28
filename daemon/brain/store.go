@@ -42,6 +42,13 @@ type Store struct {
 	// standingWork is the Trigger-owned Work check (SetStandingWork).
 	standingWork atomic.Value
 	turnCache    turnReadCache
+	hostTurns    hostTurns
+	// brainRuns says Brain is at work, as the live chat last knew it, and
+	// brainRan when it last was; asideUntil is when the rows of a turn whose
+	// end is not stored yet come back, in Unix nanoseconds (aside.go).
+	brainRuns  bool
+	brainRan   time.Time
+	asideUntil atomic.Int64
 
 	// workWorkers caches state/work_workers.jsonl (work_workers.go) under its
 	// own lock: the snapshot reads it while holding mu.

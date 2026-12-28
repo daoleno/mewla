@@ -873,6 +873,20 @@ A Work result in the conversation carries that Work's inline actions while
 the Work is current; a tap still opens the result itself, so you read what
 came back before you accept it.
 
+Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
+those rows (`aside`, `daemon/brain/aside.go`), and `createChatTimeline` leaves
+them out, with "Working" while Brain is only on a Work's event. Only a message
+that itself ends with Brain's progress line leaves, and the tool steps of a turn
+none of whose messages stays. The daemon decides it from the stored chat and the
+records, so a row has one place on every device and page; a turn's rows wait until
+its end is stored, for 10 s at most, so none is drawn and then taken away. The
+header's state control (on wide, the pane's Work list) says what runs; the Work's page
+has Brain's words in Process. A marked message still stays when the person wrote in its turn, when
+a Work was closed in it, on a failure, with no Worker left on the Work, with no
+recorded end, and when the Work's page does not list it. Asks, cards (a Worker's
+result among them), files, pictures and links never leave. Find draws a match
+the chat leaves out, in its place.
+
 In the conversation, every Work result is a full slip (`WorkSlip`):
 executor · project · time, the state, the title and one line. A Work's slip
 moves to when its newest result came back. A turn's tool rows fold
@@ -1102,9 +1116,12 @@ The table is `client/core/pets/manifest.json` (the pets pack's manifest as deliv
 lists): per pet its name, frame (256 px for Dango, 192 for the others), `hopBleed` and, per clip, the
 canvas size, frames, delays, loop and bleed. `core/pets/manifest.ts` types it; `ui/pets/assets.ts`
 imports each pet's files from `client/ui/assets/pets/<id>/`: the clips `idle`, `waking`, `going_back`,
-`working`, `delegating`, `attention`, `delivered`, `offline`; a still per state (`<state>-still.webp`,
+`working`, `delegating`, `attention`, `delivered`, `offline`, `laptop`; a still per state (`<state>-still.webp`,
 the cat's larger side at 90 % of the frame); `portrait`; and `homeless`, the empty bed drawn once at
-each pet's frame size. Adding a pet is its folder, its manifest entry and its imports.
+each pet's frame size. `laptop` is not in the pack: `client/scripts/pet-laptop.py` draws it from the pack's
+`delegating` frames, framed as the stills are, with one small laptop in each pet's own place, and slowed to
+about four seconds round (it looks up once and blinks once). Adding a pet is its folder, its manifest entry,
+its place in that script and its imports.
 
 **One drawing path.** Every cat is drawn by `ui/pets/PetSprite.tsx`. The hops, `attention` and
 `delivered` sit on a square canvas `1 + 2 × hopBleed` the frame, centred on it, so the sprite draws them
@@ -1113,7 +1130,7 @@ clips them. Moving between the nap and its feet plays the hop first (`petTransit
 way out, `going_back` on the way in. Modes: `loop` (the state's clip keeps playing: Sessions' empty
 state, the computer page, Onboarding), `once` (the header cat: a change of state or the app coming to
 the front plays the clip for whole passes of at least 2 s, then the state's still holds; a Work coming
-back done plays `delivered` once) and `still` (the picker's poses). Reduced motion, the app in the
+back done plays `delivered` once; at its laptop it goes on moving) and `still` (the picker's poses). Reduced motion, the app in the
 background, a scroll, the keyboard up or a page pushed over home hold the still.
 
 ### State map (the header cat)
@@ -1122,6 +1139,11 @@ Highest first (`core/pets/cat.ts`): no computer `homeless` (the empty bed) · of
 Brain can't start `offline` (the nap, grey, at 72 %) · connecting or Brain starting `waking` · something
 needs you `attention` · Brain's turn `working` · Workers running `delegating` · quiet `idle` (the nap).
 `delivered` plays once over whatever follows. Tapping the cat opens the computer page.
+
+**The phone's header** (owner 12-28: the cat shows the state, the state control is unchanged). The
+capsule's cat is 36 and shows Brain's turn and Workers running as one pose, `laptop` (`atLaptop`), collapsed too:
+something runs. Paws up wins over it, as in the map. It moves on only while it can be seen: the tray, the
+computer page, a sheet or a dialog (a picture shown full screen) over home hold its still as well.
 
 ## Rollout
 

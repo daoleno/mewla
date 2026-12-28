@@ -69,6 +69,13 @@ describe("turns without words are one quiet row", () => {
     expect(read(rows(stripped))).toEqual(["assistant: Two things are left.", "Ran 7 commands, read 1 file", "user: And now?"]);
   });
 
+  test("the line of a message that is only progress goes too (a Session's view has them as written)", () => {
+    const items = createChatTimeline("session")({ conversation: { events: [
+      call(10, "Settle one", 100), reply(10, "Sent back to the Worker.\n\n<!--progress-->"), call(11, "Settle two", 100), reply(11, "<!--progress-->"), call(12, "Settle three", 100), reply(12),
+    ] }, pendingUserMessages: [] } as never);
+    expect(read(items)).toEqual(["Settle one", "assistant: Sent back to the Worker.", "Ran 2 commands"]);
+  });
+
   test("a running turn shows on its own, and joins when it ends without words", () => {
     const done = [call(10, "Settle one", 100), reply(10), call(11, "Settle two", 100), reply(11)];
     const atWork = [...done, call(12, "Look at three", 0, { status: "running", tool: { kind: "command", target: "true", intent: "Look at three", status: "running" } })];

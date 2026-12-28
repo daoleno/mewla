@@ -184,7 +184,8 @@ export function providerActivitiesEqual(
       left.id === right.id &&
       left.status === right.status &&
       left.started_at === right.started_at &&
-      left.settled_at === right.settled_at,
+      left.settled_at === right.settled_at &&
+      left.aside === right.aside,
     )
   );
 }

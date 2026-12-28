@@ -40,6 +40,8 @@ export interface ProviderActivity {
   status: ProviderActivityStatus;
   started_at: string;
   settled_at?: string;
+  /** Brain is on a Work's event, not on what the person wrote: its chat does not say Working for it. */
+  aside?: boolean;
 }
 
 export interface CodexPlanStep {
@@ -117,6 +119,8 @@ export interface CodexConversationEvent {
   status?: string;
   partial?: boolean;
   transient?: boolean;
+  /** Where a Worker stands (daemon/brain/aside.go): Brain's chat leaves the row out, the Work's page has it. */
+  aside?: boolean;
   /**
    * The reply text block a message is, the same while it streams (a partial row) and once final: the row keeps one
    * identity across the swap (Brain Chat's live text).
@@ -274,6 +278,7 @@ export function normalizeProviderActivity(
       Number.isFinite(Date.parse(activity.settled_at))
         ? activity.settled_at
         : undefined,
+    ...(activity.aside === true ? { aside: true } : {}),
   };
 }
 
@@ -425,6 +430,7 @@ function normalizeCodexConversationEvent(
     work_actions: parseResultActions(event.work_actions),
     plugin_account_id: typeof event.plugin_account_id === "string" && event.plugin_account_id ? event.plugin_account_id : undefined,
     grant_permission: typeof event.grant_permission === "string" && event.grant_permission ? event.grant_permission : undefined,
+    ...(event.aside === true ? { aside: true } : {}),
     comic_json: typeof event.comic_json === "string" && event.comic_json ? event.comic_json : undefined,
     // Normalized again later (a snapshot's reconciliation): the record is then already `answered`.
     answered: event.source === "request_answered" ? parseAnsweredRequest(event.request ?? event.answered) ?? undefined : undefined,

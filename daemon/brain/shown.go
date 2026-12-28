@@ -762,9 +762,12 @@ func (s *Store) recordedWork(item Work) func(text string) (words string, this bo
 
 // brainSaidBefore is what Brain had said in Chat when the person wrote a
 // timeline row: its replies since they wrote before that, both ends of each (a
-// question stands at the end) and what its ask blocks ask. Replies up to the
+// question stands at the end) and what its ask blocks ask. One they had not
+// been shown (unseen) is not what they answer. Replies up to the
 // row quoted are left out; it returns the newest one quoted.
 func (s *Store) brainSaidBefore(seq, quoted int64, workID string) (string, int64) {
+	var wrote string
+	_ = s.db.QueryRow(`SELECT json_extract(body, '$.created_at') FROM timeline WHERE seq = ?`, seq).Scan(&wrote)
 	rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE seq < ? AND seq > ? ORDER BY seq DESC`, seq, quoted)
 	if err != nil {
 		return "", quoted
@@ -778,11 +781,7 @@ func (s *Store) brainSaidBefore(seq, quoted int64, workID string) (string, int64
 		if rows.Scan(&at, &body) != nil {
 			continue
 		}
-		var row struct {
-			Role string `json:"role"`
-			Kind string `json:"kind"`
-			Body string `json:"body"`
-		}
+		var row TimelineItem
 		if json.Unmarshal([]byte(body), &row) != nil {
 			continue
 		}
@@ -792,7 +791,7 @@ func (s *Store) brainSaidBefore(seq, quoted int64, workID string) (string, int64
 			}
 			continue
 		}
-		if text := replyForJudge(row.Body, workID); text != "" {
+		if text := replyForJudge(row.Body, workID); text != "" && !s.unseen(row, conversationTime(wrote)) {
 			said, newest = append(said, text), max(newest, at)
 		}
 	}

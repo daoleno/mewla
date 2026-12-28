@@ -21,7 +21,7 @@ import { dayKey, dayLabel, itemTime } from "./WorkThread";
 
 /** The ink of the line under a round, by how it ended. */
 const NOTE_ICON: Record<string, IconName> = { sent_back: "undo", asked: "help", accepted: "checks", waiting: "waiting" };
-const LINE_ICON: Record<string, IconName> = { you: "person", answer: "person", started: "paper-plane", delivered: "check", status: "pulse", stopped: "stop", closed: "check" };
+const LINE_ICON: Record<string, IconName> = { you: "person", answer: "person", started: "paper-plane", delivered: "check", status: "pulse", stopped: "stop", closed: "check", brain: "brain" };
 const LINE_WORD: Record<string, string> = { started: "Started", delivered: "Delivered", stopped: "Stopped", closed: "Closed" };
 
 /** What a row says: its own text, or the word for what happened. */

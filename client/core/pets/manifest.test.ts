@@ -31,6 +31,16 @@ describe("the pets", () => {
     }
   });
 
+  test("at its laptop every pet moves slowly: about four seconds round, its first frame the still that holds", () => {
+    for (const pet of PET_MANIFEST) {
+      const clip = pet.clips.laptop;
+      expect(clip.loop).toBe(true);
+      expect(clip.total_ms).toBeGreaterThanOrEqual(4_000);
+      expect(clip.delays_ms[0]).toBeGreaterThanOrEqual(1_000);
+      expect(pet.stills.laptop).toEqual({ size: clip.size, from_frame: 0 });
+    }
+  });
+
   test("a removed pet falls back to Dango; the six stay chosen", () => {
     for (const removed of ["p01", "p03", "p09", "p10", "", null, undefined]) expect(resolvePetId(removed)).toBe("p05");
     expect(resolvePetId("p13")).toBe("p13");

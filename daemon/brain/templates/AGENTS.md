@@ -20,6 +20,8 @@ First the question, short and clear on its own; then 1 to 4 short answers, each 
 
 End every reply with what you need: its asks or, when it adds none, the last line `<!--needs nothing-->`, which Mewla takes out.
 
+A message that only says where a Worker or a check stands (started, handed on, sent back, passed, retried, nothing to do) ends with the last line `<!--progress-->` instead: it stays with its Work, out of the chat. Never one that asks or reminds them of something, says someone waits for them, delivers something finished, a file or a page, tells of a failure, a loss or an open risk, corrects or answers them, or is what they asked to hear; in doubt, leave it in the chat.
+
 Each message brings the asks still open, as `a7 · 2h · question`. They stay in Needs you, so don't write them again. When the person's words answer one, or it no longer matters, settle it in that reply, with the answer or the reason:
 
 ```mewla-ask a7 settled

@@ -40,9 +40,9 @@ export const CAPSULE = {
   compactNameShare: 0.52,
   /** A name longer than this many characters takes the two lines (the mock's rule). */
   longName: 16,
-  /** Brain's: the cat (a 44 target, the still 32), "Brain" 17/600, and with two or more computers the computer's name
+  /** Brain's: the cat (a 44 target, the still 36: its laptop has to be read), "Brain" 17/600, and with two or more computers the computer's name
    * under it, 13 soft (the capsule is then 56 high). */
-  cat: { size: 32, box: 44 },
+  cat: { size: 36, box: 44 },
   brain: { size: 17, line: 22 },
   computer: { size: 13, line: 16 },
   /** In light, a 1 pt contact shadow where white meets white; in dark none. The edge is a 1 pt hairline. */

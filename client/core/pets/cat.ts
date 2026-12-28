@@ -36,6 +36,15 @@ export function catState(input: CatInput): PetState {
 }
 
 /**
+ * The phone's header cat (owner 12-28): Brain or a Worker at work is one pose, the
+ * cat behind its laptop, so it does not change its place each time Brain says a word between them. Every other state is
+ * its own: asleep when all is quiet, paws up when something waits (which wins over work), grey while offline.
+ */
+export function atLaptop(state: PetState): PetState {
+  return state === "working" || state === "delegating" ? "laptop" : state;
+}
+
+/**
  * Whether a Work came back done since the last look: a result unread now that was not before.
  * The first look (`previous` null: the app opened, the computer switched) only takes stock.
  */

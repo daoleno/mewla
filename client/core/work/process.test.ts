@@ -78,6 +78,19 @@ describe("processRows", () => {
 });
 
 describe("foldProcess", () => {
+  test("what Brain wrote on where the Work stands is among the rounds and the lines; its messages to the person are not", () => {
+    const at = (minute: number) => `2026-12-28T09:${String(minute).padStart(2, "0")}:00.000Z`;
+    const thread: WorkThreadItem[] = [
+      { id: "b1", kind: "brain", at: at(5), text: "Sent back for the missing test.", state: "progress" },
+      { id: "b2", kind: "brain", at: at(8), text: "The upload limit is live." },
+      { id: "b3", kind: "brain", at: at(20), text: "The reviewer has it.", state: "progress" },
+    ];
+    const read = (steps?: { at: string; kind: "sent_back"; text: string }[]) =>
+      processRows({ shown: steps ? ({ steps } as never) : undefined, thread, deliverables: [], live: [] }).rows.map((row) => `${row.type}:${row.type === "live" ? "" : row.text}`);
+    expect(read()).toEqual(["line:Sent back for the missing test.", "line:The reviewer has it."]);
+    expect(read([{ at: at(10), kind: "sent_back", text: "First version" }])).toEqual(["line:Sent back for the missing test.", "round:First version", "line:The reviewer has it."]);
+  });
+
   test("a short Process shows whole; a long one keeps the newest two rounds (four lines) and folds the rest under Earlier", () => {
     const rows = (n: number) => Array.from({ length: n }, (_, i) => i);
     expect(foldProcess(rows(4), "steps")).toEqual({ earlier: [], recent: [0, 1, 2, 3] });

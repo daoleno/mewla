@@ -56,6 +56,17 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 	return shown
 }
 
+// asideWhileOnEvent keeps out of the chat what Brain is writing on a Work's
+// event: whether it is for the person is known when the turn ends.
+func asideWhileOnEvent(rows []work.CodexConversationEvent, activity *work.ProviderActivity) {
+	if activity == nil || !activity.Aside {
+		return
+	}
+	for index := range rows {
+		rows[index].Aside = true
+	}
+}
+
 // sessionLiveRows are the Session's reply text blocks still being written, as
 // partial assistant rows. A reply the agent reports itself (Pi's extension)
 // is the Session's by that; one read off the gateway shows only when it
