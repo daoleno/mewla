@@ -17,7 +17,7 @@ func TestReadPage(t *testing.T) {
 		"other scripts":     {`<script>{"datePublished":"2030-03-04"}</script>`, "", ""},
 		"a day in no shape": {`<meta name="date" content="last week">`, "", ""},
 	} {
-		if day, picture := readPage([]byte(c.page)); day != c.day || picture != c.picture {
+		if day, _, picture := readPage([]byte(c.page)); day != c.day || picture != c.picture {
 			t.Errorf("%s: %q %q", name, day, picture)
 		}
 	}
@@ -74,6 +74,21 @@ func TestSameAddress(t *testing.T) {
 	}
 }
 
+func TestADayAPageWasWrittenAnewIsItsOwn(t *testing.T) {
+	const want = "2030-03-06"
+	for page, day := range map[string]string{
+		`<meta content="2030-03-06T00:00:00Z" property="article:modified_time">`:                                                                                                                                                     want,
+		`<meta property='article:modified_time' content='2030-03-06T00:00:00Z'>`:                                                                                                                                                     want,
+		`<script type="application/ld+json">{"@type":"Article","datePublished":"2028-01-02", "dateModified": "2030-03-06"}</script>`:                                                                                                 want,
+		`<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2028-01-02","dateModified":"2028-01-03","mentions":[{"@type":"NewsArticle","datePublished":"2030-03-05","dateModified":"2030-03-06"}]}</script>`: "2028-01-03",
+		`<p>"dateModified": "2030-03-06"</p>`: "",
+	} {
+		if _, anew, _ := readPage([]byte(page)); anew != day {
+			t.Errorf("%s: %q", page, anew)
+		}
+	}
+}
+
 func TestPageLinks(t *testing.T) {
 	base, _ := url.Parse("https://news.example/best")
 	got := tidy(pageText([]byte(`<a href="vote?id=7"><div></div></a><a href="https://a.example/x?b=1&amp;c=2">A thing</a> 90 points <a href="item?id=7">12&nbsp;comments</a> <a href="javascript:1">hide</a>`), base))
@@ -86,7 +101,7 @@ func TestAnArticlesDayComesBeforeThatOfWhatItIsAbout(t *testing.T) {
 	product := `<script type="application/ld+json">{"@type":"SoftwareApplication","datePublished":"2030-01-02"}</script>`
 	article := `<script type="application/ld+json">{"@graph":[{"@type":["BlogPosting"],"datePublished":"2030-03-05T00:00:00.000Z"}]}</script>`
 	for page, want := range map[string]string{product + article: "2030-03-05", article + product: "2030-03-05", product: "2030-01-02"} {
-		if day, _ := readPage([]byte(page)); day != want {
+		if day, _, _ := readPage([]byte(page)); day != want {
 			t.Errorf("%s: %s", page, day)
 		}
 	}
