@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import drawn from "./lying.json";
 import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_POSES, LYING_WAYS, lyingEnd, lyingMs, lyingPose, lyingWays } from "./lying";
 import { PET_MANIFEST } from "./manifest";
 
@@ -48,12 +49,17 @@ describe("the cat on the message box", () => {
       expect(existsSync(dir) ? readdirSync(dir).sort() : []).toEqual(files);
       // Bit's pixels come at three to a point, the others at two and a half; all are the one canvas.
       const density = pet.id === "p13" ? 3 : 2.5;
-      for (const file of files) expect([file, ...size(`${dir}/${file}`)]).toEqual([file, LYING_CANVAS.width * density, LYING_CANVAS.height * density]);
+      for (const file of files) expect([file, ...size(`${dir}/${file}`)]).toEqual([file, drawn.canvas.width * density, drawn.canvas.height * density]);
       for (const clip of [...LYING_WAYS, ...LYING_LOOPS]) expect(lyingMs(pet.id, clip)).toBeGreaterThan(0);
     }
   });
 
-  test("its head stays in its own room over the edge", () => {
+  test("it is small, its head stays in its own room over the edge, and a finger still finds it", () => {
+    const width = LYING_CANVAS.right - LYING_CANVAS.left;
+    expect(Math.round(width)).toBe(56);
     expect(LYING_CANVAS.edge).toBeLessThanOrEqual(LYING.height);
+    expect(Math.min(width, LYING.target)).toBeGreaterThanOrEqual(44);
+    // Its target ends within the dock's 8 over the row, so it takes no tap of the thread.
+    expect(LYING.target - LYING.height).toBeLessThanOrEqual(8);
   });
 });

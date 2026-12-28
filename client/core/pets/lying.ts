@@ -4,7 +4,7 @@ import drawn from "./lying.json";
 /**
  * The cat on the edge of Brain's message box (ui/home/BoxCat.tsx; Labs, Feed): what it does there, and by which drawn way
  * it gets from one pose to the next. Every picture is a whole drawing with the box's edge in it, on one canvas and at one
- * scale for all pets (`lying.json`, in points), so nothing is moved, cut or laid over it here.
+ * scale for all pets (`lying.json`, in the drawings' points), so nothing is moved, cut or laid over it here.
  */
 export type LyingPose = "rest" | "type" | "work" | "ask" | "down" | "news";
 export type LyingWay = "rest-type" | "type-rest" | "rest-work" | "work-rest" | "rest-ask" | "ask-rest" | "work-ask" | "ask-work" | "rest-down" | "down-rest" | "down-news" | "news-down";
@@ -17,8 +17,17 @@ export const LYING_LOOPS: readonly LyingLoop[] = ["rest", "work", "ask", "news"]
 export const LYING_TIMES: Record<LyingLoop, number> = { rest: 4, work: Infinity, ask: 2, news: 4 };
 export const LYING_WAYS: readonly LyingWay[] = ["rest-type", "type-rest", "rest-work", "work-rest", "rest-ask", "ask-rest", "work-ask", "ask-work", "rest-down", "down-rest", "down-news", "news-down"];
 
+/** How large it lies there, of its drawings' points: a small thing on the edge, not a figure of the page (owner 12-29). */
+const SIZE = 0.65;
+
 /** The canvas in points: its size, the edge's height on it from the top, and where the sleeping cat's body starts and ends. */
-export const LYING_CANVAS: { width: number; height: number; edge: number; left: number; right: number } = drawn.canvas;
+export const LYING_CANVAS: { width: number; height: number; edge: number; left: number; right: number } = {
+  width: drawn.canvas.width * SIZE,
+  height: drawn.canvas.height * SIZE,
+  edge: drawn.canvas.edge * SIZE,
+  left: drawn.canvas.left * SIZE,
+  right: drawn.canvas.right * SIZE,
+};
 
 /** How long each clip takes, once through. */
 export function lyingMs(pet: string, clip: LyingWay | LyingLoop): number {
@@ -27,14 +36,12 @@ export function lyingMs(pet: string, clip: LyingWay | LyingLoop): number {
 
 /** Points. */
 export const LYING = {
-  /** What it stands in above the edge: the thread ends over it, and passes under its band when the person reads back. */
-  height: 56,
-  /** The press's target over the edge: it takes nothing of the box under it. */
-  target: 48,
+  /** What it stands in above the edge: at rest the thread ends over it, and read back it passes behind it, all of it in sight. */
+  height: 37,
+  /** The press's target over the edge, up into the dock's own room over that: it takes nothing of the box under it. */
+  target: 44,
   /** From the box's end to its body: beside Send, clear of the × of what lies on the box. */
   end: 50,
-  /** The band's soft end over a peeking head. */
-  fade: 22,
 } as const;
 
 /**
