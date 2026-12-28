@@ -183,6 +183,7 @@ type Work struct {
 	ContextRef       string           `json:"context_ref,omitempty"`
 	// Question and Choices are what Brain asks the user about this Work; the
 	// slip renders the choices as buttons. A user reply clears them.
+	// QuestionAt is when it last asked, and stays when the question goes.
 	Question   string     `json:"question,omitempty"`
 	Choices    []string   `json:"choices,omitempty"`
 	QuestionAt *time.Time `json:"question_at,omitempty"`
@@ -507,6 +508,7 @@ type workRecord struct {
 	ContextRef       string           `json:"context_ref,omitempty"`
 	// Question and Choices are what Brain asks the user about this Work; the
 	// slip renders the choices as buttons. A user reply clears them.
+	// QuestionAt is when it last asked, and stays when the question goes.
 	Question   string     `json:"question,omitempty"`
 	Choices    []string   `json:"choices,omitempty"`
 	QuestionAt *time.Time `json:"question_at,omitempty"`
@@ -3964,7 +3966,7 @@ func (s *Store) projectWorkAttention(current *CurrentWork, item Work) {
 		at := item.Review.RequiredAt.UTC()
 		since = &at
 	}
-	if item.QuestionAt != nil {
+	if item.Question != "" && item.QuestionAt != nil {
 		since = cloneTimePointer(item.QuestionAt)
 	}
 	if since == nil && current.UserAction != nil {

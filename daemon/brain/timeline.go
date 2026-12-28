@@ -1077,6 +1077,12 @@ func workCardTimelineItem(workItem Work, event WorkEvent, unread bool) TimelineI
 // for one Work and says whether any card was unread: the read is the person's,
 // so the caller tells every app at once when it changed something.
 func (s *Store) MarkTimelineWorkCardsRead(workID string) (bool, error) {
+	return s.markWorkCardsRead(workID, time.Time{})
+}
+
+// markWorkCardsRead reads the Work's results that had come back by then; a
+// zero time is all of them.
+func (s *Store) markWorkCardsRead(workID string, by time.Time) (bool, error) {
 	workID = strings.TrimSpace(workID)
 	if workID == "" {
 		return false, nil
@@ -1090,7 +1096,7 @@ func (s *Store) MarkTimelineWorkCardsRead(workID string) (bool, error) {
 	changed := false
 	for index := range items {
 		item := &items[index]
-		if item.Kind != timelineKindWorkCard || item.WorkID != workID || !item.Unread {
+		if item.Kind != timelineKindWorkCard || item.WorkID != workID || !item.Unread || !by.IsZero() && item.CreatedAt.After(by) {
 			continue
 		}
 		item.Unread = false

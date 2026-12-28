@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/work"
@@ -213,7 +214,10 @@ func TestAWorksQuestionKeepsItsCard(t *testing.T) {
 	d.store.presentation.BrainWork[0].Question, d.store.presentation.BrainWork[0].QuestionAt = "Merge it?", &at
 	d.draws("asked", "[w1 at 9]")
 	d.store.presentation.BrainWork = slices.Clone(d.store.presentation.BrainWork)
-	d.store.presentation.BrainWork[0].Question = ""
+	d.store.presentation.BrainWork[0] = applyWorkQuestion(d.store.presentation.BrainWork[0], new(string), nil, nil, daySecond(60))
+	d.draws("no longer asked", "[w1 at 9]")
+	d.store.presentation.BrainWork = slices.Clone(d.store.presentation.BrainWork)
+	d.store.presentation.BrainWork[0].QuestionAt = nil // as cleared before 0.5.31
 	d.event("w1", "user.replied", 80)
 	d.settled(func(event *WorkEvent) { event.DetailsJSON = `{"question":"Merge it?"}` })
 	d.turn("w1", 81, 90)
@@ -286,22 +290,32 @@ func TestStepsOfATurnWithoutWordsLeave(t *testing.T) {
 
 // Words that carry a Work's card are its result, too: seen, it is read.
 func TestTheWordsThatCarryTheCardReadIt(t *testing.T) {
-	d := newCardDay(t)
-	d.back("w1", "session.done", 9)
-	d.turn("w1", 10, 30)
-	d.draws("the words", "end", says("end", 30, "[Upload limit](mewla://brain/work/w1)\nIt is live."+nothing))
-	unread := func() bool {
-		cards, err := d.store.readTimelineWorkCardsLocked()
-		if err != nil || len(cards) != 1 {
-			t.Fatal(cards, err)
+	for _, one := range []struct {
+		what   string
+		newer  int
+		unread bool
+	}{{"the words' own", 0, false}, {"one that came after the words", 40, true}} {
+		d := newCardDay(t)
+		d.back("w1", "session.done", 9)
+		d.turn("w1", 10, 30)
+		if one.newer > 0 {
+			d.back("w1", "session.failed", one.newer)
 		}
-		return cards[0].Unread
-	}
-	if !unread() {
-		t.Fatal("read before it was seen")
-	}
-	if changed, err := (&Service{store: d.store}).SeenTold(map[string][]string{"w1": {"end"}}); err != nil || !changed || unread() {
-		t.Errorf("seen: changed %v %v, unread %v", changed, err, unread())
+		d.chat(says("end", 30, "[Upload limit](mewla://brain/work/w1)\nIt is live."+nothing))
+		d.store.told = &toldFile{Unseen: map[string][]Told{"w1": {{At: daySecond(30), MessageID: "end"}}}, Read: map[string]time.Time{}}
+		unread := func() bool {
+			cards, err := d.store.readTimelineWorkCardsLocked()
+			if err != nil || len(cards) != 1 {
+				t.Fatal(cards, err)
+			}
+			return cards[0].Unread
+		}
+		if !unread() {
+			t.Fatal(one.what, "is read before the words are seen")
+		}
+		if changed, err := (&Service{store: d.store}).SeenTold(map[string][]string{"w1": {"end"}}); err != nil || !changed || unread() != one.unread {
+			t.Errorf("%s: changed %v %v, unread %v", one.what, changed, err, unread())
+		}
 	}
 }
 

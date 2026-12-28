@@ -256,11 +256,13 @@ func (p *chatPlaces) newsOf(about *cardFacts) (news cardNews, ok bool) {
 		}
 		mark(when)
 	}
-	if strings.TrimSpace(about.work.Question) != "" && about.work.QuestionAt != nil {
+	if about.work.QuestionAt != nil {
 		mark(*about.work.QuestionAt)
+		return news, ok
 	}
 	for _, when := range about.answered {
-		// It was asked in the turn before the answer.
+		// Before 0.5.31 an answer took QuestionAt away: it was asked in the turn
+		// before the answer.
 		for index := len(turns) - 1; index >= 0; index-- {
 			if start := p.known.list[turns[index]].start; !start.After(when) {
 				mark(start)

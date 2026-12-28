@@ -1,0 +1,6 @@
+{
+  "version": "0.5.31",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": ["Brain's chat no longer fills with a card for each step of a Worker; finished Works still show."]
+}
