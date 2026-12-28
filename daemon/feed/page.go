@@ -103,13 +103,13 @@ func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *u
 
 // readPage finds, in a page's own account of itself, the day it came out and its picture.
 func readPage(raw []byte) (published, picture string) {
-	var days []string
+	var days, others []string
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	structured := false
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
-			for _, day := range days {
+			for _, day := range append(days, others...) {
 				if day = dayOf(day); day != "" {
 					return day, picture
 				}
@@ -117,7 +117,8 @@ func readPage(raw []byte) (published, picture string) {
 			return "", picture
 		case html.TextToken:
 			if structured {
-				days = append(days, structuredDays(tokens.Text())...)
+				own, other := structuredDays(tokens.Text())
+				days, others = append(days, own...), append(others, other...)
 			}
 		case html.EndTagToken:
 			structured = false
@@ -275,13 +276,13 @@ func wordsOf(text string) []string {
 	})
 }
 
-// structuredDays are the datePublished of a page's JSON-LD, the outermost first.
-func structuredDays(raw []byte) []string {
+// structuredDays are the datePublished of a page's JSON-LD, the outermost first:
+// own the article's, others those of what it is about.
+func structuredDays(raw []byte) (own, others []string) {
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		return nil
+		return nil, nil
 	}
-	var out []string
 	level := []any{value}
 	for depth := 0; depth < 4 && len(level) > 0; depth++ {
 		var next []any
@@ -291,7 +292,11 @@ func structuredDays(raw []byte) []string {
 				next = append(next, v...)
 			case map[string]any:
 				if day, ok := v["datePublished"].(string); ok {
-					out = append(out, day)
+					if kind := strings.ToLower(fmt.Sprint(v["@type"])); strings.Contains(kind, "article") || strings.Contains(kind, "posting") || strings.Contains(kind, "report") {
+						own = append(own, day)
+					} else {
+						others = append(others, day)
+					}
 				}
 				if graph, ok := v["@graph"].([]any); ok {
 					next = append(next, graph...)
@@ -300,7 +305,7 @@ func structuredDays(raw []byte) []string {
 		}
 		level = next
 	}
-	return out
+	return own, others
 }
 
 func dayOf(text string) string {
