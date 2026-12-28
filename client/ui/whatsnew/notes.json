@@ -48,9 +48,23 @@
           "platforms": [
             "android"
           ]
+        },
+        {
+          "id": "0.5.32-results-in-feed",
+          "title": "Your digests as cards in Feed",
+          "line": "With Labs, Feed on: open a Mewla action in Calendar and set its Results to Feed.",
+          "media": {
+            "scene": "feed-cards"
+          },
+          "try": {
+            "kind": "open",
+            "target": "calendar"
+          }
         }
       ],
-      "fixes": []
+      "fixes": [
+        "In Feed, More or less of also lists what Brain learned you like: change it or take it back."
+      ]
     },
     {
       "version": "0.5.31",

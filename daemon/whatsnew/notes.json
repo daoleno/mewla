@@ -4,7 +4,9 @@
       "version": "0.5.32",
       "date": "2026-12-29",
       "highlights": [],
-      "fixes": []
+      "fixes": [
+        "In Feed, More or less of also lists what Brain learned you like: change it or take it back."
+      ]
     },
     {
       "version": "0.5.31",
