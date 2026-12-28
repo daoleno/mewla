@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageUrl } from "./sessionPage";
+import { sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageUrl } from "./sessionPage";
 
 describe("Session page", () => {
   test("its URL is the grant's path on the computer as this client reaches it", () => {
@@ -43,5 +43,45 @@ describe("where a Session page shows", () => {
     expect(sessionPageOrigin("file:///etc/passwd")).toBeNull();
     expect(sessionPageOrigin("javascript:alert(1)")).toBeNull();
     expect(sessionPageOrigin("not a url")).toBeNull();
+  });
+});
+
+describe("a page's download link", () => {
+  const page = "http://127.0.0.1:41234/session-page/abc.def/index.html";
+  const ask = (download: string, name?: unknown) => sessionPageDownload(JSON.stringify({ download, name }), page);
+
+  test("saves a file of the page as its own bytes", () => {
+    expect(ask("http://127.0.0.1:41234/session-page/abc.def/media/film%20one.mp4?v=2#t", "My film.mp4")).toEqual({
+      url: "http://127.0.0.1:41234/session-page/abc.def/media/film%20one.mp4?disposition=attachment",
+      name: "My film.mp4",
+    });
+    expect(ask("http://127.0.0.1:41234/session-page/abc.def/a.zip")?.name).toBe("file");
+  });
+
+  test("ignores what is not under the page's grant", () => {
+    for (const other of [
+      "http://127.0.0.1:41234/devices",
+      "http://127.0.0.1:41234/session-page/other.grant/film.mp4",
+      "http://127.0.0.1:41234/session-page/abc.def/../../devices",
+      "http://127.0.0.1:41235/session-page/abc.def/film.mp4",
+      "https://evil.example/session-page/abc.def/film.mp4",
+      "film.mp4",
+    ]) {
+      expect(ask(other, "x")).toBeNull();
+    }
+    expect(sessionPageDownload(JSON.stringify({ open: "https://x.example" }), page)).toBeNull();
+    expect(sessionPageDownload("not json", page)).toBeNull();
+  });
+
+  test("asks the computer how large the file is", async () => {
+    const file = { url: `${page}?disposition=attachment`, name: "film.mp4" };
+    const answer = (status: number, headers: Record<string, string>) => (async () => new Response(null, { status, headers })) as unknown as typeof fetch;
+    await expect(sessionPageFileMetadata(file, answer(200, { "content-length": "167772160", "content-type": "video/mp4" }))).resolves.toMatchObject({
+      name: "film.mp4",
+      size: 167772160,
+      contentType: "video/mp4",
+    });
+    await expect(sessionPageFileMetadata(file, answer(401, {}))).rejects.toThrow("expired");
+    await expect(sessionPageFileMetadata(file, answer(200, {}))).rejects.toThrow("how large");
   });
 });
