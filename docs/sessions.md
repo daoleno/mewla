@@ -266,6 +266,8 @@ below. Brain's cat then lies on the message box instead of in the header, and
   for less like it.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. You can tell Brain that too.
+- A site you like to read, such as Hacker News, is read as it is that day, and a
+  card can say in a few words what its discussion is about.
 - The first round is there about when you usually start. The next is made as you
   near the end, or when you pull the stream down; nothing is made while you
   don't read. A round with little worth showing is short.

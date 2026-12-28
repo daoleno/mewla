@@ -503,8 +503,10 @@ and only one of them can use the web.
 - **What is not recognized:** something private that both readings miss.
 - **Who sees the topics:** the searching runs in Claude Code, so Anthropic and
   the search it uses do.
-- **Who sees your computer:** it opens each page a card comes from, and the
-  page's picture, itself. Those sites see its address, as when you open them in
+- **Who sees your computer:** it opens each page a card comes from, the page's
+  picture, a page where people discuss it, and the front page of a site you
+  follow, such as Hacker News, itself. The address of such a front page is
+  checked like a topic, and one with a query is never used. Those sites see its address, as when you open them in
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
 - **What the web can do:** nothing but be read. Mewla marks page text as
