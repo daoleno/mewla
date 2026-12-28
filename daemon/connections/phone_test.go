@@ -15,16 +15,20 @@ type fakePhone struct {
 	change  func([]phonedata.Connected)
 	dropped int
 	forgot  int
+	off     bool
 	block   chan struct{}
 	err     error
 }
 
 func (f *fakePhone) OnChange(change func([]phonedata.Connected)) { f.change = change; change(nil) }
 func (f *fakePhone) Drop(...string)                              { f.dropped++ }
+
+// Like the real one: said again, it changes nothing.
 func (f *fakePhone) Enable(on bool) {
-	if !on {
+	if !on && !f.off {
 		f.forgot++
 	}
+	f.off = !on
 }
 func (f *fakePhone) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	if f.block != nil {

@@ -89,9 +89,16 @@ if wants app_use; then
   is 'r["today_so_far"] and any(a["app"].startswith("Mewla") and a["opened"]>=1 for a in r["days"][-1]["apps"])' "$(ask app_use '{"apps":50}')"
 fi
 picture 9-page
-for kind in $only; do
+if wants notifications && [[ "$only" == *" "* ]]; then
+  # The whole Extension at once, on the computer: the phone lets go of every kind and stays open.
+  pid="$(adb shell pidof "$pkg")"
+  ctl disconnect --id "$(account)" > /dev/null
+  for _ in 1 2 3; do adb shell input swipe 500 700 500 1900 200; done; "$PHONE" shows notifications-connect 10
+  for kind in $only; do if "$PHONE" shows "phone-$kind-state" 1; then fail "$kind is still connected on the phone"; fi; done
+  sleep 2; [[ "$(adb shell pidof "$pkg")" == "$pid" ]] || fail "Mewla ended when the computer disconnected everything"
+else for kind in $only; do
   "$PHONE" tap-scroll "phone-$kind$"; "$PHONE" tap "$kind-disconnect"; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows "$kind-connect"
-done
+done; fi
 [[ -z "$(account)" ]] || fail "the computer still has the phone connected"
 [[ ! -e "$lane/state/phone-files" ]] || fail "the files stayed on the computer"
 if wants notifications; then

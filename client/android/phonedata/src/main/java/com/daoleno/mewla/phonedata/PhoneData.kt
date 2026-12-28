@@ -177,7 +177,7 @@ object PhoneData {
     /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
     fun disconnect(name: String): JSONObject {
         val computer = synchronized(lock) { target?.daemonId } ?: return status()
-        drop(computer, name)
+        drop(computer, listOf(name))
         return status()
     }
 
@@ -282,7 +282,7 @@ object PhoneData {
             if (frame.optString("type") == "computer") return heard(computer, frame)
             if (frame.optString("type") != "disconnect") return
             val names = frame.optJSONArray("kinds") ?: return
-            for (i in 0 until names.length()) drop(computer, names.getString(i))
+            drop(computer, (0 until names.length()).map(names::getString))
         }
 
         override fun execute(request: JSONObject): JSONObject {
@@ -352,11 +352,12 @@ object PhoneData {
         if (news) onChange?.invoke()
     }
 
-    private fun drop(computer: String, name: String) {
-        if (!connections.disconnect(computer, name)) return
+    private fun drop(computer: String, names: List<String>) {
+        val gone = names.filter { connections.disconnect(computer, it) }
+        if (gone.isEmpty()) return
         Questions.recheck()
         keepOnlyWhatIsInUse()
-        Log.i(TAG, "$name disconnected")
+        Log.i(TAG, "${gone.joinToString()} disconnected")
         news()
     }
 
