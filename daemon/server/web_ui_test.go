@@ -174,7 +174,7 @@ func TestAppRoutesServeTheWebUIToPageLoadsOnly(t *testing.T) {
 		return recorder
 	}
 	const loopbackHost, loopbackRemote = "127.0.0.1:9876", "127.0.0.1:50000"
-	for _, path := range []string{"/resources", "/browser", "/friends", "/resources?tab=processes"} {
+	for _, path := range []string{"/resources", "/browser", "/friends", "/feed", "/resources?tab=processes"} {
 		response := serve(http.MethodGet, path, browserPageAccept, loopbackHost, loopbackRemote)
 		if response.Code != http.StatusOK || response.Body.String() != "<html>mewla</html>" {
 			t.Fatalf("page load %s: status=%d body=%q", path, response.Code, response.Body.String())

@@ -67,6 +67,14 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   that waits for an answer is not held. The quote is kept as the draft is; a new
   chat and Ask Brain on a Work's page drop it. A quote of a message that moved
   to its Work's page leads there.
+- **An answered question** (owner 12-28: "I can't see which is the question
+  and which the answer"): the person's message that answers an ask, picked,
+  typed or Done, or a Work's own question, is the answer alone. Over it in the
+  bubble stands the question as a reply's quote (`BubbleQuote`, the one
+  component: whose it is, the Work's title or Brain, and at most two lines); a
+  tap goes to where it was asked. Copy, Reply and an emoji take the answer, and
+  an answer edited and sent again quotes the same question. `(ask …)` and
+  `Re:` are Brain's framing and never show.
 - **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
   one row that scrolls sideways inside the composer's card, over the text. A
   picture or video is only its 64 pt thumbnail (radius 16; a video has a play

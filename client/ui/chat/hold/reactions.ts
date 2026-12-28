@@ -1,6 +1,6 @@
 import { signal, Storage } from "nsh";
 import { Reactions } from "../../../core/chat/reactions";
-import type { MessageReply } from "../../../core/timeline/types";
+import type { MessageReply, PieceReaction } from "../../../core/timeline/types";
 import { onTransport } from "../../session";
 
 /** The current computer's emoji on their way to it (core/chat/reactions.ts), and a count that moves as they change. */
@@ -15,9 +15,9 @@ onTransport((transport, server) => {
   };
 });
 
-export const emojiOn = (piece: MessageReply, kept: string): string => {
+export const emojiOn = (piece: MessageReply, kept: PieceReaction | undefined): string => {
   moved();
-  return mine?.on(piece, kept) ?? kept;
+  return mine?.on(piece, kept) ?? kept?.emoji ?? "";
 };
 
 export const react = (piece: MessageReply, text: string, emoji: string): void => mine?.react(piece, text, emoji);

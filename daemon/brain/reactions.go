@@ -21,7 +21,8 @@ import (
 
 // The person's emoji on a piece of Brain's chat (owner 12-28). It is a light
 // word, bound to the piece as a reply is, and the app draws it as a badge on
-// that piece, never as a message.
+// that piece, never as a message. One taken back stays as an empty one: an app
+// with a pick of its own knows by it that the piece was changed since.
 //
 // On words that ask the person something it goes to Brain at once, as their
 // message: a 👍 can be a yes. On anything else it costs no turn: Brain reads it
@@ -101,7 +102,6 @@ func openReactionBook(root string) (*reactionBook, error) {
 }
 
 func (b *reactionBook) saveLocked(next []reaction) error {
-	next = slices.DeleteFunc(next, func(item reaction) bool { return item.Emoji == "" && item.Told == "" })
 	if len(next) > reactionsKept {
 		next = next[len(next)-reactionsKept:]
 	}
@@ -116,24 +116,29 @@ func (b *reactionBook) saveLocked(next []reaction) error {
 	return nil
 }
 
-func (b *reactionBook) set(item reaction) (changed bool, err error) {
+// set returns when the piece was last changed, which only grows for one piece.
+func (b *reactionBook) set(item reaction) (at time.Time, changed bool, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	next := slices.Clone(b.items)
 	if at := slices.IndexFunc(next, item.same); at >= 0 {
-		if next[at].Emoji == item.Emoji {
-			return false, nil
+		before := next[at]
+		if before.Emoji == item.Emoji {
+			return before.At, false, nil
 		}
-		item.Told = next[at].Told
+		item.Told = before.Told
+		if !item.At.After(before.At.Add(time.Millisecond)) {
+			item.At = before.At.Add(time.Millisecond)
+		}
 		next = slices.Delete(next, at, at+1)
 	} else if item.Emoji == "" {
-		return false, nil
+		return time.Time{}, false, nil
 	}
 	if err := b.saveLocked(append(next, item)); err != nil {
-		return false, err
+		return time.Time{}, false, err
 	}
 	b.moved++
-	return true, nil
+	return item.At, true, nil
 }
 
 // take marks as told what Brain has not been told of (of one piece, or of all)
@@ -176,13 +181,13 @@ func (b *reactionBook) shownOn(ids map[string]bool) map[string][]work.Conversati
 	defer b.mu.Unlock()
 	var out map[string][]work.ConversationReaction
 	for _, item := range b.items {
-		if item.Emoji == "" || !ids[item.MessageID] {
+		if !ids[item.MessageID] {
 			continue
 		}
 		if out == nil {
 			out = map[string][]work.ConversationReaction{}
 		}
-		out[item.MessageID] = append(out[item.MessageID], work.ConversationReaction{Emoji: item.Emoji, Words: item.Words, WorkID: item.WorkID})
+		out[item.MessageID] = append(out[item.MessageID], work.ConversationReaction{Emoji: item.Emoji, Words: item.Words, WorkID: item.WorkID, At: item.At.UnixMilli()})
 	}
 	return out
 }
@@ -199,17 +204,19 @@ type PersonReaction struct {
 }
 
 // React puts the person's emoji on a piece of the chat, or takes it back.
-func (s *Service) React(from PersonReaction) error {
+// It returns when that piece was last changed (ConversationReaction.At), zero
+// when nothing ever stood on it.
+func (s *Service) React(from PersonReaction) (time.Time, error) {
 	if s == nil || s.store == nil || s.store.reactions == nil {
-		return errors.New("brain service is not configured")
+		return time.Time{}, errors.New("brain service is not configured")
 	}
 	on := CleanReplyTo(from.On)
 	if on == nil {
-		return errors.New("an emoji needs the message it stands on")
+		return time.Time{}, errors.New("an emoji needs the message it stands on")
 	}
 	emoji := strings.TrimSpace(from.Emoji)
 	if emoji != "" && !isEmoji(emoji) {
-		return ErrNoEmoji
+		return time.Time{}, ErrNoEmoji
 	}
 	item := reaction{MessageID: on.MessageID, From: on.From, Words: on.Words, WorkID: strings.TrimSpace(from.WorkID), Emoji: emoji, At: s.nowUTC()}
 	if on.From == "brain" {
@@ -221,15 +228,16 @@ func (s *Service) React(from PersonReaction) error {
 			item.Said = pieceSaid(text, item.Words)
 		}
 	}
-	changed, err := s.store.reactions.set(item)
+	at, changed, err := s.store.reactions.set(item)
 	if err != nil || !changed {
-		return err
+		return at, err
 	}
+	item.At = at
 	s.store.broadcastWorkChange("")
 	if s.stillAsks(item) {
 		s.afterGrace(func() { s.sayReaction(item) })
 	}
-	return nil
+	return at, nil
 }
 
 // stillAsks says whether the piece asks the person something now: an ask of

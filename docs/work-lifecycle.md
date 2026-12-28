@@ -1220,7 +1220,9 @@ it, so an app that sees no `takes_emoji` puts the quoted words in the message. A
 **Emoji.** `brain_react` (`reply_to`, `work_id`, `text` the whole piece, `emoji`,
 empty to take it back) puts the person's emoji on a piece; the row carries them as
 `reactions`, and `takes_emoji` on the Brain snapshot says this computer keeps
-them. They are in `state/reactions.json` (`brain/reactions.go`), the newest 500
+them. Each says when its piece was last changed (`at`), one taken back too (an empty
+`emoji`), and `brain_react` answers with the same `at`: an app shows its own pick
+until the thread has a word at least that new, which may be another device's. They are in `state/reactions.json` (`brain/reactions.go`), the newest 500
 pieces; a file that cannot be read is set aside as `.broken`. On a piece that asks
 the person something (an open ask or its Work's `question` written in it, or a
 question in its other words) Brain gets it after 2 s as the person's message, framed
@@ -1230,7 +1232,7 @@ means is Brain's to judge. An ask settled before that wakes nobody. It closes no
 does. On any other piece it costs no turn: the note beside Brain's next message or
 event names it once (again if that turn failed, or if the note came too late to be
 read), and says so when the words ask something. Taken back before Brain read it,
-nothing is left; after, Brain is told so the same way.
+Brain hears of neither; after, it is told so the same way.
 
 **Questions.** Brain sets `question` and up to four `choices` with
 `mewla brain work update -id <work> -status waiting -question "<q>" -choice

@@ -11,7 +11,7 @@ import (
 // brainChatUserRows is Brain chat's user rows as the phone gets them (the
 // thread's durable rows projected and annotated, as server.go and history.go
 // send them).
-func brainChatUserRows(t *testing.T, service *Service, threadID string) []struct{ id, body, workID, title string } {
+func brainChatUserRows(t *testing.T, service *Service, threadID string) []struct{ id, body, workID, title, cardID string } {
 	t.Helper()
 	items, err := service.ThreadTimelineView(threadID, 0)
 	if err != nil {
@@ -21,10 +21,10 @@ func brainChatUserRows(t *testing.T, service *Service, threadID string) []struct
 	if err := service.AnnotateWorkResultEvents(events); err != nil {
 		t.Fatal(err)
 	}
-	var out []struct{ id, body, workID, title string }
+	var out []struct{ id, body, workID, title, cardID string }
 	for _, event := range events {
 		if event.Kind == timelineKindUserMessage {
-			out = append(out, struct{ id, body, workID, title string }{event.ID, event.Body, event.WorkID, event.Title})
+			out = append(out, struct{ id, body, workID, title, cardID string }{event.ID, event.Body, event.WorkID, event.Title, event.FeedCardID})
 		}
 	}
 	return out

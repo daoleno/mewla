@@ -561,6 +561,8 @@ function isBoundedStreamingFieldDelta(
     previous.comic_json === next.comic_json &&
     previous.reply_to?.message_id === next.reply_to?.message_id &&
     previous.reply_to?.words === next.reply_to?.words &&
+    previous.reply_to?.ask_id === next.reply_to?.ask_id &&
+    previous.reply_to?.title === next.reply_to?.title &&
     sameReactions(previous.reactions, next.reactions) &&
     JSON.stringify(previous.answered) === JSON.stringify(next.answered) &&
     previous.work_wait_for === next.work_wait_for &&
