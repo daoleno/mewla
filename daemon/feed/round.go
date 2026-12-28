@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watch"
 )
 
@@ -85,8 +86,6 @@ type Input struct {
 	Asked    []Said   `json:"asked"`
 	Works    []string `json:"works"`
 	Calendar []string `json:"calendar"`
-	// Zone is where they are.
-	Zone *time.Location `json:"-"`
 	// Language overrides the one they write in.
 	Language string `json:"language,omitempty"`
 }
@@ -154,6 +153,18 @@ func (c *Cost) add(step string, usage watch.Usage) {
 	}
 }
 
+func (c *Cost) join(other Cost) {
+	c.Questions += other.Questions
+	c.Input += other.Input
+	c.CacheWrite += other.CacheWrite
+	c.CacheRead += other.CacheRead
+	c.Output += other.Output
+	c.WebSearches += other.WebSearches
+	c.Pages += other.Pages
+	c.USD += other.USD
+	c.Steps = append(c.Steps, other.Steps...)
+}
+
 // ask puts a question, counts it and reads its answer.
 func ask[T any](ctx context.Context, step string, which AskFunc, cost *Cost, system, prompt, schema string) (T, watch.Usage, error) {
 	var out T
@@ -175,9 +186,20 @@ type reading struct {
 	Names    []string `json:"names"`
 }
 
+const (
+	// planGood is how long a reading's topics are looked for: after that the
+	// person is read again.
+	planGood = 6 * time.Hour
+	// A round looks for this many topics, side by side in searches of
+	// topicsEach: one search carries all it has read along, so two short ones
+	// cost less than a long one, and take half the time.
+	topicsRound = 8
+	topicsEach  = 4
+)
+
 // Make makes one round and does not keep it: the cards, their pictures in
-// Store.Dir, and what it cost, also when it failed.
-func (m *Maker) Make(ctx context.Context, in Input) (round Round, err error) {
+// Store.Dir, and what it cost, also when it failed. zone is where the person is.
+func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err error) {
 	started := m.now()
 	round = Round{ID: started.Format("20060102T150405Z"), MadeAt: started, Cards: []Card{}}
 	defer func() { round.Cost.Seconds = int(m.now().Sub(started).Seconds()) }()
@@ -185,44 +207,30 @@ func (m *Maker) Make(ctx context.Context, in Input) (round Round, err error) {
 	if err != nil {
 		return round, err
 	}
+	round.Follows = kept.After
 	if m.Ready != nil {
 		if err := m.Ready(); err != nil {
 			return round, err
 		}
 	}
-	zone := in.Zone
 	if zone == nil {
 		zone = time.Local
 	}
 	today := started.In(zone)
-	read, _, err := ask[reading](ctx, "reading", m.Read, &round.Cost, readerSystem, readerPrompt(in, kept, today), readerSchema)
-	if err != nil {
-		return round, fmt.Errorf("reading: %w", err)
+	next := kept.Next
+	if !kept.Asked || next == nil || len(next.Lines) == 0 || started.Sub(next.At) > planGood {
+		if next, err = m.read(ctx, &round, kept, today); err != nil {
+			return round, err
+		}
 	}
-	lines, avoid, err := m.hold(ctx, &round, read)
-	if err != nil {
-		return round, fmt.Errorf("the check for private things did not finish: %w", err)
-	}
-	round.Lines = lines
-	if len(lines) == 0 || m.Find == nil {
+	round.Lines = next.Lines[:min(topicsRound, len(next.Lines))]
+	round.rest = &plan{At: next.At, Language: next.Language, Lines: next.Lines[len(round.Lines):], Avoid: next.Avoid}
+	if len(round.Lines) == 0 || m.Find == nil {
 		return round, nil
 	}
-	language := read.Language
-	if in.Language != "" {
-		language = in.Language
-	}
-	found, usage, err := ask[struct {
-		Finds []Find `json:"finds"`
-	}](ctx, "finding", m.Find, &round.Cost, finderSystem, finderPrompt(lines, avoid, kept, today), finderSchema)
-	if err != nil {
-		return round, fmt.Errorf("looking: %w", err)
-	}
-	finds := m.open(ctx, &round, found.Finds, usage.Pages, kept)
-	if finds, err = m.check(ctx, &round, finds, kept, today); err != nil {
-		return round, fmt.Errorf("checking: %w", err)
-	}
-	if len(finds) == 0 {
-		return round, nil
+	finds, err := m.lookFor(ctx, &round, next.Avoid, kept, today)
+	if err != nil || len(finds) == 0 {
+		return round, err
 	}
 	written, _, err := ask[struct {
 		Cards []struct {
@@ -230,13 +238,13 @@ func (m *Maker) Make(ctx context.Context, in Input) (round Round, err error) {
 			Headline string `json:"headline"`
 			Why      string `json:"why"`
 		} `json:"cards"`
-	}](ctx, "writing", m.Write, &round.Cost, writerSystem, writerPrompt(finds, lines, avoid, language, today), writerSchema)
+	}](ctx, "writing", m.Write, &round.Cost, writerSystem, writerPrompt(finds, round.Lines, next.Avoid, next.Language, today), writerSchema)
 	if err != nil {
 		return round, fmt.Errorf("writing: %w", err)
 	}
 	used := map[int]bool{}
 	for _, w := range written.Cards {
-		if w.Find < 1 || w.Find > len(finds) || used[w.Find] || tidy(w.Headline) == "" || tidy(w.Why) == "" {
+		if w.Find < 1 || w.Find > len(finds) || used[w.Find] || tidy(w.Headline) == "" {
 			continue
 		}
 		used[w.Find] = true
@@ -253,6 +261,89 @@ func (m *Maker) Make(ctx context.Context, in Input) (round Round, err error) {
 		}
 	}
 	return round, nil
+}
+
+// read has the person read, and what to look for held against what is private.
+func (m *Maker) read(ctx context.Context, round *Round, kept state, today time.Time) (*plan, error) {
+	in, err := m.Input(ctx)
+	if err != nil {
+		return nil, err
+	}
+	read, _, err := ask[reading](ctx, "reading", m.Read, &round.Cost, readerSystem, readerPrompt(in, kept, today), readerSchema)
+	if err != nil {
+		return nil, fmt.Errorf("reading: %w", err)
+	}
+	lines, avoid, err := m.hold(ctx, round, read)
+	if err != nil {
+		return nil, fmt.Errorf("the check for private things did not finish: %w", err)
+	}
+	return &plan{At: round.MadeAt, Language: firstOf(in.Language, read.Language), Lines: lines, Avoid: avoid}, nil
+}
+
+// lookFor looks for the round's topics, side by side, and keeps what its own page
+// says. One search of several may fail; when all do, the round does.
+func (m *Maker) lookFor(ctx context.Context, round *Round, avoid []string, kept state, today time.Time) ([]Find, error) {
+	type part struct {
+		Round
+		finds []Find
+		err   error
+	}
+	var parts []*part
+	var wait sync.WaitGroup
+	for from := 0; from < len(round.Lines); from += topicsEach {
+		lines := round.Lines[from:min(from+topicsEach, len(round.Lines))]
+		p := &part{}
+		parts = append(parts, p)
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			found, usage, err := ask[struct {
+				Finds []Find `json:"finds"`
+			}](ctx, "finding", m.Find, &p.Cost, finderSystem, finderPrompt(lines, avoid, kept, today), finderSchema)
+			if err != nil {
+				p.err = fmt.Errorf("looking: %w", err)
+				return
+			}
+			finds := m.open(ctx, &p.Round, found.Finds, usage.Pages, kept)
+			if finds, err = m.check(ctx, &p.Round, finds, kept, today); err != nil {
+				p.err = fmt.Errorf("checking: %w", err)
+				return
+			}
+			for _, find := range finds {
+				find.Topic += from
+				p.finds = append(p.finds, find)
+			}
+		}()
+	}
+	wait.Wait()
+	var finds []Find
+	var failed error
+	worked := false
+	here := map[string]bool{}
+	for _, p := range parts {
+		round.Cost.join(p.Cost)
+		round.Dropped = append(round.Dropped, p.Dropped...)
+		if p.err != nil {
+			failed = p.err
+			continue
+		}
+		worked = true
+		for _, find := range p.finds {
+			if at := sameAddress(find.URL); here[at] {
+				round.drop(find, "found twice")
+			} else {
+				here[at] = true
+				finds = append(finds, find)
+			}
+		}
+	}
+	if !worked {
+		return nil, failed
+	}
+	if failed != nil {
+		logger.Warn("one of the feed's searches failed", applog.Err(failed))
+	}
+	return finds, nil
 }
 
 // hold keeps back the topics that carry something private: a name the reader
@@ -391,7 +482,10 @@ const (
 	// notice that it needs scripts or a sign-in.
 	pageLeast = 400
 	// passageRunes is how much of a page a find is checked with.
-	passageRunes = 7000
+	passageRunes = 5000
+	// shownDays is how far back the reader and the finder are told what the
+	// feed showed.
+	shownDays = 14
 )
 
 func (r *Round) drop(find Find, why string) {
@@ -473,7 +567,7 @@ func readerPrompt(in Input, kept state, today time.Time) string {
 		said = append(said, "- "+s.At.Format(time.DateOnly)+": "+tidy(s.Text))
 	}
 	section("What they said about the feed, the latest last", said)
-	for _, card := range shownLately(kept) {
+	for _, card := range shownLately(kept, today) {
 		did := []string{}
 		for _, d := range []struct {
 			at   *time.Time
@@ -513,7 +607,7 @@ func finderPrompt(lines []Line, avoid []string, kept state, today time.Time) str
 	}
 	writeList(&b, "Not wanted", avoid)
 	var before []string
-	for _, card := range shownLately(kept) {
+	for _, card := range shownLately(kept, today) {
 		// The page's address, not the card's words: those were written from private reasons.
 		before = append(before, card.URL+" ("+card.Published+")")
 	}
@@ -545,11 +639,13 @@ func writeList(b *strings.Builder, title string, items []string) {
 	}
 }
 
-// shownLately are the cards of the last two weeks' rounds, the latest last.
-func shownLately(kept state) []Card {
+// shownLately are the cards of the last two weeks, the latest last.
+func shownLately(kept state, today time.Time) []Card {
 	var out []Card
-	for _, round := range kept.Rounds[max(0, len(kept.Rounds)-14):] {
-		out = append(out, round.Cards...)
+	for _, round := range kept.Rounds {
+		if round.MadeAt.After(today.AddDate(0, 0, -shownDays)) {
+			out = append(out, round.Cards...)
+		}
 	}
 	return out
 }

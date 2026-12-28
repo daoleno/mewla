@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ var noon = time.Date(2030, 3, 6, 12, 0, 0, 0, time.UTC)
 
 // agent answers a step with JSON and keeps what it was asked.
 type agent struct {
+	mu     sync.Mutex
 	answer string
 	err    error
 	usage  watch.Usage
@@ -23,7 +27,9 @@ type agent struct {
 }
 
 func (a *agent) ask(_ context.Context, _, prompt, _ string) (json.RawMessage, watch.Usage, error) {
-	a.asked, a.calls = prompt, a.calls+1
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked, a.calls = a.asked+prompt, a.calls+1
 	return json.RawMessage(a.answer), a.usage, a.err
 }
 
@@ -62,15 +68,20 @@ func newRig(t *testing.T) *rig {
 			}
 			return Page{}, errors.New("HTTP 403")
 		},
-		Input: func(context.Context) (Input, error) { return Input{}, nil },
-		Now:   func() time.Time { return noon },
+		Input: func(context.Context) (Input, error) {
+			return Input{Notes: []Note{{"profile.md", "Works at " + secretName}}}, nil
+		},
+		Now: func() time.Time { return noon },
 	}
 	return r
 }
 
 func (r *rig) make(t *testing.T) Round {
 	t.Helper()
-	round, err := r.Make(t.Context(), Input{Notes: []Note{{"profile.md", "Works at " + secretName}}, Zone: time.UTC})
+	for _, a := range []*agent{r.read, r.hold, r.find, r.check, r.write} {
+		a.asked = ""
+	}
+	round, err := r.Make(t.Context(), time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +127,7 @@ func TestATopicWithSomethingPrivateNeverReachesTheWeb(t *testing.T) {
 	}
 	r := newRig(t)
 	r.hold.err = errors.New("no answer")
-	if _, err := r.Make(t.Context(), Input{Zone: time.UTC}); err == nil || r.find.calls != 0 {
+	if _, err := r.Make(t.Context(), time.UTC); err == nil || r.find.calls != 0 {
 		t.Errorf("unchecked topics went: %v", err)
 	}
 }
@@ -159,7 +170,7 @@ func TestACardMustHoldOnItsOwnPage(t *testing.T) {
 
 func TestACardIsNotShownTwice(t *testing.T) {
 	r := newRig(t)
-	if err := r.Store.add(r.make(t)); err != nil {
+	if err := r.Store.Keep(r.make(t)); err != nil {
 		t.Fatal(err)
 	}
 	if again := r.make(t); len(again.Cards) != 0 {
@@ -174,7 +185,7 @@ func TestAPageThatHasNoDayOfItsOwnComesBackOnlyWithNews(t *testing.T) {
 	const url = "https://kettles.example/4"
 	r := newRig(t)
 	r.pages[url] = Page{Text: r.pages[url].Text}
-	if err := r.Store.add(r.make(t)); err != nil {
+	if err := r.Store.Keep(r.make(t)); err != nil {
 		t.Fatal(err)
 	}
 	if again := r.make(t); len(again.Cards) != 0 {
@@ -207,12 +218,14 @@ func TestWhenARoundIsDue(t *testing.T) {
 		"before the usual start":    {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 29), false},
 		"half an hour before":       {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 30), true},
 		"the last one not seen":     {state{Enabled: true, Rounds: round(at(2, 7, 30), false)}, at(6, 9, 0), false},
+		"its end not reached":       {state{Enabled: true, Rounds: append(round(at(5, 7, 30), true), Round{MadeAt: at(5, 9, 0), Follows: "x"})}, at(6, 7, 30), true},
 		"one a day":                 {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(6, 20, 0), false},
 		"the night is the same day": {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(7, 3, 59), false},
 		"asked for, seen or not":    {state{Enabled: true, Asked: true, Rounds: round(at(6, 7, 30), false)}, at(6, 9, 0), true},
 		"failed just now":           {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 0), false},
 		"failed an hour ago":        {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 30), true},
 		"failed twice today":        {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(6, 23, 0), false},
+		"failed, asked for":         {state{Enabled: true, Asked: true, FailedAt: &failed, Failures: 2}, at(6, 7, 31), true},
 		"failed twice yesterday":    {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(7, 7, 30), true},
 	} {
 		if got := c.kept.due(c.now, time.UTC, usual); got != c.want {
@@ -276,13 +289,13 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 		}
 	}
 	// A saved card outlives the days the feed goes back; one that is not goes.
-	for range roundsKept + 3 {
-		if err := r.Store.add(Round{ID: "later", MadeAt: noon, Cards: []Card{{ID: "fc-x"}}}); err != nil {
+	for day := range daysKept + 3 {
+		if err := r.Store.Keep(Round{ID: "later", MadeAt: noon.AddDate(0, 0, day+1), Cards: []Card{{ID: "fc-x"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	kept, _ := r.Store.now()
-	if _, err := r.Store.Card(card); err != nil || len(kept.Rounds) != roundsKept+1 {
+	if _, err := r.Store.Card(card); err != nil || len(kept.Rounds) != daysKept+2 {
 		t.Errorf("%v, %d rounds", err, len(kept.Rounds))
 	}
 	// Off shows nothing and tells Brain nothing.
@@ -291,6 +304,125 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	}
 	if view, _ := r.View(); view.Enabled || len(view.Rounds) != 0 || len(view.Said) != 0 {
 		t.Errorf("%+v", view)
+	}
+}
+
+// many is a reading of n topics, of which each search finds one thing.
+func (r *rig) many(n int) {
+	var lines, goes, holds []string
+	for i := range n {
+		lines = append(lines, fmt.Sprintf(`{"topic":"Topic %d","because":"b"}`, i+1))
+		goes = append(goes, fmt.Sprintf(`{"line":%d,"may_go":true,"why":""}`, i+1))
+	}
+	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[` + strings.Join(lines, ",") + `]}`
+	r.hold.answer = `{"lines":[` + strings.Join(goes, ",") + `]}`
+	for i := range 4 {
+		holds = append(holds, fmt.Sprintf(`{"find":%d,"headline":"H","why":""}`, i+1))
+	}
+	r.write.answer = `{"cards":[` + strings.Join(holds, ",") + `]}`
+	var count int
+	r.Find = func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
+		r.find.mu.Lock()
+		defer r.find.mu.Unlock()
+		count++
+		at := fmt.Sprintf("https://kettles.example/n%d", count)
+		r.pages[at] = r.pages["https://kettles.example/4"]
+		r.find.asked, r.find.calls = r.find.asked+prompt, r.find.calls+1
+		return json.RawMessage(strings.Replace(r.find.answer, "https://kettles.example/4", at, 1)), watch.Usage{CostUSD: 1}, nil
+	}
+}
+
+func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
+	r := newRig(t)
+	r.many(topicsRound + 2)
+	if err := r.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	look := func() { t.Helper(); r.look(t.Context(), func() []time.Time { return nil }, time.UTC) }
+	look()
+	kept, _ := r.Store.now()
+	first := kept.Rounds[0]
+	if r.find.calls != topicsRound/topicsEach || len(first.Cards) != 2 || first.Cards[0].Why != "" || first.Cost.USD != 2 || strings.Contains(r.find.asked, "Topic 9") {
+		t.Fatalf("%d searches, %+v", r.find.calls, first)
+	}
+	if err := r.More(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(time.Minute) }
+	look()
+	kept, _ = r.Store.now()
+	if len(kept.Rounds) != 2 || r.read.calls != 1 || r.hold.calls != 1 || !strings.Contains(r.find.asked, "Topic 10") || kept.Rounds[1].Follows != first.ID {
+		t.Fatalf("read %d times, rounds %+v", r.read.calls, kept.Rounds)
+	}
+	// Nobody asks twice for what follows the same round, nor in vain.
+	if err := r.More(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	look()
+	if kept, _ = r.Store.now(); len(kept.Rounds) != 2 {
+		t.Fatalf("%d rounds", len(kept.Rounds))
+	}
+	// The topics are used up: the next round reads the person again; so does one after they said something.
+	if err := r.More(kept.Rounds[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
+	look()
+	if err := r.Store.Say("Less of topic one", noon); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ = r.Store.now(); r.read.calls != 2 || kept.Next != nil {
+		t.Errorf("read %d times, next %+v", r.read.calls, kept.Next)
+	}
+	if err := r.More("none"); !errors.Is(err, ErrNotFound) {
+		t.Error(err)
+	}
+	_ = r.Set(false)
+	if err := r.More(first.ID); !errors.Is(err, ErrOff) {
+		t.Error(err)
+	}
+}
+
+func TestAnEmptyEndIsNotAskedForOverAndOver(t *testing.T) {
+	r := newRig(t)
+	_ = r.Set(true)
+	_ = r.Store.Keep(Round{ID: "a", MadeAt: noon, Cards: []Card{{ID: "fc-a"}}})
+	_ = r.Store.Keep(Round{ID: "b", MadeAt: noon, Follows: "a"})
+	for after, want := range map[time.Duration]bool{time.Minute: false, emptyWait: true} {
+		if asked, err := r.Store.AskMore("a", noon.Add(after)); err != nil || asked != want {
+			t.Errorf("after %v: %v %v", after, asked, err)
+		}
+		_ = r.Store.change(func(kept *state) error { kept.Asked = false; return nil })
+	}
+}
+
+func TestOneSearchOfTwoFails(t *testing.T) {
+	r := newRig(t)
+	r.many(topicsRound)
+	works, calls := r.Find, 0
+	var mu sync.Mutex
+	r.Find = func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		mu.Unlock()
+		if first {
+			return nil, watch.Usage{CostUSD: 1}, errors.New("cut off")
+		}
+		return works(ctx, system, prompt, schema)
+	}
+	if round := r.make(t); len(round.Cards) != 1 || round.Cost.USD != 2 {
+		t.Errorf("%+v", round)
+	}
+}
+
+func TestTheStreamsOrder(t *testing.T) {
+	var got []string
+	for _, round := range inOrder([]Round{{ID: "yesterday"}, {ID: "today"}, {ID: "more", Follows: "today"}, {ID: "pulled"}, {ID: "evenmore", Follows: "more"}, {ID: "orphan", Follows: "gone"}}) {
+		got = append(got, round.ID)
+	}
+	if !slices.Equal(got, []string{"orphan", "pulled", "today", "more", "evenmore", "yesterday"}) {
+		t.Error(got)
 	}
 }
 
@@ -329,7 +461,7 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 func TestNothingIsAskedWhenTheRoundCouldNotBeFinished(t *testing.T) {
 	r := newRig(t)
 	r.Ready = func() error { return errors.New("no agent here gets the web") }
-	if _, err := r.Make(t.Context(), Input{Zone: time.UTC}); err == nil || r.read.calls != 0 {
+	if _, err := r.Make(t.Context(), time.UTC); err == nil || r.read.calls != 0 {
 		t.Errorf("%v, read %d times", err, r.read.calls)
 	}
 }

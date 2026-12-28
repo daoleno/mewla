@@ -2,6 +2,7 @@ package feed
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -11,13 +12,15 @@ import (
 type View struct {
 	Enabled bool `json:"enabled"`
 	// Making: a round is being made now. Trouble is why the last try failed.
-	Making  bool        `json:"making,omitempty"`
+	Making bool `json:"making,omitempty"`
+	// After is the round the one being made goes on from; empty: it comes on top.
+	After   string      `json:"after,omitempty"`
 	Trouble string      `json:"trouble,omitempty"`
 	Rounds  []RoundView `json:"rounds"`
 	Said    []Said      `json:"said,omitempty"`
 }
 
-// RoundView is one day's cards.
+// RoundView is one round's cards.
 type RoundView struct {
 	ID     string     `json:"id"`
 	MadeAt time.Time  `json:"made_at"`
@@ -29,7 +32,7 @@ type RoundView struct {
 type CardView struct {
 	ID        string `json:"id"`
 	Headline  string `json:"headline"`
-	Why       string `json:"why"`
+	Why       string `json:"why,omitempty"`
 	URL       string `json:"url"`
 	Source    string `json:"source"`
 	Published string `json:"published"`
@@ -40,7 +43,37 @@ type CardView struct {
 	Less      bool   `json:"less,omitempty"`
 }
 
-// View is the feed now, the latest round first. Off, it is only that.
+// inOrder are the rounds as they are read: the latest first, each followed by
+// the ones that go on from it.
+func inOrder(rounds []Round) []Round {
+	next := map[string][]Round{}
+	here := map[string]bool{}
+	for _, round := range rounds {
+		here[round.ID] = true
+	}
+	var tops []Round
+	for _, round := range rounds {
+		if here[round.Follows] && round.Follows != round.ID {
+			next[round.Follows] = append(next[round.Follows], round)
+		} else {
+			tops = append(tops, round)
+		}
+	}
+	var out []Round
+	var put func(Round)
+	put = func(round Round) {
+		out = append(out, round)
+		for _, follows := range next[round.ID] {
+			put(follows)
+		}
+	}
+	for _, round := range slices.Backward(tops) {
+		put(round)
+	}
+	return out
+}
+
+// View is the feed now, as it is read. Off, it is only that.
 func (m *Maker) View() (View, error) {
 	kept, err := m.Store.now()
 	view := View{Enabled: kept.Enabled, Rounds: []RoundView{}}
@@ -48,11 +81,12 @@ func (m *Maker) View() (View, error) {
 		return view, err
 	}
 	view.Making, view.Said = m.Making(), kept.Said
-	if !view.Making {
+	if view.Making {
+		view.After = kept.After
+	} else {
 		view.Trouble = kept.Trouble
 	}
-	for i := len(kept.Rounds) - 1; i >= 0; i-- {
-		round := kept.Rounds[i]
+	for _, round := range inOrder(kept.Rounds) {
 		if len(round.Cards) == 0 {
 			continue
 		}
@@ -92,4 +126,4 @@ func Discussed(message string) string {
 
 // BrainLine is what Brain is told of the feed, with every message, while it is
 // on. While it is off nothing Brain reads says that it exists.
-const BrainLine = "The feed is on: a few cards a day about the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say (mewla feed --help)."
+const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say (mewla feed --help)."

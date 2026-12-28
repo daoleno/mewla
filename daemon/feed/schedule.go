@@ -22,7 +22,10 @@ const (
 	// failedWait is how long after a round that failed another is tried, once
 	// a day: a round that fails may have cost as much as one that does not.
 	failedWait = time.Hour
-	roundTime  = 15 * time.Minute
+	// emptyWait is how long after a round that found nothing the next goes on
+	// from the same place.
+	emptyWait = time.Hour
+	roundTime = 15 * time.Minute
 )
 
 // dayOfFeed is the day a moment belongs to, as its midnight.
@@ -57,25 +60,30 @@ func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Dura
 	return starts[len(starts)/2]
 }
 
-// due says whether a round is to be made now: once a day, before the person
-// usually starts, and not while they have not looked at the last one.
+// due says whether a round is to be made now: one that was asked for, or the
+// day's own, before the person usually starts and not while they have not
+// looked at the last one.
 func (s state) due(now time.Time, zone *time.Location, usual func() time.Duration) bool {
 	if !s.Enabled {
 		return false
+	}
+	if s.Asked {
+		return true
 	}
 	today := dayOfFeed(now, zone)
 	failedToday := s.FailedAt != nil && !dayOfFeed(*s.FailedAt, zone).Before(today)
 	if failedToday && (s.Failures > 1 || now.Sub(*s.FailedAt) < failedWait) {
 		return false
 	}
-	if s.Asked {
-		return true
-	}
-	if len(s.Rounds) > 0 {
-		last := s.Rounds[len(s.Rounds)-1]
+	for _, last := range slices.Backward(s.Rounds) {
+		if last.Follows != "" {
+			// Made because they read: how far they got in it says nothing of today.
+			continue
+		}
 		if last.SeenAt == nil || !dayOfFeed(last.MadeAt, zone).Before(today) {
 			return false
 		}
+		break
 	}
 	return !now.Before(today.Add(max(usual()-lead, dayBegins)))
 }
@@ -118,12 +126,7 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		m.changed()
 	}()
 	m.changed()
-	in, err := m.Input(ctx)
-	var round Round
-	if err == nil {
-		in.Zone = zone
-		round, err = m.Make(ctx, in)
-	}
+	round, err := m.Make(ctx, zone)
 	if !m.Store.Enabled() {
 		// Switched off meanwhile: what was made of it goes too.
 		m.Store.forget(round.Cards)
@@ -140,10 +143,16 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		}
 		return
 	}
-	logger.Info("the feed made a round", "cards", len(round.Cards), "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
+	small := 0
+	for _, card := range round.Cards {
+		if card.Why == "" {
+			small++
+		}
+	}
+	logger.Info("the feed made a round", "cards", len(round.Cards), "small", small, "follows", round.Follows, "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
 		"input", round.Cost.Input, "cache_write", round.Cost.CacheWrite, "cache_read", round.Cost.CacheRead, "output", round.Cost.Output,
 		"usd", round.Cost.USD, "seconds", round.Cost.Seconds)
-	if err := m.Store.add(round); err != nil {
+	if err := m.Store.Keep(round); err != nil {
 		logger.Error("the feed cannot be kept", applog.Err(err))
 	}
 }
@@ -171,7 +180,22 @@ func (m *Maker) Set(on bool) error {
 	return nil
 }
 
-// Again has a round made now, seen or not.
+// More has the round made that goes on from after, whose end the person nears.
+func (m *Maker) More(after string) error {
+	if !m.Store.Enabled() {
+		return ErrOff
+	}
+	if m.Making() {
+		return nil
+	}
+	asked, err := m.Store.AskMore(after, m.now())
+	if asked {
+		m.nudge()
+	}
+	return err
+}
+
+// Again has a round made now, on top, seen or not.
 func (m *Maker) Again() error {
 	if !m.Store.Enabled() {
 		return ErrOff

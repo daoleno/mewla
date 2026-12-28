@@ -1,8 +1,10 @@
-// Package feed makes a few cards a day about things out in the world that
-// matter to the person (Settings, Labs, Feed; off by default).
+// Package feed makes a stream of things out in the world that matter to the
+// person (Settings, Labs, Feed; off by default).
 //
-// The person's own agent makes them on this computer, in three questions that
-// do not see the same things. The reader sees what Brain knows of the person
+// It is made in rounds, as it is read: one ready when the person usually
+// starts, the next when they near the end of it or ask for one. The person's
+// own agent makes them on this computer, in questions that do not see the
+// same things. The reader sees what Brain knows of the person
 // and has no web; it says what to look for, in words a stranger may read. The
 // holder and a check of names keep back what is private all the same. The
 // finder has the web and only those lines: no search word and no address can
@@ -31,9 +33,11 @@ var logger = applog.Component("feed")
 type Card struct {
 	ID       string `json:"id"`
 	Headline string `json:"headline"`
-	Why      string `json:"why"`
-	URL      string `json:"url"`
-	Source   string `json:"source"`
+	// Why is what it means for the person; empty on a small one, whose
+	// headline tells it all.
+	Why    string `json:"why,omitempty"`
+	URL    string `json:"url"`
+	Source string `json:"source"`
 	// Published is the day it came out (YYYY-MM-DD): the page's own word, else
 	// the finder's reading of it.
 	Published string `json:"published"`
@@ -59,7 +63,10 @@ type Round struct {
 	MadeAt time.Time `json:"made_at"`
 	// SeenAt is when the person first looked at it; until then none is made.
 	SeenAt *time.Time `json:"seen_at,omitempty"`
-	Cards  []Card     `json:"cards"`
+	// Follows is the round this one goes on from: the person had come near its
+	// end. Without it a round goes on top.
+	Follows string `json:"follows,omitempty"`
+	Cards   []Card `json:"cards"`
 	// Lines are what was looked for, Held what was kept back for being
 	// private, Dropped the cards that did not hold and why.
 	Lines   []Line `json:"lines,omitempty"`
@@ -67,6 +74,18 @@ type Round struct {
 	Dropped []Drop `json:"dropped,omitempty"`
 	// Cost is what the round took.
 	Cost Cost `json:"cost"`
+
+	// rest is what of the reading is still to be looked for.
+	rest *plan
+}
+
+// plan is a reading's topics that no round has looked for yet, checked for
+// private things already: the next rounds of the day are made of them.
+type plan struct {
+	At       time.Time `json:"at"`
+	Language string    `json:"language"`
+	Lines    []Line    `json:"lines"`
+	Avoid    []string  `json:"avoid,omitempty"`
 }
 
 // Held is a line that did not leave this computer, and what it carried.
@@ -117,16 +136,19 @@ type state struct {
 	Enabled bool    `json:"enabled"`
 	Rounds  []Round `json:"rounds,omitempty"`
 	Said    []Said  `json:"said,omitempty"`
-	// Asked: the person asked for a round now. FailedAt, Failures and Trouble are the tries since the last that worked.
+	// Next are the topics left for the next round.
+	Next *plan `json:"next,omitempty"`
+	// Asked: a round is wanted now, going on from the round After, or on top. FailedAt, Failures and Trouble are the tries since the last that worked.
 	Asked    bool       `json:"asked,omitempty"`
+	After    string     `json:"after,omitempty"`
 	FailedAt *time.Time `json:"failed_at,omitempty"`
 	Failures int        `json:"failures,omitempty"`
 	Trouble  string     `json:"trouble,omitempty"`
 }
 
 const (
-	// roundsKept is how far back the feed goes; a saved card stays.
-	roundsKept = 30
+	// daysKept is how far back the feed goes; a saved card stays.
+	daysKept = 30
 	// saidKept is how many things said about the feed the reader is given.
 	saidKept = 40
 	maxSaid  = 600
@@ -291,6 +313,8 @@ func (s *Store) Say(text string, at time.Time) error {
 	}
 	return s.change(func(kept *state) error {
 		kept.Said = append(kept.Said, Said{At: at, Text: text})
+		// What was still to be looked for was chosen without it.
+		kept.Next = nil
 		if over := len(kept.Said) - saidKept; over > 0 {
 			kept.Said = slices.Delete(kept.Said, 0, over)
 		}
@@ -301,27 +325,60 @@ func (s *Store) Say(text string, at time.Time) error {
 // Unsay takes back something said, by its place in Said.
 func (s *Store) Unsay(at time.Time) error {
 	return s.change(func(kept *state) error {
+		kept.Next = nil
 		kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool { return said.At.Equal(at) })
 		return nil
 	})
 }
 
-// Ask has the next look make a round, seen or not.
+// Ask has the next look make a round on top, seen or not.
 func (s *Store) Ask() error {
-	return s.change(func(kept *state) error { kept.Asked, kept.FailedAt, kept.Failures = true, nil, 0; return nil })
+	return s.change(func(kept *state) error {
+		kept.Asked, kept.After, kept.FailedAt, kept.Failures = true, "", nil, 0
+		return nil
+	})
 }
 
-// add keeps a round that was made, and forgets old ones with their pictures.
-func (s *Store) add(round Round) error {
+// AskMore has the next look make the round that goes on from after, whose end
+// the person is near; it says whether one is to come. None is when another
+// goes on from it already, when the last one came back empty a while ago, or
+// when making one just failed (Ask tries again).
+func (s *Store) AskMore(after string, at time.Time) (asked bool, err error) {
+	err = s.change(func(kept *state) error {
+		if !kept.Enabled || kept.Asked || kept.FailedAt != nil && at.Sub(*kept.FailedAt) < failedWait {
+			return nil
+		}
+		index := slices.IndexFunc(kept.Rounds, func(round Round) bool { return round.ID == after })
+		if index < 0 {
+			return ErrNotFound
+		}
+		for _, round := range kept.Rounds {
+			if round.Follows == after && (len(round.Cards) > 0 || at.Sub(round.MadeAt) < emptyWait) {
+				return nil
+			}
+		}
+		asked, kept.Asked, kept.After = true, true, after
+		return nil
+	})
+	return asked, err
+}
+
+// Keep keeps a round that was made, and forgets old ones with their pictures.
+func (s *Store) Keep(round Round) error {
 	var gone []Card
 	err := s.change(func(kept *state) error {
-		kept.Asked, kept.FailedAt, kept.Failures, kept.Trouble = false, nil, 0, ""
+		kept.Asked, kept.After, kept.FailedAt, kept.Failures, kept.Trouble = false, "", nil, 0, ""
+		kept.Next = round.rest
 		if len(round.Cards) == 0 {
 			// There is nothing of it to look at.
 			round.SeenAt = &round.MadeAt
 		}
 		kept.Rounds = append(kept.Rounds, round)
-		for r := 0; r < len(kept.Rounds)-roundsKept; r++ {
+		old := func(r Round) bool { return r.MadeAt.Before(round.MadeAt.AddDate(0, 0, -daysKept)) }
+		for r := range kept.Rounds {
+			if !old(kept.Rounds[r]) {
+				continue
+			}
 			kept.Rounds[r].Cards = slices.DeleteFunc(kept.Rounds[r].Cards, func(card Card) bool {
 				if card.SavedAt == nil {
 					gone = append(gone, card)
@@ -329,12 +386,7 @@ func (s *Store) add(round Round) error {
 				return card.SavedAt == nil
 			})
 		}
-		old := len(kept.Rounds) - roundsKept
-		index := -1
-		kept.Rounds = slices.DeleteFunc(kept.Rounds, func(round Round) bool {
-			index++
-			return index < old && len(round.Cards) == 0
-		})
+		kept.Rounds = slices.DeleteFunc(kept.Rounds, func(r Round) bool { return old(r) && len(r.Cards) == 0 })
 		return nil
 	})
 	if err != nil {
@@ -355,7 +407,7 @@ func (s *Store) forget(cards []Card) {
 
 func (s *Store) failed(why string, at time.Time) error {
 	return s.change(func(kept *state) error {
-		kept.FailedAt, kept.Trouble = &at, why
+		kept.FailedAt, kept.Trouble, kept.Asked, kept.After = &at, why, false, ""
 		kept.Failures++
 		return nil
 	})
