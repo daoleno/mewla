@@ -217,7 +217,9 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	}
 	today := started.In(zone)
 	if u.Plan == nil {
-		if next := kept.Next; kept.Asked && next != nil && len(next.Lines) > 0 && started.Sub(next.At) <= planGood {
+		// What was left of the last reading is for going on from it. A round on
+		// top is of the person as they are now, and of the best for them.
+		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && started.Sub(next.At) <= planGood {
 			u.Plan = next
 		} else if err := m.read(ctx, u, kept, today); err != nil {
 			return round, err
