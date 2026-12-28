@@ -1,10 +1,11 @@
-import { Image, Text, untracked, View } from "nsh";
+import { Image, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { feedForm, feedSourceLine, type FeedCard, type FeedTalk } from "../../core/feed/feed";
 import { createPicture, type PictureLoader } from "../chat/ChatImage";
 import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { PRESS, PRESSED } from "../kit/press";
 import { Shimmer } from "../kit/Shimmer";
+import { Icon } from "../kit/Icon";
 import { ActionButton } from "../more/friends/parts";
 import { lessLike, openSource, saveCard, shareCard } from "./state";
 
@@ -27,12 +28,12 @@ function CardPicture(props: { card: () => FeedCard; load?: PictureLoader; class:
  * One thing in the stream, on the card Friends' posts have: its picture large over its words, its words alone, or a line of its own
  * (`feedForm`). A tap opens its page; what the person can do stands under it, and what they and Brain said about it too.
  */
-export function StreamCard(props: { card: () => FeedCard; load?: PictureLoader; talk: () => FeedTalk[]; working: () => boolean; links: TextLinks; onDiscuss: (card: FeedCard) => void }) {
+export function StreamCard(props: { card: () => FeedCard; load?: PictureLoader; talk: () => FeedTalk[]; working: () => boolean; links: TextLinks; onDiscuss: (card: FeedCard) => void; place: (at: "card" | "talk", node: ViewRef | null) => void }) {
   const card = props.card;
   const form = () => feedForm(card());
   const source = () => <Text class="text-caption text-muted-foreground line-clamp-1">{feedSourceLine(card())}</Text>;
   return (
-    <View testID={`feed-card-${untracked(card).id}`} class="mx-4 mb-3 rounded-(--radius-group) bg-card px-4 pb-3 pt-4">
+    <View testID={`feed-card-${untracked(card).id}`} ref={(node) => props.place("card", node)} class="mx-4 mb-3 rounded-(--radius-group) bg-card px-4 pb-3 pt-4">
       <If when={!card().less} else={
         <View class="-my-2 min-h-[44px] flex-row items-center">
           <Text class="flex-1 text-sub text-muted-foreground">Less like this</Text>
@@ -68,11 +69,20 @@ export function StreamCard(props: { card: () => FeedCard; load?: PictureLoader; 
           <If when={props.talk().length}>
             <View testID={`feed-talk-${untracked(card).id}`} class="gap-2.5 pb-1 pt-3">
               <Each of={props.talk()} key={(one) => one.id}>{(one: () => FeedTalk, index: () => number) => (
-                <>
-                  <View class="max-w-[85%] self-end rounded-(--radius-bubble) bg-muted px-4 py-3"><Text class="text-body text-foreground">{one().text}</Text></View>
-                  <Each of={one().replies} key={(reply) => reply.id}>{(reply) => <LinkedText text={reply().text} links={props.links} class="text-body text-foreground" />}</Each>
+                <View ref={(node) => props.place("talk", node)} class="gap-2.5">
+                  {/* A stop of its own for a screen reader, and so is each answer: together they were read in one breath with the card. */}
+                  <View testID="feed-talk-question" accessible accessibilityLabel={`You: ${[one().text, ...one().files].filter(Boolean).join(", ")}`} class="gap-2.5">
+                    <Each of={one().files} key={(_, at) => at}>{(file) => (
+                      <View testID="feed-talk-file" class="max-w-[85%] flex-row items-center gap-1.5 self-end">
+                        <Icon name="attach" size={14} tone="soft" />
+                        <Text class="shrink text-caption text-muted-foreground line-clamp-1">{file()}</Text>
+                      </View>
+                    )}</Each>
+                    <If when={one().text}><View class="max-w-[85%] self-end rounded-(--radius-bubble) bg-muted px-4 py-3"><Text class="text-body text-foreground">{one().text}</Text></View></If>
+                  </View>
+                  <Each of={one().replies} key={(reply) => reply.id}>{(reply) => <View testID="feed-talk-answer" accessible><LinkedText text={reply().text} links={props.links} class="text-body text-foreground" /></View>}</Each>
                   <If when={!one().replies.length && props.working() && index() === props.talk().length - 1}><Shimmer text={() => "Working"} class="text-sub" /></If>
-                </>
+                </View>
               )}</Each>
             </View>
           </If>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedForm, feedNearEnd, feedNew, feedResult, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
+import { feedCostLine, feedForm, feedNearEnd, feedNew, feedResult, feedReveal, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; follows?: string; cards: object[] };
@@ -75,8 +75,21 @@ describe("the feed", () => {
 
   test("what was said about a card stands with it: their words, and Brain's until their next", () => {
     const rows = [message("1", "user", "Is it sold here?", "a"), message("2", "assistant", "Yes."), message("3", "assistant", "From March."), message("4", "user", "Thanks"), message("5", "assistant", "Sure."), message("6", "user", "And there?", "b")];
-    expect(feedTalk(rows, "a")).toEqual([{ id: "1", text: "Is it sold here?", replies: [{ id: "2", text: "Yes." }, { id: "3", text: "From March." }] }]);
+    expect(feedTalk(rows, "a")).toEqual([{ id: "1", text: "Is it sold here?", files: [], replies: [{ id: "2", text: "Yes." }, { id: "3", text: "From March." }] }]);
     expect(feedTalk(rows, "c")).toEqual([]);
+    const sent = { ...message("7", "user", "", "a"), attachments: [{ name: "plan.pdf" }] } as TimelineItem;
+    expect(feedTalk([sent], "a")).toEqual([{ id: "7", text: "", files: ["plan.pdf"], replies: [] }]);
+  });
+
+  test("the stream moves only for what is hidden: to its end, or to the question when the answer is taller than the page", () => {
+    const page = { from: 100, to: 700 };
+    expect(feedReveal({ top: 200, bottom: 600, ...page, start: false })).toBe(0);
+    expect(feedReveal({ top: 500, bottom: 900, ...page, start: false })).toBe(200);
+    expect(feedReveal({ top: 300, bottom: 1500, ...page, start: false })).toBe(800);
+    expect(feedReveal({ top: 300, bottom: 1500, ...page, start: true })).toBe(200);
+    expect(feedReveal({ top: 500, bottom: 900, ...page, start: true })).toBe(200);
+    // It went over the page's top by itself: back to the question.
+    expect(feedReveal({ top: 40, bottom: 1500, ...page, start: true })).toBe(-60);
   });
 
   test("the source line has the page's day, and its year when that is not this one", () => {
