@@ -87,9 +87,11 @@ export function WorkControl(props: { onPairAgain: () => void }) {
         class="shrink-0 items-center justify-center overflow-visible rounded-full active:bg-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
         <If when={(mark()?.running ?? 0) > 0}><RunningRing /></If>
         <Icon name="list" size={WORK.glyph} tone="ink" />
-        <If when={mark()?.badge}>{(badge) => <View testID="work-badge" class="absolute items-center justify-center rounded-full border-sheet-surface bg-seal"
-            style={{ left: WORK.badge.left - WORK.badge.edge, top: WORK.badge.top - WORK.badge.edge, height: WORK.badge.size + 2 * WORK.badge.edge, minWidth: WORK.badge.size + 2 * WORK.badge.edge, borderWidth: WORK.badge.edge, paddingHorizontal: WORK.badge.padding, pointerEvents: "none" }}>
-            <Text testID="work-badge-count" maxFontSizeMultiplier={1} class="font-semibold text-seal-foreground" style={{ fontSize: WORK.count.size, lineHeight: WORK.count.line, fontVariant: ["tabular-nums"] }}>{badge()}</Text>
+        {/* Its edge is a surface of its own, not a border: under a border the red shows as a hairline outside it. */}
+        <If when={mark()?.badge}>{(badge) => <View testID="work-badge" class="absolute rounded-full bg-sheet-surface" style={{ left: WORK.badge.left - WORK.badge.edge, top: WORK.badge.top - WORK.badge.edge, padding: WORK.badge.edge, pointerEvents: "none" }}>
+            <View class="items-center justify-center rounded-full bg-seal" style={{ height: WORK.badge.size, minWidth: WORK.badge.size, paddingHorizontal: WORK.badge.padding }}>
+              <Text testID="work-badge-count" maxFontSizeMultiplier={1} class="font-semibold text-seal-foreground" style={{ fontSize: WORK.count.size, lineHeight: WORK.count.line, fontVariant: ["tabular-nums"] }}>{badge()}</Text>
+            </View>
           </View>}</If>
       </View>
     </If></If></>;
