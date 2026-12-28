@@ -51,6 +51,8 @@ type hostTurns struct {
 	turns  []TurnRecord
 	events []WorkEvent
 	list   []hostTurn
+	// byWork are a Work's turns in list, oldest first.
+	byWork map[string][]int
 	// closed is when any Work was closed, oldest first; failed is when a
 	// Work's own Worker failed; on is when Workers were on a Work.
 	closed []time.Time
@@ -75,7 +77,7 @@ func (s *Store) hostTurnsLocked() *hostTurns {
 	if known := &s.hostTurns; known.valid && sameTable(known.turns, turns) && sameTable(known.events, events) {
 		return known
 	}
-	next := hostTurns{valid: true, turns: turns, events: events, failed: map[string][]time.Time{}, on: map[string][]span{}}
+	next := hostTurns{valid: true, turns: turns, events: events, byWork: map[string][]int{}, failed: map[string][]time.Time{}, on: map[string][]span{}}
 	type session struct{ id, workID string }
 	ended := map[session][]time.Time{}
 	for index := range events {
@@ -114,6 +116,7 @@ func (s *Store) hostTurnsLocked() *hostTurns {
 	for index := range next.list {
 		one := &next.list[index]
 		one.since, before[one.workID] = before[one.workID], one.start
+		next.byWork[one.workID] = append(next.byWork[one.workID], index)
 	}
 	for id, list := range bySession {
 		slices.SortStableFunc(list, func(a, b *TurnRecord) int { return a.AcceptedAt.Compare(b.AcceptedAt) })
@@ -331,9 +334,11 @@ func (p *chatPlaces) messages(of int, each func(item *TimelineItem) bool) {
 	}
 }
 
-// stepsLeave says whether the turn's tool steps leave: no message of it stays.
+// stepsLeave says whether the turn's tool steps leave: the person wrote nothing
+// in it and no message of it stays. A Trigger's turn, or another of a Work with
+// no page, keeps its messages and, only with one, its steps.
 func (p *chatPlaces) stepsLeave(of int) bool {
-	if !p.quiet(of) {
+	if turn := p.known.list[of]; turn.end.IsZero() || p.personWrote(turn.start, turn.end) {
 		return false
 	}
 	leave := true
@@ -342,6 +347,29 @@ func (p *chatPlaces) stepsLeave(of int) bool {
 		return leave
 	})
 	return leave
+}
+
+// looseStepsLeave says the same of steps in no turn Brain was handed. What it
+// goes on with by itself after one (a command it had left running came back)
+// is still about that turn's Work: until it says something, or the person
+// writes, its steps leave. ended is when replies that are only Brain's closing
+// line ended a turn, oldest first.
+func (p *chatPlaces) looseStepsLeave(at time.Time, ended []time.Time) bool {
+	turns := p.known.list
+	of := sort.Search(len(turns), func(i int) bool { return turns[i].start.After(at) }) - 1
+	if of < 0 || turns[of].end.IsZero() || p.personWrote(turns[of].end, at) {
+		return false
+	}
+	var until time.Time
+	if of+1 < len(turns) {
+		until = turns[of+1].start
+	}
+	if next := sort.Search(len(ended), func(i int) bool { return !ended[i].Before(at) }); next < len(ended) && (until.IsZero() || ended[next].Before(until)) {
+		until = ended[next]
+	}
+	items, brain := p.s.timelineCache.items, p.said.brain
+	next := sort.Search(len(brain), func(i int) bool { return items[brain[i]].CreatedAt.After(turns[of].end) })
+	return next == len(brain) || !until.IsZero() && items[brain[next]].CreatedAt.After(until)
 }
 
 // AnnotateAside marks the rows Brain's chat leaves out of its current thread.
@@ -409,7 +437,7 @@ func (p *chatPlaces) wait() {
 		}
 	}()
 	of := len(p.known.list) - 1
-	if of < 0 || !p.known.list[of].end.IsZero() || p.opened(p.known.list[of].workID) == nil {
+	if of < 0 || !p.known.list[of].end.IsZero() {
 		return
 	}
 	turn := p.known.list[of]
@@ -437,10 +465,21 @@ func (p *chatPlaces) wait() {
 
 func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
 	steps := map[int]bool{}
+	var ended []time.Time
+	for index := range events {
+		if event := &events[index]; bareEnd(*event) {
+			if at, ok := exactProviderEventTimestamp(*event); ok {
+				ended = append(ended, at)
+			}
+		}
+	}
+	slices.SortFunc(ended, time.Time.Compare)
 	for index := range events {
 		event := &events[index]
-		message := event.Kind == timelineKindAssistantMessage || event.Kind == timelineKindUpdate
-		if !message && !stepOfBrain(*event) {
+		// A turn's bare end is no row, and goes with its steps.
+		bare := bareEnd(*event)
+		message := !bare && (event.Kind == timelineKindAssistantMessage || event.Kind == timelineKindUpdate)
+		if !message && !bare && !stepOfBrain(*event) {
 			continue
 		}
 		at, ok := exactProviderEventTimestamp(*event)
@@ -450,9 +489,10 @@ func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
 		of := p.turnAt(at)
 		switch {
 		case of < 0:
+			event.Aside = !message && p.looseStepsLeave(at, ended)
 		case of == p.waiting:
 			event.Aside = !staysInChat(*event)
-		case !p.quiet(of):
+		case message && !p.quiet(of):
 		case message:
 			id := strings.TrimSpace(event.ID)
 			p.messages(of, func(item *TimelineItem) bool {
@@ -494,6 +534,11 @@ func (s *Store) unseen(item TimelineItem, wrote time.Time) bool {
 	turn := places.known.list[of]
 	return !turn.end.IsZero() && !wrote.After(turn.end) && !places.personWrote(turn.start, wrote.Add(-1)) &&
 		places.opened(turn.workID) != nil && !shows(item.Body, item.Progress)
+}
+
+// bareEnd is a reply that is only Brain's closing line.
+func bareEnd(event work.CodexConversationEvent) bool {
+	return event.Kind == timelineKindAssistantMessage && event.ProviderError == nil && strings.TrimSpace(event.Body) != "" && strings.TrimSpace(asks.Shown(event.Body, event.Partial)) == ""
 }
 
 // stepOfBrain is a tool call or a thought between Brain's words; any other row

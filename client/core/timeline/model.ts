@@ -171,8 +171,9 @@ export function buildTimelineFromSortedEvents(
       flushExploration();
       const body = cleanStructuredMessageText(event.body || "");
       const attachments = displayAttachments(event);
-      // A message the person wrote about a Work: the daemon sends their words, the Work's id and title.
-      const work = event.kind === "user_message" && event.work_id ? { id: event.work_id, title: (event.title ?? "").trim() } : undefined;
+      // A message the person wrote about a Work or a feed card: the daemon sends their words, its id and title.
+      const about = event.kind === "user_message" ? event.work_id || event.feed_card_id : undefined;
+      const work = about ? { id: about, title: (event.title ?? "").trim(), ...(event.work_id ? {} : { card: true as const }) } : undefined;
       if (!body && attachments.length === 0 && !work) {
         continue;
       }
@@ -198,7 +199,7 @@ export function buildTimelineFromSortedEvents(
         ...(turnFocusAnchorId ? { turnFocusAnchorId } : {}),
         ...(task ? { delegatedTask: task } : {}),
         ...(work ? { work } : {}),
-        ...(event.reply_to && event.kind === "user_message" ? { reply: replyQuote(event.reply_to, work) } : {}),
+        ...(event.reply_to && event.kind === "user_message" ? { reply: replyQuote(event.reply_to, work && !work.card ? work : undefined) } : {}),
         ...(event.reactions ? { reactions: event.reactions } : {}),
       });
       continue;

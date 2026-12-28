@@ -608,6 +608,37 @@ describe("Groups and Phone use", () => {
     await app.waitUntil(() => !app.shows("text:Connect Onlora in Extensions"));
   });
 
+  test("Labs › Feed turns the computer's feed on, and says why its last round failed", async () => {
+    let state: Record<string, unknown> = { enabled: false, rounds: [] };
+    const posted: unknown[] = [];
+    const c = computer({ name: "settings" }, () => null, {
+      network: {
+        "GET http://desk.test:9877/auth-check": { status: 503 },
+        "GET http://desk.test:9877/feed": () => json(state),
+        "POST http://desk.test:9877/feed": (request: { body?: string }) => {
+          posted.push(JSON.parse(String(request.body)));
+          state = { enabled: true, rounds: [], trouble: "The feed needs Claude Code on this computer: it looks on the web." };
+          return json({ ok: true, ...state });
+        },
+      },
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:labs-feed");
+    await pressWhenEnabled(app, "id:labs-feed");
+    await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
+    expect(posted).toEqual([{ action: "set", enabled: true }]);
+    expect(app.shows("id:labs-feed-cost")).toBe(false);
+  });
+
+  test("Labs › Feed says what the last round and the last 30 days cost", async () => {
+    const c = computer({ name: "settings" }, () => null, {
+      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days30_usd: 12.3 } }) },
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:labs-feed-cost");
+    await app.waitFor("text:Last round $0.47 · 30 days $12.30");
+  });
+
   test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {
     const locked = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": json({ enabled: false, locked: "environment" }) },

@@ -942,6 +942,7 @@ function codexEventsEqual(
       left.explanation === right.explanation &&
       left.source === right.source &&
       left.work_id === right.work_id &&
+      left.feed_card_id === right.feed_card_id &&
       left.work_session_id === right.work_session_id &&
       left.session_name === right.session_name &&
       left.reply_to?.message_id === right.reply_to?.message_id &&

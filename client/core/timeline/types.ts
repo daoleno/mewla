@@ -74,8 +74,8 @@ export interface MessageTimelineItem {
 /** An emoji on one piece of a message: the piece by its Work and first words (`pieceWords`). `emoji` is "" once taken back; `at`: when it was last changed, by the computer's clock. */
 export type PieceReaction = { emoji: string; words: string; work?: string; at?: number };
 
-/** A Work a message is about: its id and the title its row reads. */
-export type AboutWork = { id: string; title: string };
+/** A Work a message is about: its id and the title its row reads. `card`: a card of the feed instead, with its headline. */
+export type AboutWork = { id: string; title: string; card?: true };
 
 /**
  * The one piece of the thread a message answers or an emoji is on (owner 12-28, the held piece's Reply): the message it
@@ -84,7 +84,7 @@ export type AboutWork = { id: string; title: string };
 export type MessageReply = { messageId: string; from: "brain" | "you"; words: string; work?: AboutWork; /** The ask whose question the words are: the person's answer quotes it, and a tap goes to it. */ askId?: string; /** The whole piece on its way to the computer (`pieceBody`), which reads which ask stands in it; not in the thread. */ text?: string };
 
 /** Whether a quote is a question the person answered (an ask, or a Work's own), not a piece they replied to. */
-export const quotesQuestion = (reply: MessageReply): boolean => Boolean(reply.askId) || reply.messageId.startsWith("work:");
+export const quotesQuestion = (reply: MessageReply): boolean => Boolean(reply.askId) || reply.messageId.startsWith("work-question:");
 
 // components/terminal/InterfaceTimelinePlanTypes.ts
 export interface PlanTimelineItem {
