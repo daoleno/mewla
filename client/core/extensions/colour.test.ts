@@ -9,11 +9,12 @@ describe("an extension's mark (SPEC §10.4)", () => {
     expect(serviceLead("mail")).toEqual({ kind: "service", id: "mail" });
   });
 
-  test("a multicolour mark is the vendor's own: Slack's, Google's G for Workspace, Google Cloud's", () => {
+  test("a multicolour mark is the vendor's own: Slack's, Google's G for Workspace, Google Cloud's, Xiaomi's for the band", () => {
     expect(serviceLead("slack")).toEqual({ kind: "mark", mark: "slack" });
     expect(serviceLead("gws")).toEqual({ kind: "mark", mark: "google" });
     expect(serviceLead("gcp")).toEqual({ kind: "mark", mark: "googlecloud" });
     expect(serviceLead("weread")).toEqual({ kind: "mark", mark: "weread" });
+    expect(serviceLead("xiaomi-band")).toEqual({ kind: "mark", mark: "xiaomi" });
   });
 
   test("a custom service is its kind's glyph, and an unknown one the puzzle, on the neutral tile", () => {
