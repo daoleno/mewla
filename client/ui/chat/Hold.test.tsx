@@ -27,6 +27,8 @@ describe("a held piece of Brain's chat", () => {
     expect(app.count("id:holdable")).toBe(4);
     await app.longPress("id:holdable >> nth=3");
     await app.waitFor("id:hold-emoji");
+    // iOS makes a named menu one element to VoiceOver, its rows out of reach (12-28).
+    expect([app.count("role:menu"), app.count("label:Message")]).toEqual([1, 0]);
     await app.press("id:hold-reply");
     await app.waitFor("id:composer-quote");
     await app.type("id:composer", "Yes, tonight");

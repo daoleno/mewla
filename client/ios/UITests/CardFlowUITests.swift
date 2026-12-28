@@ -92,8 +92,8 @@ final class CardFlowUITests: XCTestCase {
     hold(said)
     let thumb = element(in: app, identifier: "hold-emoji-1")
     XCTAssertTrue(thumb.waitForExistence(timeout: 10), "the hold opened no emoji\n\(app.debugDescription)")
-    XCTAssertTrue(element(in: app, identifier: "hold-select").exists, "no Select text\n\(app.debugDescription)")
     keep(app, as: "hold-menu.png")
+    XCTAssertTrue(element(in: app, identifier: "hold-select").waitForExistence(timeout: 5), "no Select text\n\(app.debugDescription)")
     thumb.tap()
     XCTAssertTrue(element(in: app, identifier: "emoji-badge").waitForExistence(timeout: 10), "no emoji on the message\n\(app.debugDescription)")
 
@@ -104,7 +104,10 @@ final class CardFlowUITests: XCTestCase {
     XCTAssertTrue(element(in: app, identifier: "composer-quote-remove").waitForExistence(timeout: 10), "no quote above the composer\n\(app.debugDescription)")
     keep(app, as: "hold-quote.png")
     say("On the phone too", in: app)
-    XCTAssertTrue(element(in: app, identifier: "bubble-quote").waitForExistence(timeout: 30), "the sent message has no quote\n\(app.debugDescription)")
+    // One element to VoiceOver, which reads the quote with the words.
+    let answered = app.descendants(matching: .any).matching(identifier: "holdable")
+      .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "On the phone too", "Keep the yearly plan first")).firstMatch
+    XCTAssertTrue(answered.waitForExistence(timeout: 30), "the sent message has no quote\n\(app.debugDescription)")
     keep(app, as: "hold-answered.png")
   }
 

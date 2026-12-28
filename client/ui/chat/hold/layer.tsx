@@ -230,7 +230,8 @@ export function createHoldLayer() {
     const line = (at.height - 2 * HOLD.menuPad) / Math.max(1, props.held.rows.length);
     const small = Boolean(props.held.pointer);
     return (
-      <View testID="hold-menu" role="menu" accessibilityLabel="Message" class="absolute overflow-hidden rounded-(--radius-group) border border-border bg-popover shadow-float" style={{
+      // Unnamed on a phone: iOS makes a named menu one element to VoiceOver, its rows out of reach.
+      <View testID="hold-menu" role="menu" accessibilityLabel={small ? "Message" : undefined} class="absolute overflow-hidden rounded-(--radius-group) border border-border bg-popover shadow-float" style={{
         left: at.x, top: at.y, width: at.width, height: at.height, paddingTop: HOLD.menuPad - 1, opacity: pop.interpolate({ inputRange: [0, 0.6], outputRange: [0, 1], extrapolate: "clamp" }),
         transformOrigin: `${Math.round(Math.max(0, Math.min(1, (props.held.press.x - at.x) / at.width)) * 100)}% 0%`, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }],
       }}>
