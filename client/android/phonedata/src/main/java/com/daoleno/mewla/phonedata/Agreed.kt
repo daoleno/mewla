@@ -27,6 +27,9 @@ internal suspend fun agreed(screen: ComponentActivity?, question: String, lines:
     return withTimeoutOrNull(QUESTION_MS) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true
 }
 
+/** What a line says when [after] takes the place of [before]: both, so that nothing is lost unseen. */
+internal fun replaced(before: String?, after: String?): String = if (after == null) "" else if (before.isNullOrBlank() || before == after) after else "$after\n(was $before)"
+
 /** What a kind answers when the person said no. */
 internal fun notDone(): JSONObject = JSONObject().put("done", false)
 

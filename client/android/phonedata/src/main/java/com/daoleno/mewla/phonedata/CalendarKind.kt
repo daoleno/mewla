@@ -133,14 +133,13 @@ class CalendarKind : PermissionKind("calendar", "events", Manifest.permission.RE
         if (listOfNotNull(title, time, args.text("place"), args.text("notes"), reminder).isEmpty()) throw Refused(Refused.FAILED, "Nothing to change was given")
 
         val locale = Locale.getDefault()
-        fun change(before: String?, after: String?): String = if (after == null) "" else if (before.isNullOrBlank() || before == after) after else "$after\n(was $before)"
         val guests = id?.let { guests(screen, it).size } ?: 0
         val lines = listOf(
-            "Title" to (if (title != null) change(old?.title, title) else old?.title.orEmpty()),
-            "When" to (time?.let { change(old?.time?.shown(zone, locale), it.shown(zone, locale)) } ?: old!!.time.shown(zone, locale)),
+            "Title" to (if (title != null) replaced(old?.title, title) else old?.title.orEmpty()),
+            "When" to (time?.let { replaced(old?.time?.shown(zone, locale), it.shown(zone, locale)) } ?: old!!.time.shown(zone, locale)),
             "Repeats" to if (old?.repeats == true) "All of them change" else "",
-            "Place" to change(old?.place, args.text("place")),
-            "Notes" to change(old?.notes, args.text("notes")),
+            "Place" to replaced(old?.place, args.text("place")),
+            "Notes" to replaced(old?.notes, args.text("notes")),
             "Reminder" to (reminder?.let { if (it == 0) "When it starts" else "$it minutes before" }.orEmpty()),
             "Calendar" to listOf(home.name, home.account).filter { it.isNotBlank() }.distinct().joinToString("\n"),
             "Guests" to if (guests > 0) "$guests, who may be told" else "",

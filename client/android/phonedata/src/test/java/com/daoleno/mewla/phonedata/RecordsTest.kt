@@ -113,4 +113,11 @@ class RecordsTest {
         assertEquals("", note(0, "Google"))
         assertEquals("", note(0, null))
     }
+
+    @Test fun whatIsReplacedIsShownWithWhatWasThere() {
+        assertEquals("New\n(was Old)", replaced("Old", "New"))
+        assertEquals("New", replaced(null, "New"))
+        assertEquals("Same", replaced("Same", "Same"))
+        assertEquals("", replaced("Old", null))
+    }
 }

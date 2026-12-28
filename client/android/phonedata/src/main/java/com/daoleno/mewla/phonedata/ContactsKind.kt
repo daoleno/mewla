@@ -78,11 +78,11 @@ class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.
         val lines = listOf(
             (if (person == null) "Name" else "Contact") to (person?.name ?: args.text("name").orEmpty()),
             "New name" to (args.text("name").takeIf { person != null }.orEmpty()),
-            "Number" to phones.joinToString("\n") { it.first },
-            "Email" to emails.joinToString("\n") { it.first },
-            "Company" to args.text("company").orEmpty(),
-            "Birthday" to args.text("birthday").orEmpty(),
-            "Note" to args.text("note").orEmpty(),
+            "Number" to phones.joinToString("\n") { "${it.first} · ${it.second}" },
+            "Email" to emails.joinToString("\n") { "${it.first} · ${it.second}" },
+            "Company" to replaced(person?.company, args.text("company")),
+            "Birthday" to replaced(person?.birthday, args.text("birthday")),
+            "Note" to replaced(person?.note, args.text("note")),
             "Saved in" to where?.account.orEmpty(),
         )
         if (!agreed(screen, if (person == null) "Add this contact?" else "Change this contact?", lines, if (person == null) "Add" else "Change")) return notDone()
