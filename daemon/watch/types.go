@@ -153,6 +153,9 @@ type Annotation struct {
 	AuthorReason string `json:"author_reason,omitempty"`
 	// Run is the judgment run that saw the signal; empty until judged.
 	Run string `json:"run,omitempty"`
+	// Retracted says why a collected signal was found not to be one: the store
+	// no longer lists it and never collects it again. The signal log keeps it.
+	Retracted string `json:"retracted,omitempty"`
 	// Notification is the delivery and response state of a notification signal.
 	Notification *NotificationState `json:"notification,omitempty"`
 }

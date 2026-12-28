@@ -382,3 +382,45 @@ func (s *Store) Runs() ([]JudgeRun, error) {
 	}
 	return runs, scanner.Err()
 }
+
+// Retract takes collected signals back: they are no longer listed, judged or
+// collected again. The signal log is not rewritten; the annotation that says
+// why is what hides them, so removing it brings a signal back.
+func (s *Store) Retract(ids []string, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	for _, id := range ids {
+		if _, ok := s.byID[id]; !ok {
+			continue
+		}
+		annotation := s.annotations[id]
+		annotation.Retracted = reason
+		s.annotations[id] = annotation
+		found = true
+	}
+	if !found {
+		return nil
+	}
+	if err := s.writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations); err != nil {
+		return err
+	}
+	s.dropRetractedLocked()
+	return nil
+}
+
+// dropRetractedLocked removes retracted signals from memory. They stay in
+// s.seen, so no later read of their transcript appends them again.
+func (s *Store) dropRetractedLocked() {
+	kept := s.signals[:0]
+	clear(s.byID)
+	for _, signal := range s.signals {
+		if s.annotations[signal.ID].Retracted != "" {
+			continue
+		}
+		s.byID[signal.ID] = len(kept)
+		kept = append(kept, signal)
+	}
+	clear(s.signals[len(kept):])
+	s.signals = kept
+}

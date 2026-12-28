@@ -29,7 +29,7 @@ mewla watch project rename --project <id> --name "Billing"
 
 | Source | What it records |
 |---|---|
-| Human | What you said in Brain and Worker conversations, for every agent Mewla supports. Prompts Brain wrote for a Worker are kept apart from what you typed. |
+| Human | What you said in Brain and Worker conversations, for every agent Mewla supports. Prompts Brain wrote for a Worker are kept apart from what you typed, and what a script asked an agent (`claude -p`, `codex exec`, an Agent SDK program) is left out. |
 | Process | Problems in Work: lost or stalled turns, automatic resumes, failed turns, input requests, reopened Work. |
 | Runtime | Problems the daemon reports about itself, such as a failed extension connection or a dropped upload. |
 | Notification | Every push sent or held back, whether it was delivered, and what you did with it. Watch does not keep push tokens. |

@@ -5,7 +5,8 @@
       "date": "2026-12-29",
       "highlights": [],
       "fixes": [
-        "A Work told to wait for the same thing again now shows as waiting."
+        "A Work told to wait for the same thing again now shows as waiting.",
+        "What scripts ask an agent is no longer taken as your words by Watch or Brain's memory."
       ]
     },
     {
