@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -244,6 +245,12 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 	if tools != "" {
 		args = append(args, "--allowedTools", tools)
 	}
+	if j.web {
+		// Every step, one JSON object a line, so what it opened is known; the
+		// last line is what --output-format json prints.
+		args[slices.Index(args, "json")] = "stream-json"
+		args = append(args, "--verbose")
+	}
 	if effort := firstNonEmpty(route.Effort, j.effort); effort != "" {
 		args = append(args, "--effort", effort)
 	}
@@ -254,6 +261,11 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		env = append(env, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1")
 	}
 	stdout, stderr, runErr := j.commandEnv(ctx, dir, env, path, prompt, args...)
+	var opened []string
+	var pages map[string]string
+	if j.web {
+		stdout, opened, pages = claudeSteps(stdout)
+	}
 	var result claudeResult
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		if runErr != nil {
@@ -264,16 +276,18 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 	usage := Usage{
 		InputTokens: result.Usage.InputTokens, CacheCreationTokens: result.Usage.CacheCreationTokens,
 		CacheReadTokens: result.Usage.CacheReadTokens, OutputTokens: result.Usage.OutputTokens,
-		CostUSD: result.TotalCostUSD, DurationMS: result.DurationMS,
+		CostUSD: result.TotalCostUSD, DurationMS: result.DurationMS, Opened: opened, Pages: pages,
 	}
 	models := make([]string, 0, len(result.ModelUsage))
 	for model, raw := range result.ModelUsage {
 		models = append(models, model)
-		var used struct {
-			WebSearches int `json:"webSearchRequests"`
-		}
+		var used ModelUsage
 		if json.Unmarshal(raw, &used) == nil {
-			usage.WebSearches += used.WebSearches
+			usage.WebSearches += used.Searches
+			if usage.ByModel == nil {
+				usage.ByModel = map[string]ModelUsage{}
+			}
+			usage.ByModel[model] = used
 		}
 	}
 	sort.Strings(models)
@@ -282,6 +296,77 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		return nil, usage, fmt.Errorf("no structured output (%s): %s", result.TerminalReason, excerpt(result.Result, 300))
 	}
 	return result.StructuredOutput, usage, nil
+}
+
+// claudeSteps reads claude -p --output-format stream-json: its result line, and
+// the pages WebFetch came back with and what it told of them.
+func claudeSteps(stdout string) (result string, opened []string, pages map[string]string) {
+	asked := map[string]string{}
+	pages = map[string]string{}
+	for _, line := range strings.Split(stdout, "\n") {
+		var step struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &step) != nil {
+			continue
+		}
+		if step.Type == "result" {
+			result = line
+			continue
+		}
+		// A user's content may be plain text; only blocks matter here.
+		var blocks []struct {
+			Type  string `json:"type"`
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Input struct {
+				URL string `json:"url"`
+			} `json:"input"`
+			ToolUseID string          `json:"tool_use_id"`
+			IsError   bool            `json:"is_error"`
+			Content   json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(step.Message.Content, &blocks) != nil {
+			continue
+		}
+		for _, block := range blocks {
+			switch {
+			case block.Type == "tool_use" && block.Name == "WebFetch":
+				asked[block.ID] = block.Input.URL
+			case block.Type == "tool_result" && !block.IsError && asked[block.ToolUseID] != "" &&
+				// WebFetch does not follow a page to another site: it says where it went.
+				!bytes.Contains(block.Content, []byte("REDIRECT DETECTED")):
+				at := asked[block.ToolUseID]
+				opened = append(opened, at)
+				pages[at] += blockText(block.Content) + "\n"
+			}
+		}
+	}
+	if result == "" {
+		// No result line: what it printed says why.
+		return stdout, opened, pages
+	}
+	return result, opened, pages
+}
+
+// blockText is a tool result's text, which is a string or a list of blocks.
+func blockText(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(content, &blocks)
+	var out []string
+	for _, block := range blocks {
+		out = append(out, block.Text)
+	}
+	return strings.Join(out, "\n")
 }
 
 // runCodex uses codex exec with the person's own sign-in but not their

@@ -73,6 +73,13 @@ func (a *Asker) AskImages(ctx context.Context, system, prompt, schema string, im
 	return a.judge.runAgentsWith(ctx, system, prompt, schema, images)
 }
 
+// Askable says why the next Ask would reach nobody, or nil: with no agent
+// installed for it, or none that gets the web when it needs that. It asks nothing.
+func (a *Asker) Askable() error {
+	_, err := a.judge.askable()
+	return err
+}
+
 // Expected names the executor and model the next Ask would use first, and
 // where that choice came from.
 func (a *Asker) Expected() (executor, model string, routing Routing) {
