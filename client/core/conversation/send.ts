@@ -74,7 +74,7 @@ export function sendInput(transport: Transport, input: SendInput): StructuredCom
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(input.conversationScopeKey ? { conversation_scope_key: input.conversationScopeKey } : {}),
         ...(input.workId ? { work_id: input.workId } : {}),
-        ...(input.reply ? { reply_to: { message_id: input.reply.messageId, from: input.reply.from, words: input.reply.words, ...(input.reply.text ? { text: input.reply.text } : {}) } } : {}),
+        ...(input.reply ? { reply_to: { message_id: input.reply.messageId, from: input.reply.from, words: input.reply.words, ...(input.reply.askId ? { ask_id: input.reply.askId } : {}), ...(input.reply.text ? { text: input.reply.text } : {}) } } : {}),
         ...(input.feedCardId ? { feed_card_id: input.feedCardId } : {}),
       });
     } catch {

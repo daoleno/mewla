@@ -141,8 +141,11 @@ export interface CodexConversationEvent {
   /** The feed card a user_message is about (core/feed); `title` is its headline. */
   feed_card_id?: string;
   work_session_id?: string;
-  /** The piece of the thread this message of the person answers (`send_input`'s `reply_to`). */
-  reply_to?: { message_id: string; from?: string; words?: string };
+  /**
+   * The piece of the thread this message of the person answers (`send_input`'s `reply_to`), or the question it answers:
+   * an ask's (`ask_id`, with the Work it belongs to) or a Work's own.
+   */
+  reply_to?: { message_id: string; from?: string; words?: string; ask_id?: string; work_id?: string; title?: string };
   /** The person's emoji on pieces of this row of Brain's chat. */
   reactions?: PieceReaction[];
   session_name?: string;
@@ -441,7 +444,11 @@ function normalizeCodexConversationEvent(
     grant_permission: typeof event.grant_permission === "string" && event.grant_permission ? event.grant_permission : undefined,
     ...(event.aside === true ? { aside: true } : {}),
     reply_to: typeof event.reply_to?.message_id === "string" && event.reply_to.message_id
-      ? { message_id: event.reply_to.message_id, from: event.reply_to.from === "you" ? "you" : "brain", words: typeof event.reply_to.words === "string" ? event.reply_to.words : "" }
+      ? {
+          message_id: event.reply_to.message_id, from: event.reply_to.from === "you" ? "you" : "brain", words: typeof event.reply_to.words === "string" ? event.reply_to.words : "",
+          ...(typeof event.reply_to.ask_id === "string" && event.reply_to.ask_id ? { ask_id: event.reply_to.ask_id } : {}),
+          ...(typeof event.reply_to.work_id === "string" && event.reply_to.work_id ? { work_id: event.reply_to.work_id, title: typeof event.reply_to.title === "string" ? event.reply_to.title : "" } : {}),
+        }
       : undefined,
     reactions: normalizeReactions(event.reactions),
     comic_json: typeof event.comic_json === "string" && event.comic_json ? event.comic_json : undefined,

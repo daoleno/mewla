@@ -16,7 +16,8 @@ import (
 // (WorkReplyBody): its title and id, what it asks or waits on. The framing is
 // for Brain. The person's bubble shows what they wrote, and the Work's title
 // beside it (owner 12-09, Adam: "Re: … (work 959d…) (Its wait still stands …)"
-// showed as if he had typed it).
+// showed as if he had typed it), or the question they answered quoted over it
+// (answered_shown.go).
 
 // workInputShown is how one such message shows in Brain chat.
 type workInputShown struct {
@@ -88,6 +89,7 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 		}
 		out[receipt] = shown
 	}
+	s.showAnswers(out, ids, database.BrainInputAdmissions, works)
 	return out
 }
 

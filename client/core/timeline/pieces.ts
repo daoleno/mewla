@@ -1,4 +1,4 @@
-import { readableAsks } from "./asks";
+import { askBlocks, parseAsk, questionTitle, readableAsks } from "./asks";
 import { workLinkId } from "./workHeaders";
 
 /**
@@ -109,4 +109,14 @@ export function pieceOf(pieces: readonly ReplyPiece[], mark: PieceMark): number 
   // Only some of its words were picked.
   const words = mark.words.replace(/…$/, "");
   return whole >= 0 || !words ? whole : pieces.findIndex((piece) => pieceWords(piece.source, Infinity).includes(words));
+}
+
+/** The piece that asks the question a person's answer quotes (`words`, maybe cut short), -1 when none does. */
+export function askPieceOf(pieces: readonly ReplyPiece[], words: string): number {
+  const squashed = (text: string) => text.replace(/\s+/g, " ").replace(/…$/, "").trim();
+  const quoted = squashed(words);
+  return pieces.findIndex((piece) => askBlocks(piece.source).some((block) => {
+    const asked = squashed(questionTitle(parseAsk(block.info, block.source).question));
+    return Boolean(asked) && (quoted.startsWith(asked) || asked.startsWith(quoted));
+  }));
 }

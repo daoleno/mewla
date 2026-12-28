@@ -10,5 +10,5 @@
       "try": {"kind": "open", "target": "settings"}
     }
   ],
-  "fixes": []
+  "fixes": ["An answer to Brain's question shows as your answer, with the question quoted above it."]
 }

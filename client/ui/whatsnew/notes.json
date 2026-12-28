@@ -17,7 +17,9 @@
           }
         }
       ],
-      "fixes": []
+      "fixes": [
+        "An answer to Brain's question shows as your answer, with the question quoted above it."
+      ]
     },
     {
       "version": "0.5.29",
