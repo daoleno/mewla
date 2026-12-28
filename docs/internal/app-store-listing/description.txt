@@ -1,24 +1,24 @@
 Naps all day. Ships all night.
 
-Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.
+Your personal agent, on your own computer. It works with your files and apps, and calls you only when it matters.
 
-ONE GOAL. MANY AGENTS.
-Brain divides the work, runs tasks in parallel and checks each result.
+YOUR DAY, BEFORE COFFEE.
+Brain keeps your calendar and reminds you on time.
 
-MORE THAN CODE.
-Ask Brain to research venues, watch servers, plan your day, draw or draft a message.
+FOUND. COMPARED. DRAFTED.
+Say what you want. Brain checks the places, shows the best and writes the invitation.
 
-YOUR COMPUTERS. YOUR TOOLS.
-Brain runs tasks across your own machines and uses the apps you connect.
+WATCHING WHILE YOU SLEEP.
+Tell Brain what to look out for. It stays quiet until something changes.
 
-ON TIME. OR WHEN THINGS CHANGE.
-Schedule a weekly roundup or let Brain watch quietly until something changes.
+ONE GOAL. A WHOLE TEAM.
+Brain splits the job between agents and checks what each one brings back.
 
-ONLY WHEN BRAIN NEEDS YOU.
-Get a push when a decision is yours and answer with one tap. Widgets and Live Activities show what’s running at a glance.
+IT’S YOUR COMPUTER.
+Brain runs on a machine you own and works with the apps you connect. On Mac and Windows, take over its screen from your phone.
 
-TAKE OVER FROM YOUR PHONE.
-Read a session, type in the terminal or tap directly on your computer’s screen.
+IT ASKS ONLY WHEN IT MUST.
+Brain has its agents ask before they book, send or pay. One tap answers. Widgets and Live Activities show what’s running at a glance.
 
 YOUR AGENTS, YOUR MODELS
 Works with Claude Code, Codex, Grok, Pi, OpenCode and Antigravity. Any model behind them: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.

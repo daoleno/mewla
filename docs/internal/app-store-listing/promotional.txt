@@ -1,1 +1,1 @@
-Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.
+Your personal agent, on your own computer. It works with your files and apps, and calls you only when it matters.
