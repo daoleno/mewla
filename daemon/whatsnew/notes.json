@@ -5,7 +5,8 @@
       "date": "2026-12-29",
       "highlights": [],
       "fixes": [
-        "A Work told to wait for the same thing again now shows as waiting.",
+        "The chat runs behind the cat again, and the cat is smaller.",
+        "In Feed, cards link the first source where one is found, and your question to one stays in sight.",
         "What scripts ask an agent is no longer taken as your words by Watch or Brain's memory."
       ]
     },
