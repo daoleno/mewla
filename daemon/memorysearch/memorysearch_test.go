@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -49,6 +50,8 @@ var fixtureSourceName = regexp.MustCompile(`^messages(-[0-9]+)?\.jsonl$`)
 // trailing line without a newline is not a row yet.
 type fileSource struct{ dir string }
 
+func (fileSource) NotThePersons(string, string) bool { return false }
+
 func (f fileSource) ChatSources() []string {
 	entries, _ := os.ReadDir(f.dir)
 	var archives []string
@@ -87,7 +90,15 @@ func (f fileSource) ChatRows(name string, after int64, limit int) ([]ChatRow, er
 }
 
 // memSource is a source whose rows the test sets directly.
-type memSource struct{ rows []ChatRow }
+type memSource struct {
+	rows []ChatRow
+	// machines are the id prefixes of what a machine wrote.
+	machines []string
+}
+
+func (m *memSource) NotThePersons(id, _ string) bool {
+	return slices.ContainsFunc(m.machines, func(prefix string) bool { return strings.HasPrefix(id, prefix) })
+}
 
 func (m *memSource) ChatSources() []string { return []string{"live"} }
 

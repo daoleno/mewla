@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/attachment"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -18,8 +19,24 @@ var notThePersons = []string{
 	"<mewla_calendar_result>",
 	"<mewla_watch ",
 	"<mewla_agent_message ",
+	"<mewla_computer_message ",
 	"<task-notification>",
 	watcher.TurnContinuationPrompt,
+}
+
+// mewlaEnvelope opens what Mewla itself types to an agent: Watch's problems,
+// an outside agent's or another computer's message, and a Work's or a
+// Calendar's event, under the product's earlier names too.
+var mewlaEnvelope = lazyre.New(`^\s*<(?:mewla_watch|mewla_agent_message|mewla_computer_message|[a-z]+_work_event|[a-z]+_calendar_result)[ >]`)
+
+// MewlaWrote says whether a prompt is one Mewla wrote, by how it opens.
+func MewlaWrote(text string) bool { return mewlaEnvelope.MatchString(text) }
+
+// NotThePersons says whether a row of Brain's chat on the user's side is not
+// the person's word: its receipt is a machine's, or it opens as Mewla writes.
+// The memory index reads it (memorysearch.Source).
+func (s *Store) NotThePersons(id, body string) bool {
+	return !personAdmission(BrainInputAdmission{RequestID: id}) || MewlaWrote(body)
 }
 
 // FeedCardOpen and FeedCardClose are the lines around a card of the feed the

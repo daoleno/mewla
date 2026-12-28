@@ -25,6 +25,9 @@ type TranscriptSource struct {
 	CWD       string
 	Size      int64
 	ModTime   time.Time
+	// TurnLaunch is TranscriptScan.TurnLaunch of the scan that stopped at the
+	// offset this one starts from, when it starts inside a turn.
+	TurnLaunch string
 }
 
 // TranscriptMessage is one user or assistant message read from a transcript.
@@ -41,6 +44,9 @@ type TranscriptMessage struct {
 	// bytes; a match against a lifecycle admission means Mewla delivered it.
 	AdmissionSHA256          string
 	AdmissionUnwrappedSHA256 string
+	// Scripted is set on a user message a program handed the agent, not the
+	// person (transcript_launch.go).
+	Scripted bool
 }
 
 // TranscriptScan reports where a scan stopped and what it learned about the
@@ -50,6 +56,9 @@ type TranscriptScan struct {
 	Offset    int64
 	SessionID string
 	CWD       string
+	// TurnLaunch is who started the turn the scan stopped in (Codex); the
+	// next scan is given it back in TranscriptSource.
+	TurnLaunch string
 }
 
 // TranscriptStreamed reports whether a provider's transcript is read
@@ -162,6 +171,10 @@ func ScanTranscript(source TranscriptSource, offset int64, visit func(Transcript
 		builder := newCodexConversationBuilder(filepath.Base(source.Path))
 		builder.sessionID = strings.TrimSpace(meta.ID)
 		builder.cwd = strings.TrimSpace(meta.CWD)
+		builder.originator = meta.Originator
+		if offset > 0 {
+			builder.turnLaunch = source.TurnLaunch
+		}
 		drain := func() []CodexConversationEvent {
 			events := builder.events
 			builder.events = nil
@@ -171,6 +184,7 @@ func ScanTranscript(source TranscriptSource, offset int64, visit func(Transcript
 		finish := func(scan *TranscriptScan) {
 			scan.SessionID = builder.sessionID
 			scan.CWD = builder.cwd
+			scan.TurnLaunch = builder.turnLaunch
 		}
 		return streamTranscript(source.Path, offset, builder.consumeLine, drain, visit, checkpoint, finish)
 	default:
@@ -304,6 +318,7 @@ func emitTranscriptMessages(events []CodexConversationEvent, visit func(Transcri
 			Origin:                   event.Origin,
 			AdmissionSHA256:          event.AdmissionSHA256,
 			AdmissionUnwrappedSHA256: event.AdmissionUnwrappedSHA256,
+			Scripted:                 event.Scripted,
 		})
 	}
 }

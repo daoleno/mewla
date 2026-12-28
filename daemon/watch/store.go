@@ -124,6 +124,7 @@ func OpenStore(dir string) (*Store, error) {
 	for id, annotation := range s.annotations {
 		s.applyAnnotationLocked(id, annotation)
 	}
+	s.dropRetractedLocked()
 	return s, nil
 }
 

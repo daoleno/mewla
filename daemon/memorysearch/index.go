@@ -47,9 +47,9 @@ const (
 	WhoUser  = "user"
 	WhoBrain = "brain"
 	WhoWork  = "work"
-	// WhoContext marks user-role rows Brain's Claude transcript fed back into
-	// the chat that the user did not type: compaction summaries, forwarded
-	// Mewla events and notifications. They are searchable but never "user".
+	// WhoContext marks user-role rows the user did not type: compaction
+	// summaries, forwarded Mewla events and notifications, and what a machine
+	// sent Brain (Source.NotThePersons). They are searchable but never "user".
 	WhoContext = "context"
 )
 
@@ -65,7 +65,15 @@ type ChatRow struct {
 type Source interface {
 	ChatSources() []string
 	ChatRows(source string, after int64, limit int) ([]ChatRow, error)
+	// NotThePersons says whether a row on the user's side, by its id and
+	// body, was written by a machine.
+	NotThePersons(id, body string) bool
 }
+
+// labelRevision numbers Source.NotThePersons: an index labelled under an older
+// one has its rows labelled again (relabel). It is kept in the file's
+// application_id.
+const labelRevision = 1
 
 // Index is one open index file. It is not safe for concurrent use; callers
 // serialize Refresh and queries.
@@ -183,6 +191,9 @@ type RefreshStats struct {
 // again and ignored.
 func (ix *Index) Refresh(ctx context.Context, src Source) (RefreshStats, error) {
 	var stats RefreshStats
+	if err := ix.relabel(ctx, src); err != nil {
+		return stats, fmt.Errorf("relabel: %w", err)
+	}
 	for _, name := range src.ChatSources() {
 		for {
 			added, more, err := ix.refreshSource(ctx, src, name)
@@ -223,6 +234,48 @@ const (
 	originTranscript = "transcript"
 	originProvider   = "provider"
 )
+
+// relabel marks as context the user rows an earlier labelRevision took for the
+// person's. Only the label changes: the rows and their text stay searchable.
+func (ix *Index) relabel(ctx context.Context, src Source) error {
+	var applied int
+	if err := ix.db.QueryRowContext(ctx, `PRAGMA application_id`).Scan(&applied); err != nil || applied >= labelRevision {
+		return err
+	}
+	tx, err := ix.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT seq, id, body FROM msg WHERE who = ?`, WhoUser)
+	if err != nil {
+		return err
+	}
+	var machines []int64
+	for rows.Next() {
+		var seq int64
+		var id, body string
+		if err := rows.Scan(&seq, &id, &body); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if src.NotThePersons(id, body) {
+			machines = append(machines, seq)
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, seq := range machines {
+		if _, err := tx.ExecContext(ctx, `UPDATE msg SET who = ? WHERE seq = ?`, WhoContext, seq); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA application_id = %d`, labelRevision)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 // refreshSource indexes one batch of src's rows after the stored cursor and
 // moves the cursor past it in the same transaction. more reports a full batch.
@@ -265,7 +318,7 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 		// Only the user's side is ever a backfilled copy: Brain's own replies
 		// from the host transcript are the replies.
 		backfilled := who == WhoUser && (item.Origin == originTranscript || item.Origin == originProvider)
-		if who == WhoUser && item.Origin == originProvider {
+		if who == WhoUser && (item.Origin == originProvider || src.NotThePersons(item.ID, strings.TrimSpace(item.Body))) {
 			who = WhoContext
 		}
 		at, perr := time.Parse(time.RFC3339Nano, item.CreatedAt)

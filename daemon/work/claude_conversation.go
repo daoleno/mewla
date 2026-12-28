@@ -612,6 +612,9 @@ type claudeConversationBuilder struct {
 	compactedAt     string
 	compactFailedAt string
 	compactFailure  string
+	// scripted is set while the record being read was written by a Claude a
+	// program started (transcript_launch.go).
+	scripted bool
 }
 
 type claudePendingTaskTurn struct {
@@ -649,6 +652,8 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		IsMeta      bool   `json:"isMeta"`
 		IsSidechain bool   `json:"isSidechain"`
 		TurnOrigin  string `json:"turnOrigin"`
+		// Entrypoint says how the Claude that wrote the record was started.
+		Entrypoint string `json:"entrypoint"`
 		// PromptSource "queued" marks a user record of a prompt Claude took
 		// while busy; it carries the queued prompt's bare paste envelope.
 		PromptSource string `json:"promptSource"`
@@ -698,6 +703,7 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		return
 	}
 	b.supportedRecords++
+	b.scripted = claudeProgramEntrypoints[envelope.Entrypoint]
 	if b.sessionID == "" {
 		b.sessionID = firstNonEmpty(envelope.SessionID, envelope.SessionID2, b.sourceID)
 	}
@@ -1369,6 +1375,7 @@ func (b *claudeConversationBuilder) addEvent(event CodexConversationEvent) bool 
 		failure := *b.apiError
 		event.ProviderError = &failure
 	}
+	event.Scripted = b.scripted && event.Kind == "user_message"
 	b.events = append(b.events, event)
 	return true
 }

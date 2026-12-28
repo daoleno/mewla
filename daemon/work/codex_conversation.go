@@ -383,6 +383,10 @@ type CodexConversationEvent struct {
 	// AdmissionUnwrappedSHA256 preserves an exact alternative only when a provider
 	// adds a recognized whole-message transport envelope. Never a display digest.
 	AdmissionUnwrappedSHA256 string `json:"-"`
+	// Scripted is set on a user_message a program handed the agent (a
+	// headless run; transcript_launch.go). Daemon-internal; it is not on the
+	// wire.
+	Scripted bool `json:"-"`
 }
 
 // ConversationReplyTo is the one piece of a thread a message answers: the
@@ -624,7 +628,11 @@ type codexConversationBuilder struct {
 	// turnID is the turn the records being read belong to (task_started's or
 	// turn_context's); itemTurns, the turn of each agent message Codex named
 	// in an item_completed record (written just before its response item).
-	turnID              string
+	turnID string
+	// originator is the newest session_meta's, turnLaunch what the current
+	// turn's start says (transcript_launch.go).
+	originator          string
+	turnLaunch          string
 	itemTurns           map[string]string
 	seenStatusKeys      map[string]struct{}
 	pendingReasoningID  string
@@ -869,8 +877,9 @@ func (b *codexConversationBuilder) flushPendingUserEcho() {
 
 func (b *codexConversationBuilder) consumeSessionMeta(raw json.RawMessage) {
 	var payload struct {
-		ID  string `json:"id"`
-		CWD string `json:"cwd"`
+		ID         string `json:"id"`
+		CWD        string `json:"cwd"`
+		Originator string `json:"originator"`
 	}
 	if json.Unmarshal(raw, &payload) != nil {
 		return
@@ -880,6 +889,9 @@ func (b *codexConversationBuilder) consumeSessionMeta(raw json.RawMessage) {
 	}
 	if cwd := strings.TrimSpace(payload.CWD); cwd != "" {
 		b.cwd = cwd
+	}
+	if originator := strings.TrimSpace(payload.Originator); originator != "" {
+		b.originator = originator
 	}
 }
 
@@ -911,6 +923,8 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// Error is a turn's failure as its end records it (task_complete):
 		// what the provider refused, e.g. a model the route does not offer.
 		Error json.RawMessage `json:"error"`
+		// TurnAttribution of task_started says what started the turn.
+		TurnAttribution *codexTurnAttribution `json:"turn_attribution"`
 	}
 	if json.Unmarshal(raw, &payload) != nil {
 		return
@@ -946,6 +960,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 			}
 		}
 		if payload.Type == "task_started" || payload.Type == "turn_started" {
+			b.turnLaunch = codexTurnLaunchOf(payload.TurnAttribution)
 			if turn := strings.TrimSpace(payload.TurnID); turn != "" {
 				b.turnID = turn
 			}
@@ -2057,6 +2072,7 @@ func (b *codexConversationBuilder) addEvent(event CodexConversationEvent) bool {
 	if event.ID == "" {
 		event.ID = b.eventID(len(b.events) + 1)
 	}
+	event.Scripted = event.Kind == "user_message" && b.scripted()
 	b.events = append(b.events, event)
 	limit := b.maxEvents
 	if limit <= 0 {
