@@ -1267,7 +1267,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	// A kind that is off is offered in Brain's reply, and Brain goes on once it is connected.
 	brainStore.SetPhoneOffers(phoneData)
-	brainStore.OnPersonAsk(func() { usagePersonAsk(); phoneData.PersonSpoke() })
 	connectionManager.SetPhone(phoneData)
 	connectionManager.OnPhoneConnected(func(connected []phonedata.Connected) {
 		names := map[string]string{}
@@ -1277,6 +1276,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 		}
 		brainService.PhoneConnected(names)
+	})
+	// Brain is up: it hears now what it could not be told before.
+	brainStore.OnHostActivated(func(executorID string) {
+		usageHostActivated(executorID)
+		go connectionManager.TellPhoneConnected()
 	})
 	srv.SetPhoneData(phoneData)
 	go phoneData.Run(ctx)

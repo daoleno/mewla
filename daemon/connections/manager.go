@@ -757,6 +757,8 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		switch q.Action {
 		case "enable", "disable":
 			m.phone.Enable(q.Action == "enable")
+			// What was connected while it was off is news now; this lock is held here.
+			go m.TellPhoneConnected()
 		case "disconnect":
 			m.phone.Drop()
 		}

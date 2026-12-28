@@ -256,7 +256,7 @@ func (s *Service) sayReaction(item reaction) {
 	}
 	now := taken[0]
 	text := firstNonEmpty(now.Emoji, now.Told)
-	admission, err := s.submitExternalUserInput("emoji:"+uuid.NewString(), s.reactionBody(now), "", WorkInput{WorkID: now.WorkID, Text: text, Emoji: true})
+	admission, err := s.submitExternalUserInput(emojiReceipt+uuid.NewString(), s.reactionBody(now), "", WorkInput{WorkID: now.WorkID, Text: text, Emoji: true})
 	if admission != ExternalInputNotSubmitted {
 		return
 	}

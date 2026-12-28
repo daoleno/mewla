@@ -102,7 +102,7 @@ type Store struct {
 	// read of its replies run at a time.
 	asks *asks.Book
 	// phoneOffers says which kind of phone data a reply may offer (connect.go).
-	phoneOffers PhoneOffers
+	phoneOffers atomic.Pointer[PhoneOffers]
 	// reactions are the person's emoji on Brain's chat (reactions.go).
 	reactions *reactionBook
 	asksRead  sync.Mutex

@@ -27,6 +27,7 @@ const phoneOff = "phone data is not available on this computer"
 // PhoneBackend is this computer's phone data runtime (*phonedata.Manager).
 type PhoneBackend interface {
 	OnChange(func([]phonedata.Connected))
+	Connected() []phonedata.Connected
 	Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error)
 	// Drop ends every kind and deletes the copies. Enable is the account's switch: off deletes only the copies. Neither blocks.
 	Drop(kinds ...string)
@@ -142,13 +143,26 @@ func (m *Manager) syncPhone(connected []phonedata.Connected) {
 	m.mu.Unlock()
 	backend.Enable(on)
 	m.pushConnections()
-	if heard := m.phoneHeard.Load(); heard != nil && on {
-		(*heard)(connected)
-	}
+	m.TellPhoneConnected()
 }
 
-// OnPhoneConnected calls notify with what is connected, at once and whenever that changes, while the Extension is on.
-func (m *Manager) OnPhoneConnected(notify func([]phonedata.Connected)) { m.phoneHeard.Store(&notify) }
+// OnPhoneConnected calls notify with what is connected, at once and whenever that changes or the Extension is turned on.
+func (m *Manager) OnPhoneConnected(notify func([]phonedata.Connected)) {
+	m.phoneHeard.Store(&notify)
+	m.TellPhoneConnected()
+}
+
+// TellPhoneConnected tells it again: whoever hears it may not have been there the last time.
+func (m *Manager) TellPhoneConnected() {
+	heard := m.phoneHeard.Load()
+	m.mu.Lock()
+	backend, r := m.phone, m.phoneRecord()
+	on := backend != nil && r != nil && r.Account.Enabled
+	m.mu.Unlock()
+	if heard != nil && on {
+		(*heard)(backend.Connected())
+	}
+}
 
 func hasTool(r *record, name string) bool {
 	return slices.ContainsFunc(r.Account.Tools, func(t Tool) bool { return t.Name == name })

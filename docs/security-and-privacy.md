@@ -302,11 +302,13 @@ cannot answer for you.
 
 A kind that is off can be offered in Brain's answer. The button is there only for
 a kind whose tool Brain called while it was off, and not once Brain has read other
-people's words since you last wrote (one exception, fixed in Mewla: a search in
-notifications may lead to SMS, where sign-in codes are). It opens the row and
-connects nothing: that takes your tap on the phone's own screen and Android's yes.
-A `mewla://phone-data/` link does the same, whoever opens it. A no is kept on this
-computer until you connect the row yourself.
+people's words from the phone since you last wrote. Words from elsewhere, such as
+mail or a web page, do not count for this. One exception is fixed in Mewla: a
+search in notifications may lead to SMS, where sign-in codes are. The button opens
+the row and connects nothing: that takes your tap on the phone's own screen and
+Android's yes. A `mewla://phone-data/` link does the same, whoever opens it. Tap
+**Not needed**, or say no to Android, and this computer keeps the no until you
+connect the row yourself. An offer Brain closes itself is not made again for 30 days.
 
 **Contacts, SMS, call log, calendar and location**
 

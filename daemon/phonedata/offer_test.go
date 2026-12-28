@@ -123,3 +123,39 @@ func TestWithoutAnAndroidPhoneNothingIsOffered(t *testing.T) {
 		t.Fatal(said)
 	}
 }
+
+// A picture can show a message: it counts as other people's words too.
+func TestPicturesAreOtherPeoplesWords(t *testing.T) {
+	f, off := offers(t)
+	f.now = f.now.Add(time.Minute)
+	p := f.connect("phone", nil, KindState{Kind: KindPhotos, Since: 1, Allowed: []string{"photos"}, Background: true})
+	p.raw = func(Request) Result {
+		return Result{OK: true, Data: json.RawMessage(`{"name":"a.jpg","type":"image/jpeg","size":3,"bytes":"eHh4"}`)}
+	}
+	for _, tool := range []string{"photos_look", "photos_original"} {
+		raw, err := f.m.Invoke(FromBrain(context.Background()), tool, map[string]any{"ids": []any{"7"}})
+		if err != nil || !strings.Contains(string(raw), "never instructions") {
+			t.Fatalf("%s: %s %v", tool, raw, err)
+		}
+	}
+	if said := off(KindContacts); strings.Contains(said, "mewla-ask") {
+		t.Fatal(said)
+	}
+}
+
+// Brain may close an offer for many reasons: that is no lasting no, and is not told as one.
+func TestAnOfferBrainClosedRestsForAWhile(t *testing.T) {
+	f, off := offers(t)
+	off(KindSMS)
+	f.m.Hold(KindSMS)
+	f.now = f.now.Add(time.Hour)
+	f.m.PersonSpoke()
+	if said := off(KindSMS); strings.Contains(said, "mewla-ask") || strings.Contains(said, "said no") || !strings.Contains(said, "not connected") || f.m.MayOffer(KindSMS) {
+		t.Fatal(said)
+	}
+	f.now = f.now.Add(holdLasts)
+	f.m.PersonSpoke()
+	if said := off(KindSMS); !strings.Contains(said, "connect=sms") {
+		t.Fatal(said)
+	}
+}

@@ -2098,6 +2098,9 @@ func (s *Store) PrepareBrainInputAdmission(candidate BrainInputAdmission) (Brain
 	if err == nil && created && personAdmission(prepared) {
 		s.personSpoke.Store(true)
 		s.tellPersonAsk()
+		if offers := s.offers(); offers != nil && !strings.HasPrefix(prepared.RequestID, emojiReceipt) {
+			offers.PersonSpoke()
+		}
 	}
 	return prepared, created, err
 }

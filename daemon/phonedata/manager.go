@@ -54,7 +54,9 @@ type saved struct {
 	Off bool `json:"off,omitempty"`
 	// Refused is when the person said no to an offered kind (offer.go).
 	Refused map[string]int64 `json:"refused,omitempty"`
-	Health  *healthCopy      `json:"health,omitempty"`
+	// Held is when Brain closed an offer that was not taken.
+	Held   map[string]int64 `json:"held,omitempty"`
+	Health *healthCopy      `json:"health,omitempty"`
 }
 
 // Manager keeps the phones' connections and what is connected.
@@ -103,6 +105,9 @@ func Open(opts Options) (*Manager, error) {
 	}
 	if m.state.Refused == nil {
 		m.state.Refused = map[string]int64{}
+	}
+	if m.state.Held == nil {
+		m.state.Held = map[string]int64{}
 	}
 	return m, nil
 }
@@ -205,6 +210,7 @@ func (m *Manager) takeKindsLocked(l *Link, kinds []KindState) (stale []string, c
 			m.state.Kinds[k.Kind] = next
 			delete(m.state.Dropped, k.Kind)
 			delete(m.state.Refused, k.Kind)
+			delete(m.state.Held, k.Kind)
 			changed = true
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,13 +17,29 @@ type fakePhone struct {
 	dropped int
 	forgot  int
 	off     bool
+	mu      sync.Mutex
+	now     []phonedata.Connected
 	asked   []string // kinds that were off when an agent called their tool
 	block   chan struct{}
 	err     error
 }
 
-func (f *fakePhone) OnChange(change func([]phonedata.Connected)) { f.change = change; change(nil) }
-func (f *fakePhone) Drop(...string)                              { f.dropped++ }
+func (f *fakePhone) OnChange(change func([]phonedata.Connected)) {
+	f.change = func(list []phonedata.Connected) {
+		f.mu.Lock()
+		f.now = list
+		f.mu.Unlock()
+		change(list)
+	}
+	change(nil)
+}
+func (f *fakePhone) Connected() []phonedata.Connected {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
+}
+
+func (f *fakePhone) Drop(...string) { f.dropped++ }
 
 // Like the real one: said again, it changes nothing.
 func (f *fakePhone) Enable(on bool) {
@@ -200,18 +217,41 @@ func TestAToolOfAKindThatIsOffSaysSo(t *testing.T) {
 	}
 }
 
+// Who hears it may come after the phone, and what was connected while the Extension was off is news when it is turned on.
 func TestWhoIsToldWhatThePhoneConnected(t *testing.T) {
 	m, phone := phoneFixture(t)
-	var heard []string
+	phone.change(healthOn())
+	id := phoneAccount(t, m).ID
+	heard := make(chan string, 10)
+	next := func() string {
+		select {
+		case kind := <-heard:
+			return kind
+		case <-time.After(2 * time.Second):
+			return "nothing"
+		}
+	}
 	m.OnPhoneConnected(func(list []phonedata.Connected) {
 		for _, c := range list {
-			heard = append(heard, c.Kind)
+			heard <- c.Kind
 		}
 	})
-	phone.change(healthOn())
-	mustHandle(t, m, Request{Action: "disable", ID: phoneAccount(t, m).ID})
-	phone.change(healthOn())
-	if len(heard) != 1 {
-		t.Fatalf("heard %v, also with the Extension off", heard)
+	if got := next(); got != "health" {
+		t.Fatalf("at once: %s", got)
+	}
+	mustHandle(t, m, Request{Action: "disable", ID: id})
+	phone.change([]phonedata.Connected{{KindState: phonedata.KindState{Kind: phonedata.KindSMS, Since: 2}, Device: "d1"}})
+	m.TellPhoneConnected()
+	time.Sleep(20 * time.Millisecond)
+	if len(heard) != 0 {
+		t.Fatal("told with the Extension off")
+	}
+	mustHandle(t, m, Request{Action: "enable", ID: id})
+	if got := next(); got != "sms" {
+		t.Fatalf("turned on: %s", got)
+	}
+	m.TellPhoneConnected()
+	if got := next(); got != "sms" {
+		t.Fatalf("again: %s", got)
 	}
 }

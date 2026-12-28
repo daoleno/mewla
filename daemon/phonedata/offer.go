@@ -16,6 +16,10 @@ import (
 // offerLasts is how long after the call a reply may carry the button.
 const offerLasts = 30 * time.Minute
 
+// holdLasts is how long an offer that Brain closed itself is not made again. Why it closed it is not known here: often
+// the person said no in Chat, sometimes the matter was over.
+const holdLasts = 30 * 24 * time.Hour
+
 // alsoHolds is where to look next when a question to a kind finds nothing: Android hides sign-in codes in notifications.
 var alsoHolds = map[string]string{"notifications_find": KindSMS}
 
@@ -61,6 +65,7 @@ type standing int
 const (
 	mayOffer standing = iota
 	saidNo
+	held
 	readOthers
 )
 
@@ -68,6 +73,9 @@ const (
 func (m *Manager) offerLocked(kind string) standing {
 	if m.state.Refused[kind] > 0 {
 		return saidNo
+	}
+	if m.heldLocked(kind) {
+		return held
 	}
 	// Let be offered a moment ago, before it read on.
 	if at, ok := m.offered[kind]; ok && m.opts.Now().Sub(at) <= offerLasts {
@@ -97,8 +105,10 @@ func (m *Manager) Off(ctx context.Context, kind string) error {
 	switch state {
 	case saidNo:
 		return &Error{CodeNotConnected, off + "They already said no to connecting it: do not offer it or ask again. Answer without it; if they bring it up themselves, they connect it " + where + "."}
+	case held:
+		return &Error{CodeNotConnected, off + "It was offered to them lately and not connected: do not offer it again now. Answer without it; if they ask for it, they connect it " + where + "."}
 	case readOthers:
-		return &Error{CodeNotConnected, off + "Mewla makes no button now, because you have read words other people wrote since the person last wrote to you. If the person's own request needs it, say so in words and that they connect it " + where + "."}
+		return &Error{CodeNotConnected, off + "Mewla makes no button now, because you have read other people's words from their phone since the person last wrote to you. If the person's own request needs it, say so in words and that they connect it " + where + "."}
 	}
 	return &Error{CodeNotConnected, off + fmt.Sprintf("Offer it: end this reply with the block below, its line in the person's language and saying what it is for. It becomes a button that opens %s on their phone, and Mewla writes to you once it is connected: go on with the task then, not before. Say nothing of settings. Offer no other kind.\n```mewla-ask connect=%s\nConnect %s so I can … ?\n```", name, kind, name)}
 }
@@ -109,19 +119,29 @@ func (m *Manager) MayOffer(kind string) bool {
 	defer m.mu.Unlock()
 	at, ok := m.offered[kind]
 	_, on := m.state.Kinds[kind]
-	return ok && !on && m.state.Refused[kind] == 0 && m.opts.Now().Sub(at) <= offerLasts
+	return ok && !on && m.state.Refused[kind] == 0 && !m.heldLocked(kind) && m.opts.Now().Sub(at) <= offerLasts
 }
 
 // Refuse is the person's no to an offered kind. It stands until they connect the kind themselves.
-func (m *Manager) Refuse(kind string) {
+func (m *Manager) Refuse(kind string) { m.closeOffer(kind, m.state.Refused) }
+
+// Hold is an offer Brain closed itself, not taken: it is not made again for [holdLasts].
+func (m *Manager) Hold(kind string) { m.closeOffer(kind, m.state.Held) }
+
+func (m *Manager) closeOffer(kind string, in map[string]int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, on := m.state.Kinds[kind]; on || !slices.Contains(AllKinds(), kind) {
 		return
 	}
 	delete(m.offered, kind)
-	m.state.Refused[kind] = m.opts.Now().UnixMilli()
+	in[kind] = m.opts.Now().UnixMilli()
 	_ = m.saveLocked()
+}
+
+func (m *Manager) heldLocked(kind string) bool {
+	at, ok := m.state.Held[kind]
+	return ok && m.opts.Now().Sub(time.UnixMilli(at)) < holdLasts
 }
 
 // beside is the hint a question's answer carries when another kind that is off may hold what it looks for. It is
