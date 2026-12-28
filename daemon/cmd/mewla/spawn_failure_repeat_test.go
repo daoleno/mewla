@@ -15,6 +15,7 @@ func TestASecondLaunchFailureWithTheSameErrorOpensAReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() }) // Windows cannot remove an open database
 	item, err := store.CreateWork(brain.Work{Title: "launch", Objective: "start a Worker", CompletionPolicy: brain.CompletionBounded})
 	if err != nil {
 		t.Fatal(err)
