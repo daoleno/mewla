@@ -2,6 +2,7 @@ package feed
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,12 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +43,8 @@ type Page struct {
 	// Links is Text with the address behind each link: what a page that lists
 	// others says.
 	Links string
+	// At is the address of a paper's own page, when it was read by its DOI.
+	At string
 }
 
 const (
@@ -69,6 +74,11 @@ func openPage(ctx context.Context, address string, withPicture bool) (Page, erro
 	}
 	raw, at, err := get(ctx, u, "text/html,application/xhtml+xml", pageBytes)
 	if err != nil {
+		if doi := doiOf(address); doi != "" && ctx.Err() == nil {
+			if paper, paperErr := readPaper(ctx, doi); paperErr == nil {
+				return paper, nil
+			}
+		}
 		return Page{}, err
 	}
 	published, modified, picture := readPage(raw)
@@ -205,6 +215,50 @@ func pageText(raw []byte, base *url.URL) string {
 	}
 }
 
+// linksMost is how many of a page's links the check is given.
+const linksMost = 15
+
+var linkOut = regexp.MustCompile(`([^<>\n]*)<(https?://[^<>\s]+)>`)
+
+// linksOut are a page's links to other sites, each with the words before it,
+// those nearest to what is said of the page first. A link that carries the
+// site's own name is there to share the page.
+func linksOut(links, address, said string) []string {
+	want := map[string]bool{}
+	for _, word := range wordsOf(said) {
+		want[word] = true
+	}
+	own := siteOf(address)
+	type link struct {
+		line  string
+		score int
+	}
+	var out []link
+	seen := map[string]bool{}
+	for _, m := range linkOut.FindAllStringSubmatch(links, -1) {
+		at := sameAddress(m[2])
+		if at == "" || seen[at] || own == "" || strings.Contains(strings.ToLower(m[2]), own) || len(m[2]) > 300 {
+			continue
+		}
+		seen[at] = true
+		words := []rune(tidy(m[1]))
+		words = words[max(0, len(words)-120):]
+		score := map[string]bool{}
+		for _, word := range wordsOf(string(words) + " " + m[2]) {
+			if want[word] {
+				score[word] = true
+			}
+		}
+		out = append(out, link{"- " + string(words) + " <" + m[2] + ">", len(score)})
+	}
+	slices.SortStableFunc(out, func(a, b link) int { return b.score - a.score })
+	lines := []string{}
+	for _, l := range out[:min(len(out), linksMost)] {
+		lines = append(lines, l.line)
+	}
+	return lines
+}
+
 // passages are the parts of a page's words nearest to what is said of it, in
 // the page's order: a changelog is a hundred times longer than its news.
 func passages(page, said string, most int) string {
@@ -228,22 +282,34 @@ func passages(page, said string, most int) string {
 	if part.Len() > 0 {
 		parts = append(parts, part.String())
 	}
-	want := map[string]bool{}
+	// A word that stands everywhere on the page says little of where to look.
+	in := map[string]int{}
 	for _, word := range wordsOf(said) {
-		want[word] = true
+		in[word] = 0
 	}
-	type scored struct{ at, score int }
-	order := make([]scored, len(parts))
+	has := make([][]string, len(parts))
 	for i, part := range parts {
-		seen := map[string]bool{}
-		for _, word := range wordsOf(part) {
-			if want[word] {
-				seen[word] = true
+		words := wordsOf(part)
+		slices.Sort(words)
+		for _, word := range slices.Compact(words) {
+			if _, ok := in[word]; ok {
+				in[word]++
+				has[i] = append(has[i], word)
 			}
 		}
-		order[i] = scored{i, len(seen)}
 	}
-	slices.SortStableFunc(order, func(a, b scored) int { return b.score - a.score })
+	type scored struct {
+		at    int
+		score float64
+	}
+	order := make([]scored, len(parts))
+	for i := range parts {
+		order[i].at = i
+		for _, word := range has[i] {
+			order[i].score += math.Log(1 + float64(len(parts))/float64(in[word]))
+		}
+	}
+	slices.SortStableFunc(order, func(a, b scored) int { return cmp.Compare(b.score, a.score) })
 	keep := map[int]bool{}
 	// The page's beginning names it and often dates it.
 	left := most

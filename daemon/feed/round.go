@@ -29,6 +29,9 @@ var holderSystem string
 //go:embed finder.md
 var finderSystem string
 
+//go:embed source.md
+var sourceSystem string
+
 //go:embed checker.md
 var checkerSystem string
 
@@ -46,8 +49,10 @@ const (
 		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
 		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published"],"properties":{` +
-		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","retold","first"],"properties":{` +
+		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
+	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
+		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
 	writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","headline","why"],"properties":{"find":{"type":"integer"},"headline":{"type":"string"},"why":{"type":"string"}}}}}}`
 )
@@ -73,9 +78,19 @@ type Find struct {
 	Published string `json:"published"`
 	// Talk is where people discuss it, "" when the finder knows of no place.
 	Talk string `json:"talk,omitempty"`
+	// Retold: its page only tells what somebody else published. First is that
+	// one's page as a link there gives it, Via the retelling a find came from
+	// that has gone to its first source.
+	Retold bool   `json:"retold,omitempty"`
+	First  string `json:"first,omitempty"`
+	Via    string `json:"via,omitempty"`
 
 	page Page
 	talk string
+	// Of a first source: which find it is that of, and what the page that told
+	// it says, in words nearer to the source's than the find's.
+	of   int
+	told string
 }
 
 // Input is what the reader is given of the person. It stays on this computer.
@@ -261,12 +276,21 @@ func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []
 	m.pictures(ctx, finds, used)
 	for _, w := range wrote {
 		find := finds[w.Find-1]
-		card := Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: siteOf(find.URL), Published: find.Published}
+		card := Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: siteOf(find.URL), Published: find.Published, Via: find.Via, Retold: find.Retold}
 		if file, width, height, ok := m.Store.keepPicture(card.ID, find.page.Picture); ok {
 			card.Picture, card.Width, card.Height = file, width, height
 		}
 		round.Cards = append(round.Cards, card)
 	}
+	// What is told at second hand stands behind all that is not.
+	slices.SortStableFunc(round.Cards, func(a, b Card) int {
+		if a.Retold == b.Retold {
+			return 0
+		} else if b.Retold {
+			return -1
+		}
+		return 1
+	})
 	for i, find := range finds {
 		if !used[i+1] {
 			round.drop(find, "not worth a card")
@@ -327,7 +351,7 @@ func (m *Maker) lookFor(ctx context.Context, u *unfinished, lines []Line, kept s
 	var wait sync.WaitGroup
 	for i := range u.Searches {
 		s, from := &u.Searches[i], i*topicsEach
-		if s.Checked || s.Failed != "" {
+		if s.Sourced || s.Failed != "" {
 			continue
 		}
 		wait.Add(1)
@@ -398,19 +422,30 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 		}
 		u.done(func() { s.Found, s.Finds = true, found.Finds })
 	}
-	u.done(func() { u.Cost.Pages += len(s.Finds) })
-	finds, dropped := m.open(ctx, slices.Clone(s.Finds), kept)
+	if !s.Checked {
+		u.done(func() { u.Cost.Pages += len(s.Finds) })
+		finds, dropped := m.open(ctx, slices.Clone(s.Finds), kept)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		finds, not, err := m.check(ctx, u, finds, kept, today)
+		if err != nil {
+			return fmt.Errorf("checking: %w", err)
+		}
+		for i := range finds {
+			finds[i].Topic += from
+		}
+		u.done(func() { s.Checked, s.Finds, s.Dropped = true, finds, append(dropped, not...) })
+	}
+	finds, dropped, err := m.sourced(ctx, u, slices.Clone(s.Finds), kept, today)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	finds, not, err := m.check(ctx, u, finds, kept, today)
 	if err != nil {
-		return fmt.Errorf("checking: %w", err)
+		// They hold as they are, told at second hand.
+		logger.Warn("the feed did not get to the first sources of what it found", applog.Err(err))
 	}
-	for i := range finds {
-		finds[i].Topic += from
-	}
-	u.done(func() { s.Checked, s.Finds, s.Dropped = true, finds, append(dropped, not...) })
+	u.done(func() { s.Sourced, s.Finds, s.Dropped = true, finds, append(s.Dropped, dropped...) })
 	return nil
 }
 
@@ -578,6 +613,9 @@ func (m *Maker) open(ctx context.Context, finds []Find, kept state) (held []Find
 	wait.Wait()
 	for i, find := range finds {
 		find.Headline, find.Facts = tidy(find.Headline), tidy(find.Facts)
+		if site := siteOf(find.URL); (site == "doi.org" || site == "dx.doi.org") && sameAddress(find.page.At) != "" {
+			find.URL = find.page.At
+		}
 		at := sameAddress(find.URL)
 		switch {
 		case find.Headline == "" || find.Facts == "" || at == "":
@@ -605,8 +643,11 @@ func (s state) shown() map[string][]string {
 	out := map[string][]string{}
 	for _, round := range s.Rounds {
 		for _, card := range round.Cards {
-			at := sameAddress(card.URL)
-			out[at] = append(out[at], card.Published)
+			for _, address := range []string{card.URL, card.Via} {
+				if at := sameAddress(address); at != "" {
+					out[at] = append(out[at], card.Published)
+				}
+			}
 		}
 	}
 	return out
@@ -645,7 +686,10 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 	fmt.Fprintf(&b, "Today is %s.\n", today.Format("Monday, 2 January 2006"))
 	for i, find := range finds {
 		fmt.Fprintf(&b, "\n# Find %d\nHeadline: %s\nFacts: %s\nPublished: %s\n\nPassages of %s:\n%s\n", i+1, find.Headline, find.Facts, find.Published, find.URL,
-			passages(find.page.Text, find.Headline+" "+find.Facts+" "+find.Published, passageRunes))
+			passages(find.page.Text, find.Headline+" "+find.Facts+" "+find.Published+" "+find.told, passageRunes))
+		if links := linksOut(find.page.Links, find.URL, find.Headline+" "+find.Facts); len(links) > 0 {
+			fmt.Fprintf(&b, "\nIts links to other sites:\n%s\n", strings.Join(links, "\n"))
+		}
 		if find.talk != "" {
 			fmt.Fprintf(&b, "\nWhat people say of it at %s:\n%s\n", find.Talk, find.talk)
 		}
@@ -657,6 +701,8 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			Headline  string `json:"headline"`
 			Facts     string `json:"facts"`
 			Published string `json:"published"`
+			Retold    bool   `json:"retold"`
+			First     string `json:"first"`
 		} `json:"finds"`
 	}](ctx, u, "checking", m.Check, checkerSystem, b.String(), checkerSchema)
 	if err != nil {
@@ -675,7 +721,16 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 		verdict := answer.Finds[at-1]
 		find.Headline, find.Facts = tidy(verdict.Headline), tidy(verdict.Facts)
+		told := find.Published
 		find.Published = publishedDay(find.page, strings.TrimSpace(verdict.Published))
+		if _, err := time.Parse(time.DateOnly, find.Published); err != nil && find.Via != "" {
+			// A maker's help page has no day: that of the page that led there stands.
+			find.Published = told
+		}
+		find.Retold, find.First = verdict.Retold, ""
+		if first := strings.TrimSpace(verdict.First); verdict.Retold && first != "" && strings.Contains(find.page.Links, "<"+first+">") {
+			find.First = first
+		}
 		day, err := time.Parse(time.DateOnly, find.Published)
 		switch {
 		case err != nil:
@@ -799,6 +854,9 @@ func writerPrompt(finds []Find, lines []Line, avoid []string, kept state, langua
 	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(language), "en"))
 	for i, find := range finds {
 		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), find.Published)
+		if find.Retold {
+			b.WriteString("   Told at second hand.\n")
+		}
 		if find.Topic >= 1 && find.Topic <= len(lines) {
 			fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", lines[find.Topic-1].Because)
 		}

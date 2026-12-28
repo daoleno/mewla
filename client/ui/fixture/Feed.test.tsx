@@ -184,6 +184,29 @@ describe("the Feed", () => {
     await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
   });
 
+  test("a question takes a file, and the card, then the words and the answer, stand clear of the box and the page's foot", async () => {
+    const app = await scene({ high: 600 }, [], {}, 390, {
+      "files.pick": () => [{ uri: "content://picker/plan.pdf", name: "plan.pdf", mimeType: "application/pdf", size: 2048 }],
+      "files.upload": () => ({ status: 200, body: JSON.stringify({ path: "/state/uploads/plan.pdf", name: "plan.pdf" }) }),
+      "files.cancel": () => null, "files.thumbnail": () => null,
+    });
+    await openFeed(app);
+    const end = (target: string) => { const at = app.layout(target)!; return at.y + at.height; };
+    await app.press("id:feed-discuss-fc-1");
+    await app.waitFor("id:composer-plus", { timeout: 5_000 });
+    await app.waitUntil(() => end("id:feed-card-fc-1") <= app.layout("id:about-work-chip")!.y, { timeout: 3_000 });
+    await app.press("id:composer-plus");
+    await app.waitFor("id:attach-files");
+    await app.wait(300);
+    await app.press("id:attach-files");
+    await app.waitFor("id:attachment-state-ready", { timeout: 5_000 });
+    await app.press("id:send");
+    await app.waitFor("id:feed-talk-file", { timeout: 5_000 });
+    expect(app.shows("label:You: plan.pdf")).toBe(true);
+    await app.waitFor("It is sold here from March.", { timeout: 5_000 });
+    await app.waitUntil(() => end("id:feed-talk-answer") <= 600, { timeout: 3_000 });
+  });
+
   test("a card is kept, shared as its headline and link alone, and one wanted less folds in place and comes back", async () => {
     const shared: string[] = [];
     const app = await scene({}, shared);

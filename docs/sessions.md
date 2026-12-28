@@ -261,8 +261,8 @@ below. Brain's cat then lies on the message box instead of in the header, and
   does so only while Brain has nothing to say and you are not writing, and takes
   it back once you have looked.
 - Tap a card to open the page it came from. **Discuss** asks Brain about it
-  there, and the words and the answer stay under the card; they are in Brain's
-  chat too. The other buttons save the card, share its headline and link, or ask
+  there, with a picture or a file if you like, and the words and the answer stay
+  under the card; they are in Brain's chat too. The other buttons save the card, share its headline and link, or ask
   for less like it.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. You can tell Brain that too. The list there also has
@@ -279,6 +279,9 @@ below. Brain's cat then lies on the message box instead of in the header, and
   you have to do, a result about your own mail, bookings or accounts, or one no
   card could be made of comes to the chat, and so does what you had not looked
   at when you switch the Feed off.
+- A card goes to whoever did the thing or found it out, not to a page that
+  retells it, when that first page can be found and read: the release notes, the
+  paper, the maker's own post. What is only told at second hand stands last.
 - A site you like to read, such as Hacker News, is read as it is that day, and a
   card can say in a few words what its discussion is about.
 - The first round is there about when you usually start. The next is made as you

@@ -1,7 +1,8 @@
-import { cleanup, effect, keymap, lifecycle, List, platform, Scroll, signal, Text, untracked, View, type ListRef, type Signal } from "nsh";
+import { announce, cleanup, effect, keymap, lifecycle, List, platform, Scroll, signal, Text, untracked, View, type ListRef, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { feedNearEnd, feedRows, feedTalk, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
+import { feedNearEnd, feedReveal, feedRows, feedTalk, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
+import { plainLine } from "../../core/calendar/model";
 import { motion } from "../../core/motion/tokens";
 import { formatDateDividerLabel } from "../../core/timeline/dates";
 import { Composer, composerEdits, createComposerText } from "../chat/Composer";
@@ -13,6 +14,8 @@ import { derived } from "../kit/derived";
 import { EmptyState, SectionLabel } from "../kit/kit";
 import { PRESS, PRESSED } from "../kit/press";
 import { Toast } from "../kit/Toast";
+import { attachIncoming } from "../more/files/incoming";
+import { createAttachmentUploads } from "../more/files/Pages";
 import { PetSprite } from "../pets/PetSprite";
 import { brainChat, brainThread, connection, current } from "../session";
 import { bottomBarInset } from "../shell/below";
@@ -101,6 +104,42 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   };
   const settled = Date.now() + 400;
 
+  // What is asked about stays in sight: over the box and the keyboard while the question is written, then the question and what
+  // Brain says to it as it comes, until the person moves the stream themselves.
+  const places = new Map<string, ViewRef>();
+  const asked = signal("");
+  let bringing: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(bringing));
+  const bring = async (card: string, part: "card" | "talk") => {
+    const [row, it, box] = await Promise.all([places.get(`card:${card}`)?.measure() ?? null, places.get(`${part}:${card}`)?.measure() ?? null, list?.measure() ?? null]);
+    const index = untracked(rows).findIndex((one) => one.id === card);
+    if (!row || !it || !box || index < 0) return;
+    const top = it.pagePosition.y - box.pagePosition.y;
+    const by = feedReveal({ top, bottom: top + it.bounds.size.height, from: capsuleScrollTop(), to: box.bounds.size.height - Math.max(untracked(under), bottomBarInset()) - 12, start: part === "talk" });
+    if (by) list?.scrollToIndex({ index, viewOffset: row.pagePosition.y - box.pagePosition.y - by, animated: true });
+  };
+  const bringSoon = (card: string, part: "card" | "talk") => {
+    clearTimeout(bringing);
+    bringing = setTimeout(() => void bring(card, part).catch(() => {}), 80);
+  };
+  effect(() => {
+    const what = foot();
+    if (!what || what === "steer") return;
+    high(); under(); rows();
+    bringSoon(what.card.id, "card");
+  });
+  effect(() => {
+    const card = asked();
+    if (!card || foot()) return;
+    high(); rows();
+    const said = feedTalk(brainRows(), card).at(-1)?.replies ?? [];
+    bringSoon(card, "talk");
+    if (!said.length || brainThread().conversation?.activity?.status === "running") return;
+    asked.set("");
+    // A screen reader is at the page's start again, the box having gone: it says the answer, not where to look for it.
+    announce(plainLine(said.at(-1)!.text));
+  });
+
   const action = (id: string, icon: IconName, label: string, onPress: () => void) => (
     <If when={isMacApp()} else={<Button testID={`feed-${id}`} accessibilityLabel={label} onPress={onPress} class="size-11 items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"><Icon name={icon} size={22} tone="ink" /></Button>}>
       <HeaderAction testID={`feed-${id}`} label={label} icon={icon} onPress={onPress} />
@@ -116,7 +155,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       </View></If>}
       rail={[{ id: "feed-saved", ...keep() }, { id: "feed-steer", icon: "options", label: "More or less of", onPress: steer }]}>
       <View class="flex-1 bg-background">
-        <List testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" each={rows()} keyExtractor={(row) => row.id} ref={(node) => {
+        <List testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" each={rows()} keyExtractor={(row) => row.id} onScrollDragStart={() => { clearTimeout(bringing); asked.set(""); }} ref={(node) => {
           list = node ?? undefined;
           if (node && (start.index > 0 || start.offset > 0)) setTimeout(() => list?.scrollToIndex({ index: Math.max(0, start.index), viewOffset: props.card ? capsuleScrollTop() + 12 : -start.offset, animated: false }), 0);
         }}
@@ -130,13 +169,17 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
           }}
           empty={() => <Empty saved={saved()} again={again} />}
           footer={() => <If when={rows().length > 0 && feed()?.trouble && !saved()}><EmptyState testID="feed-trouble" detail={feed()?.trouble} action="Try again" onAction={again} /></If>}>
-          {(row) => <Row row={row} onDiscuss={(card) => foot.set({ card })} />}
+          {(row) => <Row row={row} onDiscuss={(card) => foot.set({ card })} place={(at, node) => {
+            const key = `${at}:${untracked(row).id}`;
+            if (node) places.set(key, node);
+            else places.delete(key);
+          }} />}
         </List>
         <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + Math.max(under(), bottomBarInset()), pointerEvents: "box-none" }}>
           <Toast testID="feed-toast" text={feedNotice()} onPress={() => feedNotice.set("")} />
         </View></If>
         <Each of={foot() ? [foot()!] : []} key={(what) => (what === "steer" ? what : what.card.id)}>{(what) => (
-          <Foot card={() => { const now = what(); return now === "steer" ? null : now.card; }} close={() => foot.set(null)} over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} active={props.onTop} />
+          <Foot card={() => { const now = what(); return now === "steer" ? null : now.card; }} close={() => foot.set(null)} onAsked={(card) => asked.set(card)} over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} active={props.onTop} />
         )}</Each>
       </View>
     </NavPage>
@@ -166,7 +209,7 @@ function Empty(props: { saved: boolean; again: () => void }) {
 
 const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" action="Open Labs" onAction={() => openPage({ name: "settings" })} />;
 
-function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void }) {
+function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void; place: (at: "card" | "talk", node: ViewRef | null) => void }) {
   const kind = () => props.row().kind;
   const card = () => (props.row() as Extract<FeedRow, { kind: "card" }>).card;
   const more = () => (kind() === "more" ? (props.row() as Extract<FeedRow, { kind: "more" }>) : null);
@@ -181,7 +224,7 @@ function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void })
       </Button>}</If>}>
       <View class="px-4"><SectionLabel testID="feed-day" title={kind() === "day" ? dayOf((props.row() as Extract<FeedRow, { kind: "day" }>).at) : ""} /></View>
     </If>}>
-      <StreamCard card={card} load={brainPicture} talk={() => feedTalk(brainRows(), card().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links} onDiscuss={props.onDiscuss} />
+      <StreamCard card={card} load={brainPicture} talk={() => feedTalk(brainRows(), card().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links} onDiscuss={props.onDiscuss} place={props.place} />
     </If>
   );
 }
@@ -190,10 +233,15 @@ function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void })
 const SAID_HEIGHT = 244;
 
 /** Brain's message box at the page's foot, with the card on it, or for what to bring more or less of with what was said before. */
-function Foot(props: { card: () => FeedCard | null; close: () => void; over: Signal<number>; room: () => number | undefined; active: () => boolean }) {
+function Foot(props: { card: () => FeedCard | null; close: () => void; onAsked: (card: string) => void; over: Signal<number>; room: () => number | undefined; active: () => boolean }) {
   const text = createComposerText(() => null);
   composerEdits.set(text, { open: () => true, cancel: props.close });
   const busy = signal(false);
+  // A question about a card takes files as Brain's own box does; a wish is words.
+  const uploads = untracked(props.card) ? createAttachmentUploads() : null;
+  cleanup(() => uploads?.dispose());
+  const uploading = () => Boolean(uploads?.items().some((item) => item.status === "uploading" || item.status === "queued"));
+  const failed = (error: unknown) => feedNotice.set(error instanceof Error && error.message ? error.message : "Could not attach the file.");
   /** The wish being said another way, until the box is empty or the wish gone. */
   const changing = signal<FeedSaid | null>(null);
   effect(() => {
@@ -209,7 +257,8 @@ function Foot(props: { card: () => FeedCard | null; close: () => void; over: Sig
     if (card) {
       const chat = untracked(brainChat);
       if (!chat) return false;
-      chat.send(words.trim(), [], { id: card.id, title: card.headline, card: true });
+      chat.send(words.trim(), untracked(() => uploads?.ready() ?? []), { id: card.id, title: card.headline, card: true });
+      props.onAsked(card.id);
       props.close();
       return;
     }
@@ -226,7 +275,9 @@ function Foot(props: { card: () => FeedCard | null; close: () => void; over: Sig
   };
   return (
     <Composer over={props.over} room={props.room} text={text} autoFocus placeholder={() => (about() ? "Ask Brain" : "More of, less of…")}
-      canSend={() => !busy() && (about() ? Boolean(brainChat()) : connection() === "connected")} onSend={send}
+      canSend={() => !busy() && !uploading() && (about() ? Boolean(brainChat()) : connection() === "connected")} onSend={send}
+      attached={() => (uploads?.ready().length ?? 0) > 0} onFiles={uploads ? (incoming) => void attachIncoming(uploads, incoming).catch(failed) : undefined}
+      attach={uploads ? { uploads, enabled: () => connection() === "connected", onError: (message) => feedNotice.set(message) } : undefined}
       disabled={() => !current()} running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}} active={props.active}>
       <If when={about()} else={<Said close={props.close} changing={() => changing()?.at} onChange={(one) => { text.set(one.text); changing.set(one); }} />}>{(work) => <AboutWorkChip wide work={work} onRemove={props.close} />}</If>
     </Composer>

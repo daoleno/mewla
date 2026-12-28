@@ -162,7 +162,7 @@ export function feedNearEnd(feed: Feed | null, visible: ReadonlySet<string>): st
 }
 
 /** What the person and Brain said about a card, for its place in the stream: their words, and Brain's until their next. */
-export type FeedTalk = { id: string; text: string; replies: { id: string; text: string }[] };
+export type FeedTalk = { id: string; text: string; files: string[]; replies: { id: string; text: string }[] };
 export function feedTalk(rows: readonly TimelineItem[], card: string): FeedTalk[] {
   const out: FeedTalk[] = [];
   let on: FeedTalk | null = null;
@@ -170,9 +170,20 @@ export function feedTalk(rows: readonly TimelineItem[], card: string): FeedTalk[
     if (row.type !== "message") continue;
     const message = row as MessageTimelineItem;
     if (message.role === "user") {
-      on = message.work?.card && message.work.id === card ? { id: message.id ?? "", text: message.body, replies: [] } : null;
+      on = message.work?.card && message.work.id === card ? { id: message.id ?? "", text: message.body, files: message.attachments.map((file) => file.name), replies: [] } : null;
       if (on) out.push(on);
     } else if (on && message.body.trim()) on.replies.push({ id: message.id ?? "", text: message.body });
   }
   return out;
+}
+
+/**
+ * How far the stream has to move for a piece of it to stand between `from` and `to`; 0 when it does. One too tall for that
+ * shows its end, or with `start` its beginning.
+ */
+export function feedReveal(at: { top: number; bottom: number; from: number; to: number; start: boolean }): number {
+  const { top, bottom, from, to, start } = at;
+  const by = Math.max(0, bottom - to);
+  const move = start && top - by < from ? top - from : by;
+  return Math.abs(move) < 2 ? 0 : move;
 }

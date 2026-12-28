@@ -54,9 +54,11 @@ type unfinished struct {
 // search is one search of a round and the check of what it found.
 type search struct {
 	// Found: it looked, and Finds are what it brought; Checked: they are what
-	// held of it, and Dropped the rest.
+	// held of it, and Dropped the rest; Sourced: those told at second hand
+	// went to their first source where it could be read.
 	Found   bool   `json:"found,omitempty"`
 	Checked bool   `json:"checked,omitempty"`
+	Sourced bool   `json:"sourced,omitempty"`
 	Finds   []Find `json:"finds,omitempty"`
 	Dropped []Drop `json:"dropped,omitempty"`
 	// Failed is why it did not finish, while the round goes on without it.
