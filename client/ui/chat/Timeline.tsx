@@ -63,7 +63,7 @@ import { createReplyLinks } from "./chatFileLinks";
 import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
-import { pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
+import { askPieceOf, pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
 import type { MessageReply } from "../../core/timeline/types";
 import type { Box } from "../../core/chat/holdLayout";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
@@ -1027,8 +1027,8 @@ export function ChatTimeline(props: {
     }
   };
   /**
-   * A quote in the person's bubble leads to the piece it answers: there at once when it is in view, else the list goes to
-   * its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
+   * A quote in the person's bubble leads to the piece it answers (a question they answered, to where it was asked): there
+   * at once when it is in view, else the list goes to its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
    */
   const goToPiece = async (reply: MessageReply) => {
     const all = untracked(rows) as readonly TimelineItem[];
@@ -1036,7 +1036,10 @@ export function ChatTimeline(props: {
     const row = all[index];
     // Not in this chat: a message about how a Work goes stands on that Work's page (daemon/brain/aside.go), or it is further up than the chat keeps.
     if (!row || !list) return reply.work && untracked(() => handlers.work) ? handlers.work!.onTitle(reply.work.id) : say("Not shown in this chat any more.");
-    const piece = row.type === "message" && row.role === "assistant" ? Math.max(0, pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id })) : null;
+    // An answer's quote is a question: the piece that asks it, whose words are the block's and not the piece's.
+    const piece = row.type === "message" && row.role === "assistant"
+      ? Math.max(0, reply.askId ? askPieceOf(replyPieces(row.body ?? ""), reply.words) : pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id }))
+      : null;
     const id = piece === null ? row.id : `${row.id}#${piece}`;
     const run = ++landing;
     const head = untracked(() => props.capsule?.top() ?? 0) + 12;

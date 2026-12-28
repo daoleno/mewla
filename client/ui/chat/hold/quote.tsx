@@ -1,7 +1,7 @@
 import { createAnimatedValue, effect, reduceMotion, signal, Storage, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { keepQuote, keptQuote } from "../../../core/chat/keptQuote";
-import type { MessageReply } from "../../../core/timeline/types";
+import { quotesQuestion, type MessageReply } from "../../../core/timeline/types";
 import { motion } from "../../../core/motion/tokens";
 import { curve } from "../../kit/moves";
 import { Icon } from "../../kit/Icon";
@@ -75,10 +75,10 @@ export function ComposerQuote(props: { reply: () => MessageReply; onRemove: () =
   );
 }
 
-/** In the person's bubble, over their words: what they answered. A tap goes there. */
+/** In the person's bubble, over their words: what they replied to, or the question their words answer. A tap goes there. */
 export function BubbleQuote(props: { reply: () => MessageReply; onPress?: () => void }) {
   return (
-    <Button testID="bubble-quote" accessibilityLabel={`In reply to ${whose(props.reply())}: ${props.reply().words}`} disabled={!props.onPress} onPress={() => props.onPress?.()} class="mb-1.5 flex-row gap-2 active:opacity-60">
+    <Button testID="bubble-quote" accessibilityLabel={`${quotesQuestion(props.reply()) ? "Answer to" : "In reply to"} ${whose(props.reply())}: ${props.reply().words}`} disabled={!props.onPress} onPress={() => props.onPress?.()} class="mb-1.5 flex-row gap-2 active:opacity-60">
       <View class="w-[2.5px] rounded-full bg-foreground/25" />
       <QuoteLines reply={props.reply} lines={2} />
     </Button>

@@ -3712,7 +3712,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.WorkID)
 	writeFingerprintString(w, event.WorkSession)
 	if to := event.ReplyTo; to != nil {
-		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words)
+		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words+"\n"+to.AskID+"\n"+to.WorkID+"\n"+to.Title)
 	}
 	for _, on := range event.Reactions {
 		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words+"\n"+strconv.FormatInt(on.At, 10))

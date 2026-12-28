@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pieceBody, pieceOf, pieceWords, replyPieces } from "./pieces";
+import { askPieceOf, pieceBody, pieceOf, pieceWords, replyPieces } from "./pieces";
 
 const work = (id: string, title: string) => `[${title}](mewla://brain/work/${id})`;
 
@@ -65,4 +65,13 @@ test("what the computer reads of a piece: its words as written, its asks readabl
   expect(pieceBody("**[Checkout](mewla://brain/work/w-check)**: done.")).toBe("done.");
   const long = pieceBody(`${"Word ".repeat(4_000)}\n\nShall I?`);
   expect([long.length, long.endsWith("Shall I?")]).toEqual([8_000, true]);
+});
+
+test("an answer's quote finds the piece that asks its question, cut short or without its list", () => {
+  const body = "Two things.\n\n```mewla-ask\nWhich copy should stay?\n· the newest\n+ Newest\n- Both\n```\n\n```mewla-ask\nPost the **clip** to [X](https://x.com) tonight, or hold it until Friday?\n+ Post\n- Hold\n```";
+  const pieces = replyPieces(body);
+  const asking = (words: string) => pieces[askPieceOf(pieces, words)]?.source ?? "";
+  expect(asking("Which copy should stay? · the newest")).toContain("Which copy");
+  expect(asking("Post the clip to X tonight, or hold it…")).toContain("tonight");
+  expect(askPieceOf(pieces, "Something never asked?")).toBe(-1);
 });

@@ -1,0 +1,6 @@
+{
+  "version": "0.5.30",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": ["An answer to Brain's question shows as your answer, with the question quoted above it."]
+}
