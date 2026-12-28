@@ -326,7 +326,7 @@ function applyBrainSnapshot(server: StoredServer, owner: Transport, snapshot: Br
     return;
   }
   stopWakePoll();
-  void Storage.setItem(LAST_BRAIN_CHAT + server.id, JSON.stringify({ host_worker: host, chat_thread_id: threadId })).catch(() => {});
+  void Storage.setItem(LAST_BRAIN_CHAT + server.id, JSON.stringify({ host_worker: host, chat_thread_id: threadId, takes_emoji: snapshot.takes_emoji })).catch(() => {});
   const scope = brainThreadScopeKey(routedBrainThread() ?? threadId);
   const open = brainChat();
   const sameThread = Boolean(open?.cacheKey.endsWith(`:scope:${scope}`));

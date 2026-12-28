@@ -5,6 +5,8 @@ import type {
   StructuredCommandReceipt,
 } from "./send";
 
+import type { MessageReply } from "../timeline/types";
+
 export type { SendAttachment };
 
 /**
@@ -48,6 +50,8 @@ export type OutboxEntry = {
   attachments?: SendAttachment[];
   /** The Work the person attached (Brain chat's Work chip): Brain reads the message framed with it. */
   work?: { id: string; title: string };
+  /** The piece of Brain's thread it answers. */
+  reply?: MessageReply;
   createdAt: number;
   state: OutboxEntryState;
   /** Proven-non-submitted attempts so far. */
@@ -66,6 +70,7 @@ export type OutboxEnqueueInput = {
   text: string;
   attachments?: SendAttachment[];
   work?: { id: string; title: string };
+  reply?: MessageReply;
 };
 
 export type OutboxEvent =
@@ -92,6 +97,7 @@ export type OutboxTransport = {
       conversationScopeKey?: string;
       requestId: string;
       workId?: string;
+      reply?: MessageReply;
     },
   ): StructuredCommandReceipt;
   /** Drop a connection that is not answering so the client reconnects at once. */
@@ -233,6 +239,7 @@ export class MessageOutbox {
         ? { attachments: input.attachments }
         : {}),
       ...(input.work ? { work: input.work } : {}),
+      ...(input.reply ? { reply: input.reply } : {}),
       createdAt: this.clock.now(),
       state: "queued",
       attempts: 0,
@@ -443,6 +450,7 @@ export class MessageOutbox {
           conversationScopeKey: entry.conversationScopeKey,
           requestId: entry.id,
           workId: entry.work?.id,
+          ...(entry.reply ? { reply: entry.reply } : {}),
         },
       );
     } catch {

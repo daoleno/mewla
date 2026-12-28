@@ -41,6 +41,9 @@ const brainPromptSource = "brain"
 // before the asks' file is read instead.
 const brainNoteTimeout = 2 * time.Second
 
+// brainNoteTrip is kept of it for the note's own way back.
+const brainNoteTrip = 100 * time.Millisecond
+
 // runBrainHook reads one hook payload and prints what Claude is told.
 func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 	payload, _ := io.ReadAll(io.LimitReader(in, 4<<20))
@@ -115,7 +118,7 @@ func personsMessage(prompt string) string {
 // askBrainNote is what the daemon has to say with a message, else what the
 // asks' file says of open asks.
 func askBrainNote(stateDir, message string) string {
-	payload, _ := json.Marshal(brainHookFacts{Message: message})
+	payload, _ := json.Marshal(brainHookFacts{Message: message, Until: time.Now().Add(brainNoteTimeout - brainNoteTrip)})
 	if resp, err := brainAgentEvent(stateDir, payload, nil); err == nil && resp.OK {
 		return resp.HookOutput
 	}
@@ -132,6 +135,9 @@ type brainHookFacts struct {
 	Unstated bool `json:"unstated,omitempty"`
 	// Message is the brain.MessageKey of the prompt when it is the person's own.
 	Message string `json:"message,omitempty"`
+	// Until is when the hook stops waiting: what is told only once is not
+	// told after it.
+	Until time.Time `json:"until,omitzero"`
 }
 
 func brainAgentEvent(stateDir string, payload json.RawMessage, env map[string]string) (control.Response, error) {
@@ -168,11 +174,12 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 	if s.brainNote == nil {
 		return control.ErrorResponse("brain_unavailable", "Brain is not configured")
 	}
-	notes := []string{s.brainNote()}
+	near := ""
 	if said.Message != "" && s.passing != nil {
-		notes = append(notes, s.passing(said.Message))
+		near = s.passing(said.Message)
 	}
-	return control.Response{OK: true, HookOutput: strings.TrimSpace(strings.Join(notes, "\n"))}
+	// Last: it tells each emoji once, and only a hook that still waits hears it.
+	return control.Response{OK: true, HookOutput: strings.TrimSpace(s.brainNote(said.Until) + "\n" + near)}
 }
 
 func logUnstatedReply(provider string) {

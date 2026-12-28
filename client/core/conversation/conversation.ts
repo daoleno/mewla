@@ -1,3 +1,5 @@
+import { normalizeReactions } from "../timeline/reactions";
+import type { PieceReaction } from "../timeline/types";
 import { parseAnsweredRequest, type AnsweredRequest } from "../timeline/answered";
 import { parseResultActions } from "../work/resultActions";
 import type { ResultAction } from "../work/types";
@@ -137,6 +139,10 @@ export interface CodexConversationEvent {
   source?: string;
   work_id?: string;
   work_session_id?: string;
+  /** The piece of the thread this message of the person answers (`send_input`'s `reply_to`). */
+  reply_to?: { message_id: string; from?: string; words?: string };
+  /** The person's emoji on pieces of this row of Brain's chat. */
+  reactions?: PieceReaction[];
   session_name?: string;
   unread?: boolean;
   work_review_state?: WorkReviewState;
@@ -431,6 +437,10 @@ function normalizeCodexConversationEvent(
     plugin_account_id: typeof event.plugin_account_id === "string" && event.plugin_account_id ? event.plugin_account_id : undefined,
     grant_permission: typeof event.grant_permission === "string" && event.grant_permission ? event.grant_permission : undefined,
     ...(event.aside === true ? { aside: true } : {}),
+    reply_to: typeof event.reply_to?.message_id === "string" && event.reply_to.message_id
+      ? { message_id: event.reply_to.message_id, from: event.reply_to.from === "you" ? "you" : "brain", words: typeof event.reply_to.words === "string" ? event.reply_to.words : "" }
+      : undefined,
+    reactions: normalizeReactions(event.reactions),
     comic_json: typeof event.comic_json === "string" && event.comic_json ? event.comic_json : undefined,
     // Normalized again later (a snapshot's reconciliation): the record is then already `answered`.
     answered: event.source === "request_answered" ? parseAnsweredRequest(event.request ?? event.answered) ?? undefined : undefined,
@@ -757,4 +767,3 @@ function normalizeConversationChoice(value: unknown): ConversationChoice | undef
       : undefined,
   };
 }
-

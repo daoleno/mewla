@@ -65,10 +65,23 @@ export interface MessageTimelineItem {
   delegatedTask?: string;
   /** The Work the person attached to their message (Brain chat's Work chip): its title shows above the words. */
   work?: AboutWork;
+  /** What the person's message answers: a piece of Brain's reply, a result, or a message of their own. */
+  reply?: MessageReply;
+  /** The person's emoji on its pieces, as the computer keeps them. */
+  reactions?: PieceReaction[];
 }
+
+/** An emoji on one piece of a message: the piece by its Work and first words (`pieceWords`). */
+export type PieceReaction = { emoji: string; words: string; work?: string };
 
 /** A Work a message is about: its id and the title its row reads. */
 export type AboutWork = { id: string; title: string };
+
+/**
+ * The one piece of the thread a message answers or an emoji is on (owner 12-28, the held piece's Reply): the message it
+ * stands in, its first words (core/timeline/pieces.ts) and, when it is about one, its Work.
+ */
+export type MessageReply = { messageId: string; from: "brain" | "you"; words: string; work?: AboutWork; /** The whole piece on its way to the computer (`pieceBody`), which reads which ask stands in it; not in the thread. */ text?: string };
 
 // components/terminal/InterfaceTimelinePlanTypes.ts
 export interface PlanTimelineItem {

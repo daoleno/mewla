@@ -46,6 +46,27 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   themes, ×, "2 of 3", previous and next, arrow keys and swipe, double tap
   and pinch to zoom, through every picture of the thread in order
   (`core/timeline/threadPictures.ts`).
+- **A held piece** (`ui/chat/hold`, owner 12-28; Brain's live chat only). A
+  finger resting 360 ms on one piece (a Work's part with its card, a paragraph
+  with its list or table, a result, the person's own message;
+  `core/timeline/pieces.ts` cuts a reply) lifts it as one with a light haptic,
+  the rest dims, six emoji and "+" stand over it and Reply, Copy, Select text
+  under it. The finger slides onto one and lets go to pick it. Never the
+  system's selection bar, and nothing of this stands on the thread before the
+  hold. Places are `core/chat/holdLayout.ts`: near the finger, on screen,
+  never over the piece; a piece too tall is held to the room there is. With a
+  mouse a right click opens the same menu at the pointer and nothing lifts;
+  over dragged words it is Reply and Copy of just those, one drag runs over the
+  pieces of a reply, and Copy message and Make a comic are there as before.
+  Select text starts the system's selection in place, with Reply first in its menu. Reply: the
+  piece flies into the composer as its quote (Work's title, one line of words,
+  ×) with the keyboard; the sent bubble carries it and a tap on it goes back to
+  the piece, tinted for a moment. An emoji is a badge on the piece's corner; a
+  tap changes it or takes it back. Reduce Motion fades. A piece with an ask
+  in it is held too, and the ask's buttons keep their taps; the card of a Work
+  that waits for an answer is not held. The quote is kept as the draft is; a new
+  chat and Ask Brain on a Work's page drop it. A quote of a message that moved
+  to its Work's page leads there.
 - **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
   one row that scrolls sideways inside the composer's card, over the text. A
   picture or video is only its 64 pt thumbnail (radius 16; a video has a play
@@ -416,9 +437,9 @@ screen at rest, no setting and no words that explain.
   within 24 pt of a screen edge is the system's (Android's Back on both
   edges, iOS's edge swipe). The composer and the header have no pan. Off on
   the web, wide and the Mac (their panes are the way there), and while the
-  tray, Find or a pushed page is up. No view on the thread listens to
-  touches for it: a view that hears touches takes a long press, and the
-  text's own selection keeps it.
+  tray, Find, a pushed page or a held piece is up. No view on the thread
+  listens to touches for it: a view that hears touches takes a long press, and
+  that is a held piece's.
 - **Nested horizontal scrollers win.** A drag that begins on a code block,
   or on a reply that holds a table, is never Brain's swipe, even at the
   scroller's start or end where it has nothing left to scroll: NSH hands

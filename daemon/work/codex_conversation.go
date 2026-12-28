@@ -332,8 +332,12 @@ type CodexConversationEvent struct {
 	// Work-card fields are only set for Brain timeline Source=work_result items.
 	WorkID      string `json:"work_id,omitempty"`
 	WorkSession string `json:"work_session_id,omitempty"`
-	SessionName string `json:"session_name,omitempty"`
-	Unread      bool   `json:"unread,omitempty"`
+	// ReplyTo is the piece of Brain's thread this message of the person answers.
+	ReplyTo *ConversationReplyTo `json:"reply_to,omitempty"`
+	// Reactions are the person's emoji on pieces of this message of Brain's chat.
+	Reactions   []ConversationReaction `json:"reactions,omitempty"`
+	SessionName string                 `json:"session_name,omitempty"`
+	Unread      bool                   `json:"unread,omitempty"`
 	// Work result lifecycle is separate from the immutable result fact in
 	// Status: queued attention, admitted review, handled disposition, and
 	// Session finalization are different authorities.
@@ -376,6 +380,26 @@ type CodexConversationEvent struct {
 	// AdmissionUnwrappedSHA256 preserves an exact alternative only when a provider
 	// adds a recognized whole-message transport envelope. Never a display digest.
 	AdmissionUnwrappedSHA256 string `json:"-"`
+}
+
+// ConversationReplyTo is the one piece of a thread a message answers: the
+// message it stands in, whose that is ("brain" or "you", the person) and its
+// first words, by which the apps find the piece in it.
+type ConversationReplyTo struct {
+	MessageID string `json:"message_id"`
+	From      string `json:"from,omitempty"`
+	Words     string `json:"words,omitempty"`
+	// Text is the whole piece, as an app sends it with a message: what Brain
+	// reads of it, and which asks stand in it. It is not kept.
+	Text string `json:"text,omitempty"`
+}
+
+// ConversationReaction is the person's emoji on one piece of a message, named
+// as ConversationReplyTo names it.
+type ConversationReaction struct {
+	Emoji  string `json:"emoji"`
+	Words  string `json:"words,omitempty"`
+	WorkID string `json:"work_id,omitempty"`
 }
 
 // ResultAction is one next step a Work result truthfully offers. Kind is

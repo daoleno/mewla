@@ -1,11 +1,11 @@
 {
   "releases": [
     {
-      "version": "0.5.29",
+      "version": "0.5.30",
       "date": "2026-12-29",
       "highlights": [
         {
-          "id": "0.5.29-phone-people",
+          "id": "0.5.30-phone-people",
           "title": "Ask about messages and plans",
           "line": "Android APK: Extensions, Phone now has contacts, SMS, calls, calendar and location.",
           "media": {
@@ -18,6 +18,25 @@
           "platforms": [
             "android"
           ]
+        }
+      ],
+      "fixes": []
+    },
+    {
+      "version": "0.5.29",
+      "date": "2026-12-29",
+      "highlights": [
+        {
+          "id": "0.5.29-hold-piece",
+          "title": "Hold a message to answer it",
+          "line": "Reply to one part of Brain's message, or put an emoji on it. With a mouse, right-click.",
+          "media": {
+            "scene": "hold-piece"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
         }
       ],
       "fixes": []

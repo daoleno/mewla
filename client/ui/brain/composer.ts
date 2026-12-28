@@ -6,11 +6,12 @@ import type { ComposerAttach } from "../chat/Attach";
 import { createAttachmentUploads } from "../more/files/Pages";
 import { registerShareTarget } from "../more/files/shareIn";
 import { markNewestUploads } from "../more/files/newestUploads";
-import { brainDraft } from "../session";
+import { brain as snapshot, brainDraft } from "../session";
 import { MAX_COMPOSER_ATTACHMENTS } from "../../core/files/uploads";
 import { mentionPanelOpen } from "./MentionPanel";
 import { currentBrain, type BrainSource } from "./source";
 import { brainAboutWork } from "../work/AboutWork";
+import { replyingTo, replyTo } from "../chat/hold/quote";
 
 /**
  * What Brain's composer does besides typing (soft-final/SPEC.md §1.4): attach
@@ -67,9 +68,14 @@ export function createBrainComposer(options: {
     send: (value: string, before: ComposerAttachment[] = []): void => {
       const chat = source.chat();
       if (!chat) return;
-      chat.send(value, [...before, ...uploads.ready()], untracked(brainAboutWork) ?? undefined);
+      const answers = untracked(replyingTo);
+      // A computer from before replies drops what is answered, and Brain would get a bare "Yes": the quote goes in the words.
+      const old = untracked(snapshot)?.takes_emoji !== true;
+      if (old && answers?.words) value = `> ${answers.words}\n\n${value}`;
+      chat.send(value, [...before, ...uploads.ready()], answers?.work ?? untracked(brainAboutWork) ?? undefined, old ? undefined : (answers ?? undefined));
       uploads.clear();
       brainAboutWork.set(null);
+      replyTo(null);
       options.onSent?.();
     },
   };

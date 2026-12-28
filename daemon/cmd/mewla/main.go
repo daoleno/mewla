@@ -640,7 +640,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// A Worker whose agent announces its conversation is re-proved when it
 	// announces another, not every 30 seconds; one the Hub has no binding for
 	// keeps the timed recheck.
-	agentEvents.brainNote = brainService.AskNote
+	agentEvents.brainNote = func(until time.Time) string {
+		return strings.TrimSpace(brainService.AskNote() + "\n" + brainService.ReactionNote(until))
+	}
 	var keeping sync.Mutex
 	eventHub.OnBound(func(workerID string) {
 		brainService.NoteConversationRebound(workerID)
@@ -705,7 +707,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			if key := personsMessage(message); key != "" && agentEvents.passing != nil {
 				near = agentEvents.passing(key)
 			}
-			return codexTurnContext(authManager.StorageDir(), brainService.AskNote(), near)
+			return codexTurnContext(authManager.StorageDir(), agentEvents.brainNote(time.Time{}), near)
 		}
 		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
@@ -1667,6 +1669,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	})
 	brainStore.OnHostReply(func(reply brain.HostReply) {
 		usageHostReply(reply)
+		brainService.ReactionsAnswered(reply.Failure != nil)
 		if reply.Person && reply.Failure != nil {
 			calendarStore.PassingFailed(reply.Message)
 		}

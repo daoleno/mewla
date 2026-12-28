@@ -1,0 +1,15 @@
+{
+  "version": "0.5.30",
+  "date": "2026-12-29",
+  "highlights": [
+    {
+      "id": "0.5.30-phone-people",
+      "title": "Ask about messages and plans",
+      "line": "Android APK: Extensions, Phone now has contacts, SMS, calls, calendar and location.",
+      "media": {"scene": "phone-people"},
+      "try": {"kind": "open", "target": "computer"},
+      "platforms": ["android"]
+    }
+  ],
+  "fixes": []
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A long press on a word in a message selects that word, Copy puts exactly it on the clipboard, and a long press held
+# After a held message's Select text (12-28: the hold itself lifts the message), a long press on a word in it selects
+# that word, Copy puts exactly it on the clipboard, and a long press held
 # and dragged to the message's end copies from that word to the end, as Chrome does (owner 11-29: Copy gave one word
 # or letter, the line's first, and the highlight covered the whole line; NSH 0.7.2 on Android 15, fixed by
 # longbridge/nsh #3595). The handles dragged over the whole message copy it whole, and the copy pasted into the composer
@@ -42,10 +43,13 @@ finger() {
   sleep 1.2
 }
 
-# A long press at (x, y), dragged to (x2, y2) when given, after a tap that ends a selection left from before (on
-# blank thread space beside the bubble).
+# Select text, then a long press at (x, y), dragged to (x2, y2) when given. A tap first ends a selection left from
+# before (on blank thread space beside the bubble).
 select_at() {
   adb shell input tap "$((sw / 20))" "$2"
+  sleep 1
+  finger "$1" "$2" "$1" "$2" 1
+  "$PHONE" tap '^hold-select$'
   sleep 1
   finger "$1" "$2" "${3:-$1}" "${4:-$2}" 1
 }

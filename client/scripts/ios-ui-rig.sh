@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The daemon the iOS UI test pairs with (client/ios/UITests/CardFlowUITests.swift): an isolated `mewla serve` on
+# The daemon the iOS UI tests pair with (client/ios/UITests/CardFlowUITests.swift): an isolated `mewla serve` on
 # loopback with cards on (Labs), a stub Claude (client/ios/UITests/stub-agent.c) and one Session, "Cards", whose
 # reply is a module card (client/ios/Tests/GenuiCardFixture.card, the guide's calculator before answers). The stub answers every
 # message it is sent with "Got it: <its first line>", so a press on the card shows the agent going on.
@@ -26,7 +26,10 @@ case "${1:-}" in
     # Linux only: a daemon without systemd-run keeps its Sessions in its own process tree.
     printf '#!/bin/sh\nexit 1\n' > "$dir/bin/systemd-run"
     chmod +x "$dir/bin/systemd-run"
-    printf '[[executors]]\nname = "claude"\ncommand = "%s"\nkind = "claude"\n' "$dir/bin/claude" > "$dir/state/executors.toml"
+    # Brain's host is a grok that answers nothing (as phone.sh's): Brain has its composer and says nothing back.
+    printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-rig; exit 0; }\nexec sleep 86400\n' > "$dir/bin/grok"
+    chmod +x "$dir/bin/grok"
+    printf '[[executors]]\nname = "%s"\ncommand = "%s"\nkind = "%s"\n' claude "$dir/bin/claude" claude grok "$dir/bin/grok" grok > "$dir/state/executors.toml"
     echo '{"enabled":true}' > "$dir/state/genui.json"
     : > "$dir/home/.zshrc"
     reply="$dir/home/stub-reply.md"
@@ -39,7 +42,7 @@ case "${1:-}" in
     run() { env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=xterm-256color "$@"; }
     (
       cd "$dir/home"
-      run XDG_RUNTIME_DIR="$dir/run" MEWLA_BRAIN_HOST_EXECUTOR=none MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+      run XDG_RUNTIME_DIR="$dir/run" MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
         MEWLA_NO_CONFIG_TAKEOVER=1 MEWLA_USAGE_URL=http://127.0.0.1:9 MEWLA_PPROF_ADDR="127.0.0.1:$((port + 1))" \
         "$mewla" serve -addr "127.0.0.1:$port" -loopback-only -state-dir "$dir/state" > "$dir/daemon.log" 2>&1 < /dev/null &
       echo $! > "$dir/daemon.pid"

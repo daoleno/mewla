@@ -16,6 +16,7 @@ import { clearCalendarAlerts, loadStrongAlerts, onStrongAlertsChange, strongAler
 import { current, currentTransport, onTransport, openBrainThread, ready, servers, switchTo } from "../session";
 import { goHome, openCalendarItem, openPage, openSession } from "../shell/nav";
 import { brainAboutWork } from "../work/AboutWork";
+import { replyTo } from "../chat/hold/quote";
 import { workLinks } from "../work/links";
 import { showAlert } from "../shell/alert";
 
@@ -248,6 +249,7 @@ export function startNotifications(): void {
   workLinks.openCalendarItem = (itemId, runId) => openCalendarItem(itemId, runId);
   // Ask Brain on a Work's page: Brain's chat with the Work attached to the draft; the person types, nothing is sent.
   workLinks.askBrain = (work) => {
+    replyTo(null);
     brainAboutWork.set(work);
     goHome();
   };

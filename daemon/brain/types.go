@@ -83,7 +83,10 @@ type Snapshot struct {
 	OpenWork    []OpenWork    `json:"open_work"`
 	// Asks are what Brain needs from the person (asks.go): the open ones, and
 	// the newest closed so their cards say how they ended.
-	Asks         []asks.Ask            `json:"asks,omitempty"`
+	Asks []asks.Ask `json:"asks,omitempty"`
+	// TakesEmoji: this computer keeps the person's emoji (brain_react). An app
+	// offers them only then.
+	TakesEmoji   bool                  `json:"takes_emoji"`
 	WorkBacklog  WorkBacklog           `json:"work_backlog"`
 	Workers      []WorkerRef           `json:"workers"`
 	HostWorker   *WorkerRef            `json:"host_worker,omitempty"`

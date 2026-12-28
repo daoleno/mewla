@@ -25,6 +25,8 @@ export const SERVER_KEYS = {
 export const SERVER_SCOPED_KEYS = {
   lastBrainChat: "mewla:v1:brain_last_chat:",
   lastBrainConversation: "mewla:v1:brain_last_conversation:",
+  brainReactions: "mewla:v1:brain_reactions:",
+  brainQuote: "mewla:v1:brain_quote:",
 } as const;
 
 let writeTail: Promise<unknown> = Promise.resolve();

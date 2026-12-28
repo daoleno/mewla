@@ -23,6 +23,8 @@ type workInputShown struct {
 	workID string
 	title  string
 	text   string
+	reply  *work.ConversationReplyTo
+	emoji  bool
 }
 
 // workDisplayTitle is a Work's title as its row reads it: the person's or the
@@ -54,10 +56,10 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 	}
 	out := map[string]workInputShown{}
 	for _, admission := range database.BrainInputAdmissions {
-		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" && admission.AskID == "" {
+		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" && admission.AskID == "" && admission.ReplyTo == nil && !admission.Emoji {
 			continue
 		}
-		shown := workInputShown{workID: admission.WorkID, text: admission.PersonText}
+		shown := workInputShown{workID: admission.WorkID, text: admission.PersonText, reply: admission.ReplyTo, emoji: admission.Emoji}
 		if item, ok := works[admission.WorkID]; ok {
 			shown.title = workDisplayTitle(item)
 		}
@@ -109,6 +111,8 @@ func (s *Service) annotateWorkInputs(events []work.CodexConversationEvent) {
 		events[index].Body = about.text
 		events[index].WorkID = about.workID
 		events[index].Title = about.title
+		events[index].ReplyTo = about.reply
+		events[index].Aside = about.emoji
 	}
 }
 
@@ -121,7 +125,7 @@ func (s *Service) annotateWorkInputs(events []work.CodexConversationEvent) {
 // following up on a Work is a follow-up, as their message to its Worker is
 // (person_message.go). Brain is told so and continues there. The same request
 // sent again (the app's retry) gets the body it was first admitted with.
-func (s *Service) WorkInputBody(workID, receipt, conversationScopeKey, text string, files []attachment.File) (string, bool) {
+func (s *Service) WorkInputBody(workID, receipt, conversationScopeKey, text string, files []attachment.File, reply *work.ConversationReplyTo) (string, bool) {
 	if s == nil || s.store == nil {
 		return "", false
 	}
@@ -138,11 +142,11 @@ func (s *Service) WorkInputBody(workID, receipt, conversationScopeKey, text stri
 			logger.Warn("could not reopen the Work the person asked about", applog.Err(err), slog.String("work", item.ID))
 		} else if reopened {
 			if open, err := s.store.Work(item.ID); err == nil {
-				return workReopenedBody(open, was, text, files), true
+				return s.withReplyTo(workReopenedBody(open, was, text, files), reply, item.ID), true
 			}
 		}
 	}
-	return WorkReplyBody(item, text, files), true
+	return s.withReplyTo(WorkReplyBody(item, text, files), reply, item.ID), true
 }
 
 // workReopenedBody is WorkReplyBody for a Work the person's message reopened:

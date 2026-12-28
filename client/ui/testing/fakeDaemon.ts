@@ -401,6 +401,18 @@ export class FakeDaemon {
         reply("brain_ask_action", { ask, admission: "accepted" });
         return this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
       }
+      case "brain_react": {
+        const to = frame.reply_to as { message_id: string; words: string };
+        const on = { emoji: String(frame.emoji ?? ""), words: to.words, ...(frame.work_id ? { work_id: frame.work_id } : {}) };
+        for (const [worker, events] of Object.entries(this.state.conversations ?? {})) {
+          const event = (events as Record<string, unknown>[]).find((item) => item.id === to.message_id);
+          if (!event) continue;
+          const rest = ((event.reactions ?? []) as { words?: string; work_id?: unknown }[]).filter((other) => other.words !== on.words || other.work_id !== on.work_id);
+          event.reactions = on.emoji ? [...rest, on] : rest;
+          this.conversation({ worker, upserts: [event as never] });
+        }
+        return reply("brain_react", {});
+      }
       case "list_work_items":
         return reply("work_items_snapshot", { work_items: this.state.work_items ?? [] });
       case "write_work_item": {
@@ -497,7 +509,7 @@ export class FakeDaemon {
           this.admitted.add(id);
           // A message about a Work comes back as the daemon shows it: the person's words, the Work's id and title.
           const work = typeof frame.work_id === "string" ? this.workTitle(frame.work_id) : undefined;
-          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}) };
+          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}), ...(frame.reply_to ? { reply_to: frame.reply_to } : {}) };
           this.conversation({ worker: String(frame.worker_id), upserts: [echo] });
           if (admits.reply !== undefined) {
             const answer = { id: `${id}:reply`, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: admits.reply };

@@ -1902,6 +1902,42 @@ function AnswerInRow() {
   );
 }
 
+/** A finger rests on one part of Brain's reply: it lifts, the emoji over it and the menu under it; Reply, and it is the quote over the composer. */
+function HoldPiece() {
+  const rest = loop([{ offset: 0, opacity: 1 }, { offset: 0.16, opacity: 1 }, { offset: 0.22, opacity: 0.25 }, { offset: 0.56, opacity: 0.25 }, { offset: 0.62, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const held = loop([{ offset: 0, scale: 1 }, { offset: 0.16, scale: 1 }, { offset: 0.21, scale: 1.05 }, { offset: 0.54, scale: 1.05 }, { offset: 0.6, scale: 1 }, { offset: 1, scale: 1 }]);
+  const emoji = loop(between(0.18, 0.52));
+  const menu = loop(between(0.2, 0.52));
+  const quote = loop(appear(0.6, -8));
+  const part = (title: string, width: number) => (
+    <View class="h-[42px] justify-center gap-1.5 rounded-[12px] bg-background px-3">
+      <Text class="text-[12px] font-semibold text-foreground">{title}</Text>
+      <Line width={width} />
+    </View>
+  );
+  return (
+    <View class="relative h-[152px] w-[244px]">
+      <View class="absolute inset-x-0 top-0" style={rest}>{part("Pricing page", 170)}</View>
+      <View class="absolute inset-x-0 bottom-0 overflow-hidden rounded-[14px] bg-background" style={rest}>
+        <View class="mx-3 mt-1.5 flex-row gap-2" style={quote}>
+          <View class="w-[2.5px] rounded-full bg-foreground" />
+          <View class="gap-1"><Text class="text-[10px] font-semibold text-foreground">Checkout</Text><Line width={110} /></View>
+        </View>
+        <View class="h-[24px] justify-center px-3"><Text class="text-[11px] text-muted-foreground">Reply…</Text></View>
+      </View>
+      <View class="absolute inset-x-0 top-[48px]" style={held}>{part("Checkout", 140)}<Press at={0.08} style={{ left: 100, top: 10 }} /></View>
+      <View class="absolute left-0 top-[12px] flex-row gap-2 rounded-full border border-border bg-popover px-3 py-1.5" style={emoji}>
+        {["❤️", "👍", "👎", "😂", "✅"].map((one) => <Text class="text-[13px]">{one}</Text>)}
+      </View>
+      <View class="absolute left-0 top-[95px] w-[104px] rounded-[12px] border border-border bg-popover px-3 py-1" style={menu}>
+        <View class="h-[24px] flex-row items-center gap-2"><Icon name="undo" size={12} tone="soft" /><Text class="text-[11px] text-foreground">Reply</Text></View>
+        <View class="h-[24px] flex-row items-center gap-2"><Icon name="copy" size={12} tone="soft" /><Text class="text-[11px] text-foreground">Copy</Text></View>
+        <Press at={0.44} style={{ left: 30, top: 0 }} />
+      </View>
+    </View>
+  );
+}
+
 /** Two computers paired with the phone wait for the person's yes; one question naming one direction, a Yes, and Linux uses the Mac mini (not the other way round). */
 function ComputersYes() {
   const question = loop(appear(0.04, 10));
@@ -2133,6 +2169,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "mail-code": MailCode,
   "computers-yes": ComputersYes,
   "answer-in-row": AnswerInRow,
+  "hold-piece": HoldPiece,
   "work-page": WorkPage,
   "long-sleep": LongSleep,
   "find-brain": FindBrain,

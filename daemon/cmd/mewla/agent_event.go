@@ -48,8 +48,9 @@ type agentEventService struct {
 	// decides whether each prompt a Worker is sent says cards exist.
 	stateDir string
 
-	// brainNote is what Brain is told of asks beside a message (brain_told.go).
-	brainNote func() string
+	// brainNote is what Brain is told of asks and emoji beside a message
+	// (brain_told.go); after until (zero: no limit) nobody waits for it.
+	brainNote func(until time.Time) string
 	// passing is what came near for the person, asked once per message of theirs
 	// and by its key.
 	passing func(message string) string

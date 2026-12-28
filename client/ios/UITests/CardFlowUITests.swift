@@ -75,6 +75,64 @@ final class CardFlowUITests: XCTestCase {
     keep(app, as: "genui-ui-continued.png")
   }
 
+  /// A message of the person's in Brain's chat, held with a finger (after the pairing above: tests run by name): an
+  /// emoji stands on it, Reply takes it above the composer, and the sent message carries it.
+  func testThenHoldAMessageInBrainAndAnswerIt() throws {
+    guard env["MEWLA_PAIR_LINK"] != nil else { throw XCTSkip("no MEWLA_PAIR_LINK: see the test above") }
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let composer = element(in: app, identifier: "composer")
+    XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer in Brain\n\(app.debugDescription)")
+    say("Keep the yearly plan first", in: app)
+    // In Brain's chat the bubble is inside what can be held, which takes the press.
+    let said = element(in: app, identifier: "holdable", labelContaining: "Keep the yearly plan first")
+    XCTAssertTrue(said.waitForExistence(timeout: 60), "the message did not show\n\(app.debugDescription)")
+
+    hold(said)
+    let thumb = element(in: app, identifier: "hold-emoji-1")
+    XCTAssertTrue(thumb.waitForExistence(timeout: 10), "the hold opened no emoji\n\(app.debugDescription)")
+    keep(app, as: "hold-menu.png")
+    XCTAssertTrue(element(in: app, identifier: "hold-select").waitForExistence(timeout: 5), "no Select text\n\(app.debugDescription)")
+    thumb.tap()
+    XCTAssertTrue(element(in: app, identifier: "emoji-badge").waitForExistence(timeout: 10), "no emoji on the message\n\(app.debugDescription)")
+
+    hold(said)
+    let reply = element(in: app, identifier: "hold-reply")
+    XCTAssertTrue(reply.waitForExistence(timeout: 10), "no Reply\n\(app.debugDescription)")
+    tapAtRest(reply)
+    XCTAssertTrue(element(in: app, identifier: "composer-quote-remove").waitForExistence(timeout: 10), "no quote above the composer\n\(app.debugDescription)")
+    keep(app, as: "hold-quote.png")
+    say("On the phone too", in: app)
+    // One element to VoiceOver, which reads the quote with the words.
+    let answered = app.descendants(matching: .any).matching(identifier: "holdable")
+      .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "On the phone too", "Keep the yearly plan first")).firstMatch
+    XCTAssertTrue(answered.waitForExistence(timeout: 30), "the sent message has no quote\n\(app.debugDescription)")
+    keep(app, as: "hold-answered.png")
+  }
+
+  private func say(_ text: String, in app: XCUIApplication) {
+    let composer = element(in: app, identifier: "composer")
+    // A tap while the page still settles after its launch can take no focus.
+    for _ in 0..<4 {
+      tapAtRest(composer)
+      if app.keyboards.firstMatch.waitForExistence(timeout: 5) { break }
+    }
+    XCTAssertTrue(app.keyboards.firstMatch.exists, "the composer took no focus\n\(app.debugDescription)")
+    composer.typeText(text)
+    tapAtRest(element(in: app, identifier: "send"))
+  }
+
+  /// A finger resting on it, once it stands still.
+  private func hold(_ element: XCUIElement) {
+    var last = element.frame
+    _ = waitUntil(5) {
+      defer { last = element.frame }
+      return !last.isEmpty && element.frame == last
+    }
+    element.press(forDuration: 0.8)
+  }
+
   private func waitUntil(_ seconds: TimeInterval, _ done: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
     while !done() {

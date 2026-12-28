@@ -8,6 +8,7 @@
 import { sameProgress } from "../work/judgedProgress";
 import { sameResultActions } from "../work/resultActions";
 import type { BrainWorkResultEvent } from "./brainWorkEvent";
+import { sameReactions } from "./reactions";
 import type { ToolDeveloperDetails } from "./toolCallDetails";
 import type {
   BrainCurrentWork,
@@ -55,6 +56,9 @@ export function timelineItemsSemanticEqual(
       left.delegatedTask === right.delegatedTask &&
       left.work?.id === right.work?.id &&
       left.work?.title === right.work?.title &&
+      left.reply?.messageId === right.reply?.messageId &&
+      left.reply?.words === right.reply?.words &&
+      sameReactions(left.reactions, right.reactions) &&
       attachmentsEqual(left.attachments, right.attachments)
     );
   }
@@ -354,7 +358,8 @@ export function brainWorkResultEventsEqual(
     left.event_kind === right.event_kind &&
     left.details_json === right.details_json &&
     sameResultActions(left.actions, right.actions) &&
-    left.wait_for === right.wait_for
+    left.wait_for === right.wait_for &&
+    sameReactions(left.reactions, right.reactions)
   );
 }
 

@@ -45,7 +45,7 @@ function seen(file: string, grey: number): number {
 
 // Android's text menu, where Make a comic and Copy message had an empty place on a OnePlus (owner 12-24).
 describe("the icons of the message menu", () => {
-  for (const file of ["comic.png", "copy.png"]) {
+  for (const file of ["comic.png", "copy.png", "reply.png"]) {
     test(`${file} fills its place on a dark and on a light menu`, () => {
       expect(seen(file, 0x33)).toBeGreaterThan(0.5);
       expect(seen(file, 0xfa)).toBeGreaterThan(0.5);
