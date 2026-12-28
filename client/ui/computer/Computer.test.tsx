@@ -123,7 +123,7 @@ describe("The computer page", () => {
     const app = await open(HARNESS, setup({ servers: [studio] }, { storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) } }));
     await app.waitFor("id:computer-s1");
     await app.press("id:computer-s1");
-    await app.waitFor("id:computer-detail-in-use");
+    await app.waitFor("id:computer-detail-settings");
     expect(app.shows("id:computer-detail-switch")).toBe(false);
     await app.press("id:computer-detail-settings");
     await app.waitFor("id:computer-remove");

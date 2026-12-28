@@ -599,6 +599,8 @@ type HostReply struct {
 	// Person: the reply answers a person's message (one sent from Chat or
 	// typed in Brain's terminal), not a Work event Brain was handed.
 	Person bool
+	// Message is the MessageKey of the message that opened the turn.
+	Message string
 	// Failure is set when the reply is the provider refusing the turn or the
 	// agent failing it (Claude's API error record, any reader's failure
 	// row), not the agent answering.
@@ -760,10 +762,11 @@ func (s *Store) materializeProviderEventsLocked(threadID string, conversation wo
 	// person: the turn the next reply ends was opened by a person's message.
 	// Private Host turns are gone already (hostChatEvents); what else opens a
 	// turn is a Work event Brain was handed or the agent's own record.
-	person := false
+	person, message := false, ""
 	for _, event := range conversation.Events {
 		if strings.TrimSpace(event.Kind) == timelineKindUserMessage {
-			person = event.Origin != work.ConversationOriginProvider && !work.IsDirectWorkEventPresentationInput(event.Body)
+			person = event.Origin != work.ConversationOriginProvider && (PersonsMessage(event.Body) || len(event.Attachments) > 0)
+			message = MessageKey(event.Body)
 		}
 		if !providerEventMaterializable(event) {
 			continue
@@ -810,7 +813,7 @@ func (s *Store) materializeProviderEventsLocked(threadID string, conversation wo
 		if item.Kind == timelineKindAssistantMessage && !mode.head {
 			// Every reader's failure row carries its ProviderError (a
 			// failure row is materialized only with it).
-			replies = append(replies, HostReply{Failure: event.ProviderError, Person: person})
+			replies = append(replies, HostReply{Failure: event.ProviderError, Person: person, Message: message})
 		}
 	}
 	out.replies = s.hostRepliesLocked(replies)

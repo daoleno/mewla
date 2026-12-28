@@ -216,6 +216,12 @@ jobs:
       - name: Typecheck
         run: ${NSH_HOME:-$HOME/.nsh}/bin/nsh check
         working-directory: client/ui
+      # NSH only warns on a class it does not know, and the app then draws without it (the Mac lost six
+      # type sizes from 0.4.55 to 0.5.21): the app builds here on both type tables, and neither may.
+      - name: The app builds with no unknown class
+        run: |
+          MEWLA_REQUIRE_NSH=1 python3 -m unittest discover -s scripts/tests -p 'test_nsh_strict.py'
+          scripts/check-classes.sh
       - name: Open-source licenses are current
         run: python3 client/ui/more/settings/licenses/generate.py --check
       - name: Screen viewer bundle is current

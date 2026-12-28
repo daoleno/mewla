@@ -24,8 +24,8 @@ import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removed
 import { computersView, computerTwins, otherState, when } from "./computers";
 import { peerOf, unpairedPeers } from "../../core/computer/computers";
 import { serverKey } from "../../core/computer/reach";
-import { computerWorkRows } from "../../core/computer/computerWork";
-import { openComputer, workersOn } from "./ComputerDetail";
+import { computerWorkCounts, workersOn } from "../../core/computer/computerWork";
+import { openComputer } from "./ComputerDetail";
 import { sessionWorkOf } from "./sessionWorks";
 import { systemLead } from "./SystemMark";
 import { pet } from "../pets/pets";
@@ -76,8 +76,8 @@ function showPathDetail(detail: string): void {
 
 /** "2 working · 1 needs you": the Work Brain runs on a computer, as its row says it; empty when none runs. */
 function workWords(key: string, reach: "current" | "other"): string {
-  const rows = computerWorkRows(workersOn(workers(), { key, reach: reach === "current" ? "current" : "via" }), sessionWorkOf);
-  return [rows.needs.length ? `${rows.needs.length} need${rows.needs.length === 1 ? "s" : ""} you` : "", rows.working.length ? `${rows.working.length} working` : ""].filter(Boolean).join(" · ");
+  const { needs, working } = computerWorkCounts(workersOn(workers(), { key, reach: reach === "current" ? "current" : "via" }), sessionWorkOf);
+  return [needs ? `${needs} need${needs === 1 ? "s" : ""} you` : "", working ? `${working} working` : ""].filter(Boolean).join(" · ");
 }
 
 /** "Connected · 18 ms" while the phone has measured the way there, else "Connected · LAN" (how it reaches it), else the word. */

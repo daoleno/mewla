@@ -33,7 +33,9 @@ const (
 	sessionPagePrefix = "/session-page/"
 	// A page's later loads (a chart's data, a tab's script) come while the person reads it.
 	sessionPageGrantTTL = 30 * time.Minute
-	// Pages inline their libraries and data (a Plotly report is 3 to 5 MB); this bounds one file.
+	// The bound of what is read whole: an HTML file, held and copied by this daemon to add its scripts, and the
+	// scripts and stylesheets a browser holds to parse (pages inline their libraries and data; a Plotly report is
+	// 3 to 5 MB). Every other file, a film or a download, streams from disk in Range requests and has no bound.
 	maxSessionPageFileBytes = 64 << 20
 	sessionPageGrantPurpose = "mewla-session-page-grant"
 )
@@ -46,13 +48,15 @@ var (
 // sessionPageGrant is what a page's URL carries, signed by the daemon: the folder it may
 // read (Siblings) or only its own file, for one paired device, until it expires.
 type sessionPageGrant struct {
-	Version     int    `json:"v"`
-	DaemonID    string `json:"daemon"`
-	DeviceID    string `json:"device"`
-	Root        string `json:"root"`
-	Entry       string `json:"entry"`
-	Siblings    bool   `json:"siblings"`
-	ExpiresAtMS int64  `json:"exp"`
+	Version  int    `json:"v"`
+	DaemonID string `json:"daemon"`
+	DeviceID string `json:"device"`
+	Root     string `json:"root"`
+	Entry    string `json:"entry"`
+	Siblings bool   `json:"siblings"`
+	// Copied: the page is on another computer, served from this one's copy of it, so it has no files beside it.
+	Copied      bool  `json:"copied,omitempty"`
+	ExpiresAtMS int64 `json:"exp"`
 }
 
 // handleSessionPageGrant signs a grant for an HTML file of a live Session (device-signed,
@@ -97,17 +101,33 @@ func (s *Server) handleSessionPageGrant(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if resolved.info.Size() > maxSessionPageFileBytes {
-		writeSessionFileHTTPError(w, fmt.Errorf("%w: %d bytes; limit is %d bytes", errSessionFileTooLarge, resolved.info.Size(), maxSessionPageFileBytes))
+		writeSessionFileHTTPError(w, errSessionFileTooLarge)
 		return
 	}
-	root := filepath.Dir(resolved.canonicalPath)
+	entry := resolved.canonicalPath
+	// A page of a Session on another computer: its path is that computer's, never looked up on this disk. The page
+	// itself is served from the copy just made of it; the files beside it stay where they are.
+	copied := s.remoteWorkerComputer(strings.TrimSpace(request.WorkerID)) != ""
+	if copied {
+		local, ok := resolved.file.(*os.File)
+		if !ok {
+			writeSessionFileHTTPError(w, errSessionFileTooLarge)
+			return
+		}
+		if entry, err = filepath.EvalSymlinks(local.Name()); err != nil {
+			writeSessionFileHTTPError(w, errSessionFileMissing)
+			return
+		}
+	}
+	root := filepath.Dir(entry)
 	grant := sessionPageGrant{
 		Version:     1,
 		DaemonID:    s.auth.DaemonID(),
 		DeviceID:    device.ID,
 		Root:        root,
-		Entry:       filepath.Base(resolved.canonicalPath),
-		Siblings:    sessionPageServesFolder(root),
+		Entry:       filepath.Base(entry),
+		Siblings:    !copied && sessionPageServesFolder(root),
+		Copied:      copied,
 		ExpiresAtMS: s.sessionFileCapabilityNow().Add(sessionPageGrantTTL).UnixMilli(),
 	}
 	token, err := s.signSessionPageGrant(grant)
@@ -221,7 +241,11 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	relative, err := sessionPageRelativePath(escaped)
 	if err != nil || (!grant.Siblings && relative != grant.Entry) {
-		http.Error(w, errSessionPageForbidden.Error(), http.StatusForbidden)
+		message := errSessionPageForbidden.Error()
+		if grant.Copied && err == nil {
+			message = "This page is on another computer, so the files beside it don't open from it. Ask for the file by its path and open that to watch or download it."
+		}
+		http.Error(w, message, http.StatusForbidden)
 		return
 	}
 	file, info, err := openSessionPageFile(grant.Root, relative)
@@ -230,15 +254,32 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	serveSessionPageFile(w, r, relative, info, file)
+}
+
+// serveSessionPageFile answers one file of a page: an HTML file with the page's scripts added, everything else as
+// it is, streamed. `disposition=attachment` (as for /session-file) saves the file's own bytes, named `filename`.
+func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative string, info os.FileInfo, file io.ReaderAt) {
 	w.Header().Set("Cache-Control", "private, no-cache")
-	if isSessionPageHTML(relative) {
-		page, err := io.ReadAll(io.LimitReader(file, maxSessionPageFileBytes))
+	attachment := r.URL.Query().Get("disposition") == "attachment"
+	if !attachment && isSessionPageReadWhole(relative) && info.Size() > maxSessionPageFileBytes {
+		writeSessionPageTooBig(w)
+		return
+	}
+	if attachment {
+		name := r.URL.Query().Get("filename")
+		if name == "" {
+			name = info.Name()
+		}
+		w.Header().Set("Content-Disposition", contentDisposition("attachment", name))
+	} else if isSessionPageHTML(relative) {
+		page, err := io.ReadAll(io.NewSectionReader(file, 0, info.Size()))
 		if err != nil {
 			writeSessionPageError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", sessionPageHTMLContentType(page))
-		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withSessionPageStorage(page)))
+		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withSessionPageScripts(page)))
 		return
 	}
 	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" {
@@ -247,10 +288,31 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, info.Name(), info.ModTime(), io.NewSectionReader(file, 0, info.Size()))
 }
 
+func isSessionPageReadWhole(relative string) bool {
+	switch strings.ToLower(filepath.Ext(relative)) {
+	case ".js", ".mjs", ".cjs", ".css":
+		return true
+	}
+	return isSessionPageHTML(relative)
+}
+
+// writeSessionPageTooBig says in the page's own view what the person can do, with the link that does it.
+func writeSessionPageTooBig(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusRequestEntityTooLarge)
+	_, _ = w.Write(withSessionPageScripts([]byte(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:17px system-ui,sans-serif;padding:24px">` +
+		`<p>This is too big to show here (over 64 MB). Download it to open it.</p><p><a href="?disposition=attachment" download>Download it</a></p>`)))
+}
+
 // sessionPageStorageScript stands in for the storage the page's opaque origin is refused (session_page_storage.js).
 //
 //go:embed session_page_storage.js
 var sessionPageStorageScript string
+
+// sessionPageDownloadsScript makes the page's download links save (session_page_downloads.js).
+//
+//go:embed session_page_downloads.js
+var sessionPageDownloadsScript string
 
 var (
 	// A doctype (after a byte order mark, blank space and comments) stays first, so the page keeps its standards mode.
@@ -268,19 +330,24 @@ func isSessionPageHTML(relative string) bool {
 	return false
 }
 
-// withSessionPageStorage puts the storage script before anything of the page's own runs: after its doctype,
+// sessionPageScripts is what every HTML file of a page is given.
+func sessionPageScripts() string {
+	return "<script>" + sessionPageStorageScript + "</script><script>" + sessionPageDownloadsScript + "</script>"
+}
+
+// withSessionPageScripts puts the page's scripts before anything of its own runs: after its doctype,
 // or first (after a byte order mark) when it has none.
-func withSessionPageStorage(page []byte) []byte {
+func withSessionPageScripts(page []byte) []byte {
 	at := 0
 	if match := sessionPageDoctype.FindIndex(page); match != nil {
 		at = match[1]
 	} else if bytes.HasPrefix(page, sessionPageBOM) {
 		at = len(sessionPageBOM)
 	}
-	script := "<script>" + sessionPageStorageScript + "</script>"
-	served := make([]byte, 0, len(page)+len(script))
+	scripts := sessionPageScripts()
+	served := make([]byte, 0, len(page)+len(scripts))
 	served = append(served, page[:at]...)
-	served = append(served, script...)
+	served = append(served, scripts...)
 	return append(served, page[at:]...)
 }
 
@@ -332,7 +399,7 @@ func sessionPageRelativePath(escaped string) (string, error) {
 }
 
 // openSessionPageFile opens root/relative when it resolves, through any symlink, to a regular file
-// still inside root, within the page size bound.
+// still inside root.
 func openSessionPageFile(root, relative string) (*os.File, os.FileInfo, error) {
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil || canonicalRoot != root {
@@ -354,10 +421,6 @@ func openSessionPageFile(root, relative string) (*os.File, os.FileInfo, error) {
 		file.Close()
 		return nil, nil, errSessionPageForbidden
 	}
-	if info.Size() > maxSessionPageFileBytes {
-		file.Close()
-		return nil, nil, errSessionFileTooLarge
-	}
 	return file, info, nil
 }
 
@@ -365,8 +428,6 @@ func writeSessionPageError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errSessionPageForbidden):
 		http.Error(w, err.Error(), http.StatusForbidden)
-	case errors.Is(err, errSessionFileTooLarge):
-		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 	default:
 		http.Error(w, "not found", http.StatusNotFound)
 	}

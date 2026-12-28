@@ -203,7 +203,7 @@ describe("File preview", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:file-problem");
     expect(app.texts()).toContain("Too large to preview");
-    expect(app.texts()).toContain("This 3.0 GB file is over Mewla's 50 MB preview limit.");
+    expect(app.texts()).toContain("This 3.0 GB file is over Mewla's 50 MB preview limit. Download it to open it in another app.");
     expect(c.asked.map((a) => a.type)).toEqual(["session_file_metadata"]);
     expect(app.enabled("id:file-download")).toBe(true);
     await app.press("id:file-download");
@@ -578,7 +578,7 @@ describe("Brain workspace", () => {
       },
     });
     await app.waitFor("id:workspace-file-error");
-    expect(app.texts()).toContain("This 3.0 GB file is over Mewla's 2.0 GB preview limit.");
+    expect(app.texts()).toContain("This 3.0 GB file is over Mewla's 2.0 GB preview limit. Download it to open it in another app.");
     expect(app.requests().some((r) => r.url.includes("session-file-capability"))).toBe(false);
   });
 

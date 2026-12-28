@@ -1,8 +1,10 @@
 import { describe, expect, open, test } from "nsh/test";
+import dashboard from "../../core/resources/fixtures/dashboard-v2.json";
 
 // An old agent met the person as a missing model (owner 12-24): the computer's page says each agent's version, and only
 // one that could not be updated says more.
 const HARNESS = "./testing/Harness.tsx";
+const telemetry = { ...dashboard, sampled_at: new Date().toISOString() };
 const desk = { id: "s1", name: "Desk", url: "ws://desk.test:9877/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64), transportKind: "manual" };
 const URL = "http://desk.test:9877/agent-updates";
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -18,7 +20,7 @@ async function page(network: Record<string, unknown>) {
         "secure.get": ({ key }: { key: string }) => secure.get(key) ?? null,
         "secure.set": ({ key, value }: { key: string; value: string }) => void secure.set(key, value),
         "secure.remove": ({ key }: { key: string }) => void secure.delete(key),
-        "app.daemon": ({ type }: { type: string }) => (type === "computers" ? { type: "computers", open_requests: 0, computers: [] } : type === "brain_session_works" ? { works: [] } : { error: "unexpected" }),
+        "app.daemon": ({ type }: { type: string }) => (type === "computers" ? { type: "computers", open_requests: 0, computers: [] } : type === "get_resource_telemetry" ? telemetry : { error: "unexpected" }),
       },
     },
     storage: { "mewla:v3:servers": JSON.stringify([desk]) },
@@ -46,6 +48,12 @@ describe("The agents on a computer's page", () => {
       [`POST ${URL}`]: () => { asked++; return json({ agents: [CLAUDE, { ...FAILED, updating: true }] }); },
     });
     await app.waitFor("text:Couldn't update to 0.180.0");
+    // It waits for the person: first on the page, above the load; the one that is current stays under it.
+    expect(app.shows("id:computer-detail-agents-stuck >> id:computer-agent-codex")).toBe(true);
+    expect(app.shows("id:computer-detail-agents >> id:computer-agent-claude")).toBe(true);
+    await app.waitFor("id:computer-detail-resources");
+    expect(app.layout("id:computer-detail-agents-stuck")!.y).toBeLessThan(app.layout("id:computer-detail-resources")!.y);
+    expect(app.layout("id:computer-detail-resources")!.y).toBeLessThan(app.layout("id:computer-detail-agents")!.y);
     await app.press("id:computer-agent-codex-retry");
     await app.waitFor("text:0.180.0", { timeout: 8_000 });
     expect(app.shows("id:computer-agent-codex-note")).toBe(false);
@@ -88,6 +96,40 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:It needs an administrator to update to 0.180.0");
     await app.press("id:computer-agent-codex-copy");
     await app.waitFor("text:Copied");
+  });
+
+  test("Claude and Antigravity keep their own update choices on the computer", async () => {
+    const agents = [
+      { ...CLAUDE, reason: "settings_unknown" },
+      { id: "agy", version: "1.6.3", reason: "managed", command: "brew upgrade --cask antigravity-cli" },
+    ];
+    const app = await page({ [`GET ${URL}`]: json({ agents }) });
+    await app.waitFor("text:Couldn't read the update settings");
+    expect(app.shows("id:computer-agent-claude-retry")).toBe(true);
+    expect(app.shows("id:computer-agent-agy-retry")).toBe(false);
+    await app.waitFor("text:Updates are managed separately");
+    await app.press("id:computer-agent-agy-copy");
+    await app.waitFor("text:Copied");
+  });
+
+  test("both recovery states offer a retry that can clear the warning", async () => {
+    let asked = 0;
+    const app = await page({
+      [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery", lastWorkingVersion: "0.177.4", command: "npm install -g @openai/codex@0.177.4" }, { id: "grok", version: "1.0.116", reason: "recovery" }] }),
+      [`POST ${URL}`]: () => { asked++; return json({ agents: [{ id: "codex", version: "0.181.0" }] }); },
+    });
+    await app.waitFor("text:Reinstall 0.177.4, the last version that worked.");
+    expect(app.shows("id:computer-detail-agents-stuck >> id:computer-agent-codex-copy")).toBe(true);
+    await app.press("id:computer-agent-codex-copy");
+    await app.waitFor("text:Copied");
+    expect(asked).toBe(0);
+    expect(app.shows("id:computer-agent-grok-copy")).toBe(false);
+    await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");
+    expect(app.shows("id:computer-agent-grok-retry")).toBe(true);
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:0.181.0");
+    expect(app.shows("id:computer-agent-codex-note")).toBe(false);
+    expect(asked).toBe(1);
   });
 
   test("a computer whose Mewla does not say has no such group", async () => {

@@ -1,0 +1,8 @@
+{
+  "version": "0.5.22",
+  "date": "2026-12-28",
+  "highlights": [],
+  "fixes": [
+    "A computer's page shows its load, agents and settings first; its Work stays on the Work page."
+  ]
+}

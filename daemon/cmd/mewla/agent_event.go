@@ -50,6 +50,9 @@ type agentEventService struct {
 
 	// brainNote is what Brain is told of asks beside a message (brain_told.go).
 	brainNote func() string
+	// passing is what came near for the person, asked once per message of theirs
+	// and by its key.
+	passing func(message string) string
 
 	// gate connects the permission path to Brain; see permission_gate.go.
 	gate permissionGate

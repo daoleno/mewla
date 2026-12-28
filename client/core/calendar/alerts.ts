@@ -19,9 +19,9 @@ export function leadMs(item: CalendarItem): number {
   return 0;
 }
 
-/** Mewla's own reminders and scheduled actions never alert; finished and cancelled items neither. */
+/** Mewla's own reminders, scheduled actions and quiet items never alert; finished and cancelled items neither. */
 export function alerts(item: CalendarItem): boolean {
-  return !item.owner && item.kind !== "scheduled_action" && item.status !== "cancelled" && item.status !== "failed" && item.status !== "completed";
+  return !item.owner && !item.quiet && item.kind !== "scheduled_action" && item.status !== "cancelled" && item.status !== "failed" && item.status !== "completed";
 }
 
 /** When the item next alerts: its snooze, or its time less the lead. */

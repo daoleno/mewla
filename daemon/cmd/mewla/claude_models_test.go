@@ -214,6 +214,7 @@ func (f *fakeClaude) SendKey(_ string, key string) error {
 
 func claudeModelsForTest(screen *fakeClaude) *claudeModels {
 	c := newClaudeModels(screen, nil)
+	c.processToken = nil // synthetic worker IDs do not point to OS processes
 	c.transcriptOf = func(*classifier.Worker) string { return screen.transcript }
 	c.read = func(context.Context, string, string) ([]work.ClaudeModel, error) {
 		efforts := []string{"low", "medium", "high", "xhigh", "max"}

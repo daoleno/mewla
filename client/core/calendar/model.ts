@@ -48,6 +48,8 @@ export interface CalendarItem {
   /** Set by the daemon when Mewla acts on the item itself (Watch's morning brief). */
   owner?: string;
   alert_lead_minutes?: number;
+  /** Never rings: Brain says it in passing when the person writes near its time. */
+  quiet?: boolean;
   snoozed_until?: string;
   /** The alert the daemon last fired, and the last one answered: an alert is open while the first is later. */
   alerted_at?: string;

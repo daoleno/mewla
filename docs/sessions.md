@@ -271,7 +271,7 @@ in the chat:
 | Markdown, text, code | Rendered or as text; text files also have **Copy** (up to 50 MB) |
 | Images, PDF | Zoomable; up to 50 MB. In a browser a PDF opens in its own tab |
 | Video (mp4, m4v, mov, webm), audio (mp3, m4a, wav, ogg, opus, flac) | Streamed, so seeking starts at once; up to 2 GB |
-| HTML | The page runs as a browser shows it, scripts and neighbouring files included; **Full screen**, and on a Mac or in a browser **Open in browser** |
+| HTML | The page runs as a browser shows it, scripts and neighbouring files included; its films play and its download links save, whatever their size; **Full screen**, and on a Mac or in a browser **Open in browser** |
 
 Every file has **Download**, whatever its size. On Android and iOS you choose
 the folder; Mewla for Mac saves into Downloads (an existing name gets " (1)");
@@ -284,6 +284,9 @@ paths work too. A folder named with its trailing slash opens its
 `index.html`. A Session's files still open after it ended; a file that was
 cleaned up shows **File is gone**. An HTML page runs in a sandbox that reads
 only its own folder (see [Security and privacy](security-and-privacy.md)).
+The page itself, its scripts and stylesheets show up to 64 MB each. A page a
+Session on another computer wrote shows without the files beside it: name a
+film there by its path to watch or download it.
 
 Web and email addresses open in your browser and mail app; `javascript:` and
 `data:` links never open.

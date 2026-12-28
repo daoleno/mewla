@@ -48,7 +48,12 @@ echo "$version" >> "$here/installs"
 dir="$root/lib/node_modules/@openai"
 if [ -e "$dir/.codex-aBcDeFgH" ]; then echo "npm error code ENOTEMPTY" >&2; exit 1; fi
 [ -e "$dir/codex" ] && mv "$dir/codex" "$dir/.codex-aBcDeFgH"; rm -f "$here/codex"
-[ "$mode" = cut ] && { : > "$here/cutting"; sleep 60; }
+if [ "$mode" = cut ]; then
+  # npm starts unpacking as soon as it has moved the old package away.
+  mkdir -p "$dir/codex/bin"
+  echo "$version" > "$dir/codex/partial"
+  : > "$here/cutting"; sleep 60
+fi
 [ "$mode" = slow ] && { : > "$here/cutting"; sleep 2; }
 echo "some words nobody reads"
 put "$dir/codex" "$version" "$mode"; ln -s ../lib/node_modules/@openai/codex/bin/codex.js "$here/codex"; rm -rf "$dir/.codex-aBcDeFgH"
@@ -178,14 +183,14 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 			cut++
 		}
 	}
-	if cut != 1 || h.says() != "" {
+	if cut != 1 || exists(h.bin("codex")) || !exists(filepath.Join(h.packages, ".codex-aBcDeFgH")) || !exists(filepath.Join(h.packages, "codex", "partial")) {
 		t.Fatal("the test did not cut the install off")
 	}
 
 	// The next daemon, before anything has run: the page says it.
 	k := h.keeper()
 	page := k.shown(context.Background())
-	if page == nil || page.Reason != ReasonBroken || page.Version != "" || !page.Updating {
+	if page == nil || page.Reason != ReasonRecovery || page.Version != "" || page.Updating {
 		t.Fatalf("the page shows %+v", page)
 	}
 	// Without network too, and at once, not after the first ten minutes.
@@ -242,8 +247,12 @@ func TestAReleaseThatDoesNotStartGivesWayToTheOneThatDidWithoutNetwork(t *testin
 func TestAReleaseThatCrashesGivesWayToTheOneThatWorked(t *testing.T) {
 	for mode, want := range map[string]string{"crash": "It crashes", "killed": "It is stopped each time it starts"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+			// Create and run the executable in one fixture at a time.
+			// A concurrent fork can inherit an open writer to the script.
 			h := newNPMHome(t, "0.177.4", "0.180.0")
+			if got := h.says(); got != "0.177.4" {
+				t.Fatalf("initial Codex: %q", got)
+			}
 			h.set("mode", mode)
 			k := h.keeper()
 			k.Pass(context.Background())
@@ -355,10 +364,14 @@ func TestADaemonThatStartsMendsAtOnceWhateverWasPlanned(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An earlier daemon could not mend it, and meant to try within the hour.
-	if err := errors.Join(os.RemoveAll(filepath.Join(h.packages, "codex")), os.Remove(h.bin("codex")), first.keepRecord(record{
+	cut := &installing{From: "0.177.4", To: "0.180.0", Copy: copy, Kept: kept}
+	mustSucceed(t, os.RemoveAll(filepath.Join(h.packages, "codex")))
+	mustSucceed(t, os.Remove(h.bin("codex")))
+	mustSucceed(t, cut.capture())
+	if err := first.keepRecord(record{
 		CheckedAt: time.Now(), RetryAt: time.Now().Add(soon), Version: "0.177.4", Latest: "0.180.0", Reason: ReasonBroken,
-		Installing: &installing{From: "0.177.4", To: "0.180.0", Copy: copy, Kept: kept},
-	})); err != nil {
+		Installing: cut,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	h.set("mode", "offline")
@@ -468,7 +481,7 @@ func TestTheInstallersReleaseIsPutBackAndIsNotAPin(t *testing.T) {
 	if err := errors.Join(os.RemoveAll(old), os.WriteFile(filepath.Join(root, "selection-history"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if err := kept.putBack(); err != nil {
+	if err := kept.restore(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if raw, _ := os.ReadFile(launcher); string(raw) != "0.177.4" || pinnedRelease(root) || exists(filepath.Join(root, "selection-history")) {

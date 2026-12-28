@@ -273,3 +273,49 @@ func (c *acpClient) Close(ctx context.Context) {
 		<-c.done
 	}
 }
+
+type acpGreeting struct {
+	ProtocolVersion int `json:"protocolVersion"`
+	AgentInfo       struct {
+		Version string `json:"version"`
+	} `json:"agentInfo"`
+	AgentCapabilities struct {
+		LoadSession bool `json:"loadSession"`
+	} `json:"agentCapabilities"`
+}
+
+func (agent *acpClient) initialize(ctx context.Context) (acpGreeting, error) {
+	var initialized acpGreeting
+	if err := agent.Call(ctx, "initialize", map[string]any{
+		"protocolVersion":    antigravityACPProtocolVersion,
+		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
+	}, &initialized); err != nil {
+		return initialized, fmt.Errorf("agy did not start its session server: %w", err)
+	}
+	if initialized.ProtocolVersion != antigravityACPProtocolVersion {
+		return initialized, fmt.Errorf("agy speaks session protocol %d; Mewla speaks %d", initialized.ProtocolVersion, antigravityACPProtocolVersion)
+	}
+	return initialized, nil
+}
+
+// CheckAntigravityACP uses the Session's own handshake in a disposable home.
+// No signed-in account is available here. Advertising session/load does not
+// prove that a particular conversation can be resumed.
+func CheckAntigravityACP(ctx context.Context, program, dir string, env []string, version string) error {
+	client, err := startACPClient(program, dir, []string{"--disable-telemetry"}, env, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close(ctx)
+	reply, err := client.initialize(ctx)
+	if err != nil {
+		return err
+	}
+	if reply.AgentInfo.Version != version {
+		return fmt.Errorf("agy reports %s but its session server reports %s", version, reply.AgentInfo.Version)
+	}
+	if !reply.AgentCapabilities.LoadSession {
+		return errors.New("this agy no longer offers session/load")
+	}
+	return nil
+}

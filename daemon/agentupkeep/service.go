@@ -53,10 +53,11 @@ func (s codexService) Left() *left {
 			Enabled *bool `json:"autoUpdateEnabled"`
 		} `json:"updater"`
 	}
-	if raw, err := os.ReadFile(filepath.Join(s.home, "app-server-daemon", "settings.json")); err == nil {
-		if json.Unmarshal(raw, &settings) == nil && settings.Updater.Enabled != nil && !*settings.Updater.Enabled {
-			return &left{Code: ReasonTurnedOff}
-		}
+	if err := readPreferences(filepath.Join(s.home, "app-server-daemon", "settings.json"), &settings); err != nil {
+		return &left{Code: ReasonSettings}
+	}
+	if settings.Updater.Enabled != nil && !*settings.Updater.Enabled {
+		return &left{Code: ReasonTurnedOff}
 	}
 	if !writable(s.root()) {
 		return &left{Code: ReasonNotWritable}

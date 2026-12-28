@@ -2,6 +2,7 @@ package com.daoleno.mewla.push
 
 import android.util.Log
 import com.daoleno.mewla.ChannelHosts
+import com.daoleno.mewla.band.BandSender
 import com.daoleno.mewla.live.CalendarAlert
 import com.daoleno.mewla.live.CalendarAlertRules
 import com.daoleno.mewla.live.CalendarAlerts
@@ -36,6 +37,7 @@ class MewlaFirebaseMessagingService : FirebaseMessagingService() {
       LiveController.apply(this, payload, data["server_ref"].orEmpty())
       // A push is also the "changed, fetch now" signal for the widgets.
       WidgetSync.refreshAsync(this)
+      BandSender.changed(this)
       return
     }
     if (data["mewla_ask"] == "1") {

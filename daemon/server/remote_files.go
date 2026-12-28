@@ -220,5 +220,9 @@ func (s *Server) workerPicture(workerID, reference string) (path string, closeFi
 	if err != nil {
 		return "", nil, err
 	}
+	if _, copied := resolved.file.(*os.File); !copied {
+		// Too large to copy: no file of this computer to name.
+		return "", nil, errSessionFileTooLarge
+	}
 	return resolved.file.Name(), func() { resolved.file.Close() }, nil
 }

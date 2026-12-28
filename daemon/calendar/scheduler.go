@@ -422,12 +422,16 @@ func (s *Scheduler) tick(ctx context.Context) time.Time {
 			if item.Status != StatusScheduled {
 				continue
 			}
-			if item.NextAt.After(now) {
-				next.consider(item.NextAt)
+			due := item.NextAt
+			if item.Quiet && item.Recurrence == RecurrenceNone {
+				due = due.Add(passingStale)
+			}
+			if due.After(now) {
+				next.consider(due)
 				continue
 			}
 			status := StatusWaiting
-			if item.Recurrence != RecurrenceNone {
+			if item.Recurrence != RecurrenceNone || item.Quiet {
 				status = StatusCompleted
 			}
 			s.setStatus(item.ID, status)

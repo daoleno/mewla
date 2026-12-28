@@ -3,8 +3,7 @@
 // answer is computed when it goes (late), from its state then. Every request still goes over the app's socket and
 // comes back through its own reply mapping; nothing here moves a page.
 //
-// It also keeps the daemon's contract where the scripted computer does not: `brain_session_works` names at most
-// SessionWorksMax Sessions per call (daemon/brain/session_works.go), the rest are not named; and a paired computer's
+// It also keeps the daemon's contract where the scripted computer does not: a paired computer's
 // file (`session_file_metadata` / `session_file_text` naming `computer` and `path`) is answered by that path from
 // `host.params.computerFiles` (`{ "<daemon id>:<path>": { metadata, text? } }`), so two files never share an answer.
 import { host } from "nsh";
@@ -16,9 +15,6 @@ type Command =
   | { op: "hold" | "fail"; type: string; times?: number; code?: string; message?: string }
   | { op: "release"; type?: string; reverse?: boolean; fail?: { code?: string; message?: string } }
   | { op: "clear" };
-
-/** daemon/brain/session_works.go SessionWorksMax. */
-export const SESSION_WORKS_MAX = 200;
 
 const rules = new Map<string, Rule>();
 const held: { type: string; go: (fail?: { code?: string; message?: string }) => void }[] = [];
@@ -74,10 +70,6 @@ function answerFile(self: Proto, socket: unknown, frame: Frame): boolean {
 }
 
 function holdingReceive(this: Proto, socket: unknown, frame: Frame): void {
-  if (frame.type === "brain_session_works" && Array.isArray(frame.session_ids) && frame.session_ids.length > SESSION_WORKS_MAX) {
-    mark("capped", { asked: frame.session_ids.length });
-    frame = { ...frame, session_ids: frame.session_ids.slice(0, SESSION_WORKS_MAX) };
-  }
   const rule = rules.get(frame.type);
   if (rule && rule.times !== 0) {
     if (rule.times > 0) rule.times -= 1;
