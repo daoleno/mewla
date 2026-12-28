@@ -86,7 +86,11 @@
       android:name="com.daoleno.mewla.phonedata.CaptureProvider"
       android:authorities="${applicationId}.phonecapture"
       android:exported="false"
-      android:grantUriPermissions="true" />
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/phone_capture" />
+    </provider>
     <!-- "Privacy policy" in Health Connect's sheet and settings: what Mewla does with health data, on the site. -->
     <activity
       android:name="com.daoleno.mewla.phonedata.HealthPrivacyActivity"

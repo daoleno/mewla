@@ -21,12 +21,12 @@ picture() { [[ -z "${KEEP:-}" ]] || "$PHONE" shot "$KEEP/$1.png" > /dev/null; }
 begin() { out="$(mktemp)"; ask "$1" "$2" > "$out" & asked=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; "$PHONE" tap "$4"; }
 end() { wait $asked; said="$(cat "$out")"; rm "$out"; }
 decide() { begin "$@"; end; }
-front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; "$PHONE" shows phone-your-data 15; }
+front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; "$PHONE" shows service-page 15; }
 no='id/button2' yes='id/button1' folder=/sdcard/Recordings/MewlaFlow
 off() { adb shell cmd notification disallow_listener "$pkg/com.daoleno.mewla.phonedata.NotificationListener" > /dev/null; adb shell cmd notification disallow_dnd "$pkg" > /dev/null; adb shell appops set "$pkg" WRITE_SETTINGS default; }
 cleanup() { off; adb shell rm -rf "$folder"; adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null; }
 trap cleanup EXIT
-off
+off; sleep 3 # Android ends the app for a switch taken away, a moment later
 w="$(mktemp -d "${TMPDIR:-/tmp}/phone-rest.XXXXXX")"
 python3 -I - "$w/memo.wav" <<'PY'
 import math, struct, sys, wave
@@ -44,7 +44,7 @@ front_
 "$PHONE" tap home-cat
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
-"$PHONE" shows phone-your-data
+"$PHONE" shows service-page
 # KIND ANDROID'S-YES ("" when it asks nothing)
 connect() {
   "$PHONE" tap-scroll "^$1-connect$"
@@ -108,7 +108,8 @@ if wants calling; then
   decide call_place '{"to":"+1 555 010 0123"}' calling-question "$no"; is 'r["done"] is False' "$said"
   decide call_place '{"to":"+1 555 010 0123"}' calling-question "$yes"; is 'r["done"] is True' "$said"
   sleep 2; adb shell dumpsys telecom | grep -qE 'state: (DIALING|ACTIVE)|DIALING|ACTIVE' || fail "no call"; picture calling-call
-  adb shell input keyevent KEYCODE_ENDCALL; front
+  # With the call over already, the same key darkens the screen.
+  adb shell "input keyevent KEYCODE_ENDCALL; sleep 1; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"; front
 fi
 picture 9-page
 for kind in $only; do

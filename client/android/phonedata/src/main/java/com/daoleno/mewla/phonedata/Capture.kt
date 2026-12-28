@@ -28,7 +28,7 @@ import kotlin.coroutines.resume
 import kotlin.math.max
 
 /** Hands the phone's own camera one empty file to fill, and nothing else. */
-class CaptureProvider : FileProvider(R.xml.phone_capture)
+class CaptureProvider : FileProvider()
 
 /** What the person just made for an agent: one file, here until the computer has it, or something else is made. */
 private class Made(private val context: Context, private val name: String) {
