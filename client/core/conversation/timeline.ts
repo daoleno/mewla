@@ -61,7 +61,7 @@ export function createChatTimeline(_kind: "brain" | "session") {
     let items = attachBrainWorkEventActions(projected.items, options.onWorkEvent, options.openSessionIds, options.currentWork);
     items = withoutClosingLines(items);
     if (options.turnEnd) items = gatherTurnTools(items);
-    // Brain on a Work's event: the line under its name says so, not the chat.
+    // Brain on a Work's event: the header's state control says so, not the chat.
     const activity = state.conversation?.activity?.aside && !state.pendingUserMessages.length ? undefined : state.conversation?.activity;
     items = fold(items, { running: activity?.status === "running" });
     if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, activity);

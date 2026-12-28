@@ -313,6 +313,19 @@ describe("Brain's capsule header (SPEC §11)", () => {
     expect(calm.count("id:home-cat-sprite >> id:pet-still")).toBe(1);
   }, 90_000);
 
+  test("the cat at its laptop holds still under what covers the whole screen, and goes on after", async () => {
+    const dot = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain: { ...brain, current_work: [work("a")] }, conversations: { "brain-host": thread }, assets: { "out/chart.png": dot } }) });
+    await app.waitFor(LAPTOP, { timeout: 10_000 });
+    await app.waitFor("id:chat-image-open", { timeout: 10_000 });
+    await app.press("id:chat-image-open");
+    await app.waitFor("id:picture-viewer", { timeout: 5_000 });
+    await app.wait(1_000);
+    expect(app.count("id:pet-clip-laptop")).toBe(0);
+    await app.press("id:picture-viewer-close");
+    await app.waitFor(LAPTOP, { timeout: 5_000 });
+  }, 30_000);
+
   test("every pet has its own laptop", async () => {
     for (const id of ["p11", "p12", "p13", "p14", "p15"]) {
       const app = await header([work("a")], { storage: { ...paired, "mewla:pet_preference": id } });

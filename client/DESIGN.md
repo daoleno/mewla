@@ -1142,8 +1142,8 @@ needs you `attention` · Brain's turn `working` · Workers running `delegating` 
 
 **The phone's header** (owner 12-28: the cat shows the state, the state control is unchanged). The
 capsule's cat is 36 and shows Brain's turn and Workers running as one pose, `laptop` (`atLaptop`), collapsed too:
-something runs. Paws up wins over it, as in the map. It moves on only while it can be seen: the tray and the
-computer page over home hold its still as well.
+something runs. Paws up wins over it, as in the map. It moves on only while it can be seen: the tray, the
+computer page, a sheet or a dialog (a picture shown full screen) over home hold its still as well.
 
 ## Rollout
 

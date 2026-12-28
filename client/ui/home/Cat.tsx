@@ -5,6 +5,7 @@ import { workOfSnapshot } from "../../core/work/brainWork";
 import { PetSprite } from "../pets/PetSprite";
 import { scrolling } from "../pets/hold";
 import { brain, brainThread, connection, current } from "../session";
+import { sheetsOpen } from "../shell/AppSheet";
 import { catOpen, homeShown, trayOpen } from "../shell/nav";
 import { tray } from "../tray/state";
 import { catNeedsYou } from "../computer/ComputerPage";
@@ -50,11 +51,11 @@ effect(() => {
  * clips rise above the 40 pt box: nothing here clips them, and the header keeps its height.
  *
  * `laptop` (the phone's header): while Brain or a Worker works it sits behind its laptop and goes on moving, slowly, as
- * long as it can be seen: not while scrolling or typing, with a page, the tray or the computer page over home, or with
- * the app away.
+ * long as it can be seen: not while scrolling or typing, with a page, the tray, the computer page, a sheet or a
+ * dialog (a picture shown full screen) over home, or with the app away.
  */
 export function HomeCat(props: { onPress?: () => void; /** The still's size (40) and its round target's (48); the capsule's are 36 and 44. */ size?: number; box?: number; /** The needs-you dot on it (default); a header that says it in words has none. */ dot?: boolean; laptop?: boolean }) {
-  const canMove = () => homeShown() && !scrolling() && keyboardFrame().height === 0 && !(props.laptop && (trayOpen() || catOpen()));
+  const canMove = () => homeShown() && !scrolling() && keyboardFrame().height === 0 && !(props.laptop && (trayOpen() || catOpen() || sheetsOpen() > 0));
   const state = () => (props.laptop ? atLaptop(catNow()) : catNow());
   const box = props.box ?? 48;
   const mark = () => (
