@@ -329,7 +329,7 @@ export function Composer(props: {
   };
   const expanded = () => tall() || (Boolean(props.beside?.shown()) && (opened() || Boolean(value()) || Boolean(props.attached?.())));
   // "+" is made anew where it shows (the field's row, or the tools row while open); the sheet is not, below.
-  const leading = () => <If when={props.attach}><AttachButton enabled={() => Boolean(props.attach?.enabled())} onPress={pressPlus} /></If>;
+  const leading = () => <If when={props.attach} else={<View class="w-3" />}><AttachButton enabled={() => Boolean(props.attach?.enabled())} onPress={pressPlus} /></If>;
   const stopRing = delayed(() => props.stopping());
   const sendOrStop = () => (
     <If when={stops()} else={<SendButton testID="send" label="Send" onPress={send} disabled={disabled() || !props.canSend() || empty()} ready={!disabled() && props.canSend() && !empty()}>

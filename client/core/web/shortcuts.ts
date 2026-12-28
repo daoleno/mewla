@@ -190,7 +190,7 @@ export interface ShortcutRow {
 }
 
 /** The shortcuts sheet (SPEC §14.3): the keys in the table's order, each in a key cap. */
-export function desktopShortcutRows(mod: string, panes?: { left: string; right: string }, computers?: { last: string; number?: string }): ShortcutRow[] {
+export function desktopShortcutRows(mod: string, panes?: { left: string; right: string }, computers?: { last: string; number?: string }, feed = false): ShortcutRow[] {
   const go = (key: PlaceKey, label: string): ShortcutRow => ({ keys: goShortcutLabel(key) ?? "", label });
   return [
     { keys: `${mod}+K`, label: "Command palette" },
@@ -203,6 +203,8 @@ export function desktopShortcutRows(mod: string, panes?: { left: string; right: 
     { keys: "/", label: "Message box" },
     go("brain", "Brain"),
     go("sessions", "All Sessions"),
+    // To it, and back to where one was (Labs, Feed).
+    ...(feed ? [{ keys: `${mod}+J`, label: "Feed" }] : []),
     go("calendar", "Calendar"),
     go("computer", "Computer"),
     go("screen", "Screen"),
