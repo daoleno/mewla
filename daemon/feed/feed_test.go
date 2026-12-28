@@ -163,6 +163,41 @@ func TestACardMustHoldOnItsOwnPage(t *testing.T) {
 	if round := r.make(t); len(round.Cards) != 1 || round.Cards[0].Published != "2029-01-02" {
 		t.Errorf("%+v", round)
 	}
+	// One written anew since has the day of the thing it tells of now.
+	for modified, want := range map[string]string{"2030-03-06": "2030-03-05", "2029-06-01": "2029-01-02"} {
+		r := newRig(t)
+		r.pages[url] = Page{Published: "2029-01-02", Modified: modified, Text: r.pages[url].Text}
+		if round := r.make(t); len(round.Cards) != 1 || round.Cards[0].Published != want {
+			t.Errorf("written anew %s: %+v", modified, round.Cards)
+		}
+	}
+	if got := modifiedDay([]byte(`{"dateModified": "2030-01-02T03:04:05Z"} <meta property="article:modified_time" content="2030-02-03"/>`)); got != "2030-02-03" {
+		t.Error(got)
+	}
+}
+
+func TestTwoThingsOfOnePageAreOneFindWithBoth(t *testing.T) {
+	r := newRig(t)
+	lines := `{"topic":"New electric kettles","because":"x"},`
+	r.read.answer = strings.Replace(r.read.answer, `"lines":[`, `"lines":[`+strings.Repeat(lines, topicsEach), 1)
+	r.hold.answer = `{"lines":[{"line":1,"may_go":true,"why":""},{"line":2,"may_go":true,"why":""},{"line":3,"may_go":true,"why":""},{"line":4,"may_go":true,"why":""},{"line":5,"may_go":true,"why":""}]}`
+	var mu sync.Mutex
+	second := false
+	check := r.Check
+	r.Check = func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
+		answer, usage, err := check(ctx, system, prompt, schema)
+		mu.Lock()
+		defer mu.Unlock()
+		if second {
+			answer = json.RawMessage(strings.ReplaceAll(string(answer), "Kettle 4 is out", "Kettle 4 is half price until May"))
+		}
+		second = true
+		return answer, usage, err
+	}
+	round := r.make(t)
+	if len(round.Cards) != 1 || !strings.Contains(r.write.asked, "half price until May") || !strings.Contains(r.write.asked, "Kettle 4 is out") {
+		t.Errorf("%+v %s", round.Cards, r.write.asked)
+	}
 }
 
 func TestACardIsNotShownTwice(t *testing.T) {

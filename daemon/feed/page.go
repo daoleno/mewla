@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,8 +34,10 @@ import (
 // out, the picture it gives for itself, and its words.
 type Page struct {
 	Published string
-	Picture   []byte
-	Text      string
+	// Modified is the last day its head says it was written anew, "" when it does not.
+	Modified string
+	Picture  []byte
+	Text     string
 	// Links is Text with the address behind each link: what a page that lists
 	// others says.
 	Links string
@@ -70,7 +73,7 @@ func openPage(ctx context.Context, address string, withPicture bool) (Page, erro
 		return Page{}, err
 	}
 	published, picture := readPage(raw)
-	page := Page{Published: published, Text: pageText(raw, nil), Links: pageText(raw, at)}
+	page := Page{Published: published, Modified: modifiedDay(raw), Text: pageText(raw, nil), Links: pageText(raw, at)}
 	if withPicture && picture != "" {
 		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
@@ -99,6 +102,15 @@ func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *u
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, most))
 	return raw, resp.Request.URL, err
+}
+
+var modified = regexp.MustCompile(`(?i)(?:"dateModified"\s*:\s*"|(?:article:modified_time|og:updated_time)"\s+content=")(\d{4}-\d{2}-\d{2})`)
+
+func modifiedDay(raw []byte) (last string) {
+	for _, day := range modified.FindAllSubmatch(raw, -1) {
+		last = max(last, dayOf(string(day[1])))
+	}
+	return last
 }
 
 // readPage finds, in a page's own account of itself, the day it came out and its picture.

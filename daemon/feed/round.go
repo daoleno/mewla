@@ -335,7 +335,7 @@ func (m *Maker) lookFor(ctx context.Context, u *unfinished, lines []Line, kept s
 	var dropped []Drop
 	var failed error
 	worked := false
-	here := map[string]bool{}
+	here := map[string]int{}
 	for i := range u.Searches {
 		s := &u.Searches[i]
 		dropped = append(dropped, s.Dropped...)
@@ -347,11 +347,15 @@ func (m *Maker) lookFor(ctx context.Context, u *unfinished, lines []Line, kept s
 		}
 		worked = true
 		for _, find := range s.Finds {
-			if at := sameAddress(find.URL); here[at] {
+			if at := sameAddress(find.URL); here[at] > 0 {
 				dropped = append(dropped, Drop{Headline: find.Headline, URL: find.URL, Why: "found twice"})
+				// One page can hold two things, and the second may be the one that matters.
+				if first := &finds[here[at]-1]; first.Headline != find.Headline {
+					first.Facts += " Also there: " + find.Headline + ". " + find.Facts
+				}
 			} else {
-				here[at] = true
 				finds = append(finds, find)
+				here[at] = len(finds)
 			}
 		}
 	}
@@ -656,7 +660,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 		verdict := answer.Finds[at-1]
 		find.Headline, find.Facts = tidy(verdict.Headline), tidy(verdict.Facts)
-		find.Published = firstOf(find.page.Published, strings.TrimSpace(verdict.Published))
+		find.Published = publishedDay(find.page, strings.TrimSpace(verdict.Published))
 		day, err := time.Parse(time.DateOnly, find.Published)
 		switch {
 		case err != nil:
@@ -670,6 +674,16 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 	}
 	return held, dropped, nil
+}
+
+// publishedDay is the day of a find: what its page's head gives, else what the
+// page says. A page that was written anew since can tell of a later thing than
+// its head is from: then it is that day.
+func publishedDay(page Page, said string) string {
+	if page.Published != "" && page.Published < said && said <= page.Modified {
+		return said
+	}
+	return firstOf(page.Published, said)
 }
 
 func (m *Maker) page(ctx context.Context, address string) (Page, error) {
