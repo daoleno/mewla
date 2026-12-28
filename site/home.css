@@ -28,6 +28,8 @@
 .pair{position:relative;display:flex;align-items:flex-end;justify-content:center;max-width:620px;margin:auto}
 .pair .phone{flex:0 1 330px;width:330px;min-width:0}
 .pair .stk{position:relative;z-index:2;flex:none;width:250px;height:auto;margin:0 0 -8px -46px}
+/* These two stand by the end of a line: they touch only the phone's edge. */
+#found .pair .stk,#night .pair .stk{margin-left:-17px}
 .shot{display:block;width:100%;border-radius:28px}
 
 /* The team: three goals to try */
@@ -81,7 +83,9 @@
 .pair .phone{width:min(92%,330px);margin:0 auto}
 .pair .stk{position:absolute;right:0;bottom:-6px;width:128px;margin:0}
 #found .pair{padding-bottom:78px}
-#found .pair .stk{width:166px}
+#found .pair .stk{width:166px;margin:0}
+#night .pair .stk{margin:0}
+#ask .pair .stk{right:auto;left:0}
 /* The computer's page is on the first screen's card already; here its cat is enough. */
 #computer .pair{padding:0;text-align:center}
 #computer .pair .phone{display:none}
