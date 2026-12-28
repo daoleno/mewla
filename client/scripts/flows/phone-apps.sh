@@ -14,14 +14,20 @@ is() { python3 -I -c 'import json,sys
 r=json.loads(sys.argv[2])["connections"]["result"]
 if not eval(sys.argv[1]): sys.exit("not so: " + sys.argv[1] + "\n" + json.dumps(r, ensure_ascii=False)[:1500])' "$1" "$2"; }
 of() { python3 -I -c 'import json,sys; r=json.loads(sys.argv[2])["connections"]["result"]; print(eval(sys.argv[1]))' "$1" "$2"; }
-fail() { echo "$*" >&2; exit 1; }
+fail() { echo "$*" >&2; picture "failed"; exit 1; }
 wants() { [[ " $only " == *" $1 "* ]]; }
 picture() { [[ -z "${KEEP:-}" ]] || "$PHONE" shot "$KEEP/$1.png" > /dev/null; }
-decide() { local out; out="$(mktemp)"; ask "$1" "$2" > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
+# A step that fails says which one, with a picture of that moment: the cleanup below ends the app.
+set -E; trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2; picture failed' ERR
+decide() { local out; out="$(mktemp)"; (trap - ERR; ask "$1" "$2") > "$out" & local p=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; wait $p; said="$(cat "$out")"; rm "$out"; }
 no='id/button2' yes='id/button1' folder=/sdcard/Download/MewlaFlow
 listener="$pkg/com.daoleno.mewla.phonedata.NotificationListener"
-# Android's own switches, off again: a person's Disconnect leaves them on.
-off() { adb shell cmd notification disallow_listener "$listener" > /dev/null; adb shell appops set "$pkg" MANAGE_EXTERNAL_STORAGE default; adb shell appops set "$pkg" GET_USAGE_STATS default; }
+# Back from Android's settings, however deep: never one step more, which would leave the Phone page.
+back() { local top; for _ in 1 2 3 4; do top="$(adb shell dumpsys activity activities | grep topResumedActivity || true)"; [[ "$top" != *"$pkg/"* ]] || return 0; adb shell input keyevent BACK; sleep 1; done; }
+# Android's own switches, off again: a person's Disconnect leaves them on. App use is denied and not left at its default:
+# `adb install -g` gives that permission, and by default the switch would then be on before the person came.
+# All files access: the settings page switches it for the app's user id, which a reset of the package alone leaves on.
+off() { adb shell cmd notification disallow_listener "$listener" > /dev/null; adb shell appops set "$pkg" MANAGE_EXTERNAL_STORAGE default; adb shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE default; adb shell appops set "$pkg" GET_USAGE_STATS deny; }
 trap 'off; adb shell rm -rf "$folder"; adb unroot > /dev/null 2>&1 || true' EXIT
 off; sleep 3 # Android ends the app for a switch taken away, a moment later
 adb shell mkdir -p "$folder"
@@ -39,8 +45,7 @@ if wants notifications; then
   "$PHONE" tap-scroll '^notifications-connect$'; "$PHONE" shows 'notification access|Allow notification' 8; picture notifications-asks
   # `phone.sh install` is an adb install, which this Android does not lock; the lock is seen with an APK opened on the phone.
   "$PHONE" tap 'Allow notification access|android:id/switch_widget'; "$PHONE" tap '^Allow$|id/button1'
-  for _ in 1 2 3; do adb shell input keyevent BACK; if "$PHONE" shows phone-notifications-state 3; then break; fi; done
-  "$PHONE" shows phone-notifications-state 5 || fail "switched on, and the page does not say so"
+  back; "$PHONE" shows phone-notifications-state 10 || fail "switched on, and the page does not say so"
   post "Parcel" "It is at the station until Friday." flow-parcel
   post "Hana" "Shall we meet at seven?" flow-hana
   sleep 1
@@ -68,8 +73,7 @@ fi
 if wants files; then
   "$PHONE" tap-scroll '^files-connect$'; "$PHONE" shows 'manage all files|All files access' 8; picture files-asks
   "$PHONE" tap 'android:id/switch_widget|manage all files'
-  for _ in 1 2 3; do adb shell input keyevent BACK; if "$PHONE" shows phone-files-state 3; then break; fi; done
-  "$PHONE" shows phone-files-state 5 || fail "all files allowed, and the page does not say so"
+  back; "$PHONE" shows phone-files-state 10 || fail "all files allowed, and the page does not say so"; picture files-on
   is '[f["path"] for f in r["files"]]==["Download/MewlaFlow/plan.txt"] and r["searched_all"]' "$(ask files_find '{"query":"plan","type":"documents"}')"
   got="$(ask files_get '{"paths":["Download/MewlaFlow/plan.txt"]}')"
   grep -q harbour "$(of 'r["files"][0]["path"]' "$got")" || fail "the file is not the phone's: $got"
@@ -84,8 +88,7 @@ if wants app_use; then
   "$PHONE" tap-scroll '^phone-more$'
   "$PHONE" tap-scroll '^app_use-connect$'; "$PHONE" shows 'usage access|Permit usage' 8; picture app_use-asks
   "$PHONE" tap 'android:id/switch_widget|Permit usage'
-  for _ in 1 2 3; do adb shell input keyevent BACK; if "$PHONE" shows phone-app_use-state 3; then break; fi; done
-  "$PHONE" shows phone-app_use-state 5 || fail "usage allowed, and the page does not say so"
+  back; "$PHONE" shows phone-app_use-state 10 || fail "usage allowed, and the page does not say so"; picture app_use-on
   is 'r["today_so_far"] and any(a["app"].startswith("Mewla") and a["opened"]>=1 for a in r["days"][-1]["apps"])' "$(ask app_use '{"apps":50}')"
 fi
 picture 9-page

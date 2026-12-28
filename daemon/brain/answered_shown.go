@@ -4,10 +4,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/attachment"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/work"
 )
+
+// workQuestionID opens the message id of a quote of a Work's own question,
+// which stands in no row of the thread: a tap on it opens the Work.
+const workQuestionID = "work-question:"
 
 // A message that answers what Brain asked, an ask or a Work's own question,
 // reaches Brain with the question over the answer. The person's bubble is the
@@ -29,41 +35,65 @@ func askAnswered(body, askID string) (question, answer string, ok bool) {
 
 // workFramed splits a message framed with a Work (WorkReplyBody): the question
 // the Work asked then, "" when it asked none, and the words after the framing.
-// wrote is the person's words where they are on record: without them a question
-// of several lines is read as its first.
+// wrote is the person's words where they are on record: they are taken off
+// first, so a line of theirs never reads as the question. Without them a
+// question of several lines is read as its first.
 func workFramed(body, wrote string) (question, text string) {
 	// Files go in a tag of their own, after the words or in their place.
-	if message, err := attachment.Split(body); err == nil {
+	message, err := attachment.Split(body)
+	if err == nil {
 		body = message.Text
 	}
 	_, rest, _ := strings.Cut(body, "\n")
+	wrote = strings.TrimSpace(wrote)
+	framing, known := strings.CutSuffix(rest, "\n"+wrote)
+	switch {
+	case wrote != "" && rest == wrote:
+		return "", wrote
+	case wrote != "" && known:
+		rest, text = framing, wrote
+	default:
+		// Only files: all that is left is framing.
+		known = wrote == "" && len(message.Files) > 0
+	}
 	// Mewla's own notes stand between the head and the question.
 	for strings.HasPrefix(rest, "(") {
 		_, rest, _ = strings.Cut(rest, "\n")
 	}
 	asked, ok := strings.CutPrefix(rest, "> ")
-	if !ok {
+	switch {
+	case !ok && text != "":
+		return "", text
+	case !ok:
 		return "", rest
-	}
-	if wrote = strings.TrimSpace(wrote); wrote != "" {
-		if question, ok := strings.CutSuffix(asked, "\n"+wrote); ok {
-			return question, wrote
-		}
+	case known:
+		return asked, text
 	}
 	question, text, _ = strings.Cut(asked, "\n")
 	return question, text
 }
 
-// questionQuoted is the quote over an answer: the question's words, one line.
-func questionQuoted(messageID, question string) *work.ConversationReplyTo {
-	return CleanReplyTo(&work.ConversationReplyTo{MessageID: messageID, From: "brain", Words: question})
+var questionLink = lazyre.New(`\[([^\]]+)\]\([^)]*\)`)
+
+// plainQuestion is a question's words on one line, without its links'
+// addresses and marks, as the apps read an ask's title.
+func plainQuestion(text string) string {
+	text = questionLink.ReplaceAllString(text, "$1")
+	return strings.Join(strings.Fields(strings.NewReplacer("**", "", "`", "").Replace(text)), " ")
 }
 
-// askQuoted is the quote over an ask's answer. Its tap goes to the reply that
-// asks it, the newest one when it was asked again.
-func askQuoted(askID, question string, ask asks.Ask) *work.ConversationReplyTo {
+// questionQuoted is the quote over an answer: the question's words, one line.
+func questionQuoted(messageID, question string) *work.ConversationReplyTo {
+	return CleanReplyTo(&work.ConversationReplyTo{MessageID: messageID, From: "brain", Words: plainQuestion(question)})
+}
+
+// askQuoted is the quote over an ask's answer. Its tap goes to the card that
+// was answered (askedIn), else to the newest reply that asks it.
+func askQuoted(askID, question, askedIn string, ask asks.Ask) *work.ConversationReplyTo {
 	messageID := "ask:" + askID
-	if len(ask.Places) > 0 {
+	if askedIn != "" {
+		messageID = askedIn
+	} else if len(ask.Places) > 0 {
 		messageID = ask.Places[len(ask.Places)-1].MessageID
 	}
 	to := questionQuoted(messageID, question)
@@ -71,6 +101,25 @@ func askQuoted(askID, question string, ask asks.Ask) *work.ConversationReplyTo {
 		to.AskID = askID
 	}
 	return to
+}
+
+// changeAnswer keeps an answer the person gave again, edited and sent quoting
+// its ask, so the ask's card says what they say now. An ask asked again in
+// other words since is another question and keeps its own.
+func (s *Service) changeAnswer(admission BrainInputAdmission) {
+	to := admission.ReplyTo
+	if s.store.asks == nil || to == nil || to.AskID == "" || admission.AskID != "" || admission.Emoji || strings.TrimSpace(admission.PersonText) == "" {
+		return
+	}
+	ask, err := s.store.asks.Get(to.AskID)
+	if err != nil || ask.State != asks.Answered || !strings.HasPrefix(plainQuestion(ask.Question), strings.TrimSuffix(plainQuestion(to.Words), "…")) {
+		return
+	}
+	if err := s.store.asks.Change(ask.ID, admission.PersonText, s.nowUTC()); err != nil {
+		logger.Warn("could not keep the changed answer to an ask", applog.Err(err))
+		return
+	}
+	s.store.broadcastWorkChange("")
 }
 
 // showAnswers gives each answer among ids its own words and the question over
@@ -96,9 +145,13 @@ func (s *Store) showAnswers(shown map[string]workInputShown, ids map[string]bool
 				continue
 			}
 			about.text = answer
-			about.reply = askQuoted(admission.AskID, question, book[admission.AskID])
+			about.reply = askQuoted(admission.AskID, question, admission.AskedIn, book[admission.AskID])
 		} else {
+			// The head's id, unless the admission names the Work: a title may hold "(work …)" too.
 			workID := workRepliedOn(admission.DisplayBody)
+			if workID != "" && admission.WorkID != "" {
+				workID = admission.WorkID
+			}
 			if _, exists := works[workID]; workID == "" || !known && !exists {
 				// Words that only look like the framing are the person's own.
 				continue
@@ -108,7 +161,7 @@ func (s *Store) showAnswers(shown map[string]workInputShown, ids map[string]bool
 				about = workInputShown{workID: workID, title: workDisplayTitle(works[workID]), text: text}
 			}
 			if question != "" && about.reply == nil {
-				about.reply = questionQuoted("work:"+workID, question)
+				about.reply = questionQuoted(workQuestionID+workID, question)
 			}
 		}
 		shown[receipt] = about

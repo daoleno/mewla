@@ -1,5 +1,7 @@
 import { createAnimatedValue, reduceMotion, signal, Text, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
 import { rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutcome, type SideTarget } from "../../core/shell/sideSwipe";
+import { feedOn } from "../feed/state";
+import { Icon } from "../kit/Icon";
 import { PetSprite } from "../pets/PetSprite";
 import { StateDotMark } from "../tray/StateControl";
 import { tray } from "../tray/state";
@@ -126,7 +128,8 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
         {/* Uncovered by the page as it moves: Work at the left (a finger moving right), the cat's page at the right. */}
         <If when={pulling()}><View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
           {/* The cat, still: the header's cat is the one pet that plays its clips. */}
-          {mark("left", MARK, -16, <PetSprite state={() => "idle"} size={MARK} mode="still" />)}
+          {/* While it lies on the message box (Labs, Feed) the computer's own mark stands here: never a second cat. */}
+          {mark("left", MARK, -16, <If when={feedOn()} else={<PetSprite state={() => "idle"} size={MARK} mode="still" />}><View class="size-11 items-center justify-center rounded-full border border-border bg-card"><Icon name="desktop" size={22} /></View></If>)}
           {mark("right", WORK_MARK, 16, <View class="h-9 min-w-[40px] flex-row items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3">
             {/* A quiet state has no dot of its own: the mark is then the calm one (the "all quiet" ring), never blank. */}
             <StateDotMark dot={tray().state.dot ?? "ring"} />

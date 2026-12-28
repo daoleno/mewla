@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestReadPage(t *testing.T) {
 }
 
 func TestPageTextAndPassages(t *testing.T) {
-	text := pageText([]byte(`<style>p{}</style><h1>Notes &amp; news</h1><script>var secret=1</script><p>One <b>two</b></p>`))
+	text := pageText([]byte(`<style>p{}</style><h1>Notes &amp; news</h1><script>var secret=1</script><p>One <b>two</b></p>`), nil)
 	if strings.Contains(text, "secret") || strings.Contains(text, "p{}") || !strings.Contains(text, "Notes & news") || !strings.Contains(text, "One two") {
 		t.Errorf("%q", text)
 	}
@@ -69,6 +70,24 @@ func TestSameAddress(t *testing.T) {
 	for _, not := range []string{"", "file:///etc/passwd", "javascript:1", "https://user:pw@a.example/"} {
 		if sameAddress(not) != "" {
 			t.Errorf("%q is an address", not)
+		}
+	}
+}
+
+func TestPageLinks(t *testing.T) {
+	base, _ := url.Parse("https://news.example/best")
+	got := tidy(pageText([]byte(`<a href="vote?id=7"><div></div></a><a href="https://a.example/x?b=1&amp;c=2">A thing</a> 90 points <a href="item?id=7">12&nbsp;comments</a> <a href="javascript:1">hide</a>`), base))
+	if want := "A thing <https://a.example/x?b=1&c=2> 90 points 12 comments <https://news.example/item?id=7> hide"; got != want {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAnArticlesDayComesBeforeThatOfWhatItIsAbout(t *testing.T) {
+	product := `<script type="application/ld+json">{"@type":"SoftwareApplication","datePublished":"2030-01-02"}</script>`
+	article := `<script type="application/ld+json">{"@graph":[{"@type":["BlogPosting"],"datePublished":"2030-03-05T00:00:00.000Z"}]}</script>`
+	for page, want := range map[string]string{product + article: "2030-03-05", article + product: "2030-03-05", product: "2030-01-02"} {
+		if day, _ := readPage([]byte(page)); day != want {
+			t.Errorf("%s: %s", page, day)
 		}
 	}
 }

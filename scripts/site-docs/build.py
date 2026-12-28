@@ -33,7 +33,7 @@ HERE = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 DOCS = ROOT / "docs"
 SITE_URL = "https://mewla.ai/"
-OG_IMAGE = SITE_URL + "mewla-card.jpg"
+OG_IMAGE = SITE_URL + "mewla-agent-card.jpg"
 OG_ALT = "Mewla: a felt cat flies a paper airplane under the words Naps all day. Ships all night."
 
 ALERT_KINDS = ("NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION")

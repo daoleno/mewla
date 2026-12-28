@@ -267,6 +267,22 @@ func (b *Book) End(id string, state State, answer string, at time.Time) (Ask, er
 	return next.Asks[index], b.save(next)
 }
 
+// Change keeps what the person says now of an ask they had answered.
+func (b *Book) Change(id, answer string, at time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	next := b.file.clone()
+	index := next.find(id)
+	if index < 0 {
+		return ErrNotFound
+	}
+	if next.Asks[index].State != Answered {
+		return ErrClosed
+	}
+	next.Asks[index].close(Answered, answer, at)
+	return b.save(next)
+}
+
 // All are the asks for the apps: the open ones, and the closed ones kept so a
 // card in Chat says how it ended, oldest first.
 func (b *Book) All() []Ask {
