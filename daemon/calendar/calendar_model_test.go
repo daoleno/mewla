@@ -123,7 +123,7 @@ type calModel struct {
 }
 
 // calRunner launches nothing; the model decides when the "agent" finishes.
-type calRunner struct{ fail bool }
+type calRunner struct{ fail, unread bool }
 
 func (r *calRunner) RunScheduledAction(_ context.Context, item Item, run Run) (ActionResult, error) {
 	if r.fail {
@@ -146,6 +146,8 @@ func (m *calModel) open() {
 	m.runner = &calRunner{}
 	sched := NewScheduler(store, m.runner)
 	sched.now = func() time.Time { return m.now }
+	store.FeedTakes(func() bool { return true })
+	sched.Unread(func(string) bool { return m.runner.unread })
 	m.store, m.sched = store, sched
 }
 
@@ -175,7 +177,7 @@ func (m *calModel) actions() map[string]func(*rapid.T) {
 			due := m.now.Add(time.Duration(rapid.IntRange(-20, 90).Draw(rt, "due-min")) * time.Minute).Truncate(time.Minute).In(calNY)
 			rec := rapid.SampledFrom([]Recurrence{RecurrenceNone, RecurrenceDaily, RecurrenceWeekdays}).Draw(rt, "recurrence")
 			item, err := m.store.Create(Item{Title: "A", Kind: KindScheduledAction, DueAt: &due, Timezone: "America/New_York",
-				Recurrence: rec, ActionInstruction: "do", SourceThreadID: "thread"})
+				Recurrence: rec, ActionInstruction: "do", SourceThreadID: "thread", Results: rapid.SampledFrom([]string{"", ResultsFeed}).Draw(rt, "results")})
 			if err != nil {
 				rt.Fatalf("create: %v", err)
 			}
@@ -216,6 +218,7 @@ func (m *calModel) actions() map[string]func(*rapid.T) {
 		},
 		"tick": func(rt *rapid.T) {
 			m.runner.fail = rapid.IntRange(0, 4).Draw(rt, "start-fails") == 0
+			m.runner.unread = rapid.IntRange(0, 2).Draw(rt, "unread") == 0
 			m.sched.Tick(context.Background())
 			m.settle()
 			m.check("tick")

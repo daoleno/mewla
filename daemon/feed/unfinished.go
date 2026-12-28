@@ -40,6 +40,11 @@ type unfinished struct {
 	// Written are the cards' words, once Wrote.
 	Written []written `json:"written,omitempty"`
 	Wrote   bool      `json:"wrote,omitempty"`
+	// From is the result this is made of, nil on a round of the feed's own;
+	// Taken is it taken apart, and Failed says that it is for the chat.
+	From   *From  `json:"from,omitempty"`
+	Taken  *taken `json:"taken,omitempty"`
+	Failed bool   `json:"failed,omitempty"`
 
 	mu sync.Mutex
 	// keep writes it down.
@@ -115,10 +120,16 @@ func ask[T any](ctx context.Context, u *unfinished, step string, which AskFunc, 
 
 func (s *Store) unfinishedPath() string { return filepath.Join(s.Dir, "round.json") }
 
+// resultPath is where a result is kept while its cards are made, beside the
+// round of the feed's own that may wait too.
+func (s *Store) resultPath() string { return filepath.Join(s.Dir, "result.json") }
+
 // readUnfinished is the round that was not finished; nil without one. One that
 // cannot be read is of no use, and goes.
-func (s *Store) readUnfinished() *unfinished {
-	raw, err := os.ReadFile(s.unfinishedPath())
+func (s *Store) readUnfinished() *unfinished { return s.readKept(s.unfinishedPath()) }
+
+func (s *Store) readKept(path string) *unfinished {
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -128,7 +139,7 @@ func (s *Store) readUnfinished() *unfinished {
 	}
 	if err != nil || kept.ID == "" {
 		logger.Warn("the feed's unfinished round cannot be read and is made anew", applog.Err(err))
-		_ = os.Remove(s.unfinishedPath())
+		_ = os.Remove(path)
 		return nil
 	}
 	return &kept
@@ -142,25 +153,33 @@ func (s *Store) keepUnfinished(u *unfinished) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(s.unfinishedPath(), raw, 0o600)
+	path := s.unfinishedPath()
+	if u.From != nil {
+		path = s.resultPath()
+	}
+	return atomicfile.Write(path, raw, 0o600)
 }
 
 // dropUnfinished gives an unfinished round up. What it cost was paid all the same.
-func (s *Store) dropUnfinished(at time.Time) error {
-	kept := s.readUnfinished()
+func (s *Store) dropUnfinished(at time.Time) error { return s.drop(s.unfinishedPath(), at) }
+
+func (s *Store) drop(path string, at time.Time) error {
+	kept := s.readKept(path)
 	if kept == nil {
 		return nil
 	}
 	kept.stopped()
-	if kept.Cost.USD > 0 || kept.Cost.Unpriced {
-		if err := s.change(func(all *state) error {
-			all.Lost = append(all.Lost, Lost{At: at, USD: kept.Cost.USD, Unpriced: kept.Cost.Unpriced})
-			return nil
-		}); err != nil {
-			return err
-		}
+	if err := s.change(func(all *state) error { all.lose(kept.Cost, at); return nil }); err != nil {
+		return err
 	}
-	return os.Remove(s.unfinishedPath())
+	return os.Remove(path)
+}
+
+// lose keeps what was paid for a round that is not made.
+func (s *state) lose(cost Cost, at time.Time) {
+	if cost.USD > 0 || cost.Unpriced {
+		s.Lost = append(s.Lost, Lost{At: at, USD: cost.USD, Unpriced: cost.Unpriced})
+	}
 }
 
 // resume is the round to make: the unfinished one while it is of use, else a new one.

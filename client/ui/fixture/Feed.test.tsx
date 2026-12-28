@@ -259,6 +259,38 @@ describe("the Feed", () => {
     expect(field.y + field.height).toBeLessThanOrEqual(568 - 253);
   });
 
+  test("what a scheduled action brings is in the Feed under its name, and its page in Calendar leads there and says where results are read", async () => {
+    const app = await scene({ digest: true });
+    await openFeed(app);
+    expect(app.texts().some((text) => text.startsWith("Makers’ digest · clock.example.com"))).toBe(true);
+    // What has no card is said, and is there in the whole result.
+    await app.press("text:4 more in Makers’ digest");
+    await app.waitFor("id:calendar-run-page", { timeout: 5_000 });
+    await app.press("label:Back");
+    await app.press("label:Back");
+    await app.press("label:Back");
+    await app.wait(400);
+    await app.host.send("links.open", { url: "mewla://calendar?id=digest" });
+    await app.waitFor("id:item-results", { timeout: 5_000 });
+    expect([app.shows("id:item-results >> text:Feed"), app.shows("id:item-skipped")]).toEqual([true, false]);
+    await app.press("id:item-open-feed");
+    await app.waitFor("id:feed-card-fc-d1", { timeout: 5_000 });
+    await app.press("label:Back");
+    await app.waitFor("id:item-results", { timeout: 5_000 });
+    await app.press("id:item-results");
+    await app.waitFor("id:item-results >> text:Chat", { timeout: 5_000 });
+  });
+
+  test("an action that waits for its last result to be read says so, and nothing of the Feed is on its page while it is off", async () => {
+    const waits = await scene({ digest: true });
+    await waits.host.send("links.open", { url: "mewla://calendar?id=digest" });
+    await waits.waitFor("id:item-skipped", { timeout: 5_000 });
+    const off = await scene({ digest: true, feed: "off" });
+    await off.host.send("links.open", { url: "mewla://calendar?id=digest" });
+    await off.waitFor("id:edit-item", { timeout: 5_000 });
+    expect(off.shows("id:item-results")).toBe(false);
+  });
+
   test("what the person says about it is kept there and taken back; what the computer refuses is said and undone", async () => {
     const app = await scene();
     await openFeed(app);

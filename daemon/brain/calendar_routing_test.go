@@ -481,3 +481,39 @@ func TestRouteCalendarEventWithoutNeedsYouClosesItsWork(t *testing.T) {
 		t.Fatalf("a succeeded run's Work = %q %q, %v", item.Status, item.Question, err)
 	}
 }
+
+// A result the feed takes closes its Work and wakes nobody, nor does it when it
+// is given back: it stands in the chat then.
+func TestRouteCalendarEventLeavesAResultOfTheFeedToTheFeed(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	run := calendarRouteRun("run-fed", calendar.StatusCompleted, "worker-fed")
+	run.Result, run.Results = "three things", calendar.ResultsFeed
+	item := calendarRouteItem("item-fed", run)
+	calendarRouteRoute(t, service, item, nil)
+	works := calendarRouteWorks(t, store, calendarWorkPrefix)
+	if len(works) != 1 || works[0].Status != WorkDone {
+		t.Fatalf("%+v", works)
+	}
+	wakes := func() (n int) {
+		events, err := store.ListWorkEvents(works[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Actionable {
+				n++
+			}
+		}
+		return n
+	}
+	if wakes() != 0 {
+		t.Error("Brain is woken for what the person reads in their feed")
+	}
+	item.Runs[0].Results = ""
+	for range 2 {
+		calendarRouteRoute(t, service, item, calendarRouteResult(item, item.Runs[0]))
+	}
+	if got := calendarRouteEventKinds(t, store, works[0].ID)["calendar.result"]; got != 1 || wakes() != 0 {
+		t.Errorf("given back: %d results, %d wakes", got, wakes())
+	}
+}

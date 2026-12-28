@@ -106,7 +106,7 @@ not started again. A skipped occurrence is by design.
 | CAL-AT-MOST-ONCE | No scheduled occurrence starts two agents, across crashes and restarts. | docs/calendar.md "Each occurrence runs at most once" | checked TLC (MaxT=4, 3 runs, crashes anywhere) |
 | CAL-OCCURRENCE-ONCE | Scheduled runs have distinct occurrences. | store.go `Claim` | checked TLC; checked rapid 4000 |
 | CAL-RUNNING-IFF / CAL-ONE-RUNNING | An item is `running` exactly when one of its runs is running, and at most one is. | scheduler.go `reconcile` | checked TLC; checked rapid 4000 |
-| CAL-RUNS-APPEND | Runs are only added, and a finished run never changes. | store.go `FinishRunWithOutcome` | checked rapid 4000 |
+| CAL-RUNS-APPEND | Runs are only added, and a finished run never changes, but for `results`: the Feed gives a result it can make nothing of to the chat, once. | store.go `FinishRunWithOutcome`, `ResultToChat` | checked rapid 4000 |
 | CAL-LOAD | A restart reloads exactly the calendar that was in memory. | store.go/db.go | checked rapid 4000 |
 | CAL-RUN-ENDS | A running scheduled action ends: its Session lost, its agent at rest without a result, its Work closed by Brain, or past `heldDeadline` each fail the run with the cause, and Cancel ends a stuck one. | scheduler.go `reconcile`/`endOverdueRun`/`Cancel`, work_runner.go | counterexample → fixed 2026-12-14: two daily items stayed `running` for days (agent stopped at an API error, Session alive at its prompt). Go tests only (`stuck_run_test.go`); not TLC-modelled. |
 

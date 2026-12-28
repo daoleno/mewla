@@ -36,6 +36,8 @@ import type { Route } from "../shell/routes";
 import { runState, runWord } from "../../core/calendar/agenda";
 import { calendar, calendarItems } from "./state";
 import { showAlert } from "../shell/alert";
+import { feed, feedOn, openFeed } from "../feed/state";
+import { feedResult } from "../../core/feed/feed";
 
 const RUNS_SHOWN = 5;
 
@@ -99,6 +101,10 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
     });
   };
 
+  const toFeed = (i: CalendarItem) => i.results === "feed";
+  const inFeed = () => feedResult(feed(), props.id);
+  /** What the page changes of the item: its own times stay. */
+  const readIn = (i: CalendarItem) => act(() => calendar()!.update(i, { title: i.title, kind: i.kind, timezone: i.timezone, recurrence: i.recurrence, due_at: i.due_at, results: toFeed(i) ? "" : "feed" }));
   const header = (i: CalendarItem) => [scheduleLine(i, clock()), nextLine(i, clock())].filter(Boolean).join(" · ");
   const runs = () => runsNewestFirst(item() ?? {});
   /** An item-level failure, unless the newest run already says it. */
@@ -145,6 +151,11 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
               <If when={!allRuns() && runs().length > RUNS_SHOWN}><Row title={`Show all ${runs().length}`} onPress={() => allRuns.set(true)} /></If>
             </View>
 
+            <If when={item()!.kind === "scheduled_action" && feedOn()}><View class="mt-6 border-t border-border">
+                <Row testID="item-results" title="Results" detail={toFeed(item()!) ? "Feed" : "Chat"} disabled={busy() || item()!.status !== "scheduled"} onPress={() => void readIn(item()!)} />
+                <If when={toFeed(item()!) && item()!.skipped_at && inFeed() && !inFeed()!.seen}><Row testID="item-skipped" title="Waits until you read the last one" /></If>
+                <If when={inFeed()}><Row testID="item-open-feed" title="Open in Feed" onPress={() => openFeed(inFeed()!.cards[0]!.id)} /></If>
+              </View></If>
             <View class="mt-6 border-t border-border">
               <If when={item()!.kind === "scheduled_action" && item()!.status !== "running" && item()!.status !== "cancelled"}><Row testID="run-now" title={item()!.status === "failed" ? "Retry now" : "Run now"} tone="primary" disabled={busy()} onPress={() => void act(() => calendar()!.runNow(props.id))} /></If>
               <Row testID="edit-item" title="Edit" disabled={busy() || item()!.status === "running"} onPress={() => openEditor(item()!)} />

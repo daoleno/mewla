@@ -124,6 +124,10 @@ type Maker struct {
 	Open func(ctx context.Context, address string) (Page, error)
 	// Input gathers what the reader is given.
 	Input func(ctx context.Context) (Input, error)
+	// Results are what the person's scheduled actions brought lately for the
+	// feed; ToChat gives one it made nothing of to the chat. Both nil: none.
+	Results func(since time.Time) []Result
+	ToChat  func(From) error
 	// Changed, when set, hears that the feed is another than before.
 	Changed func()
 	Now     func() time.Time
@@ -229,12 +233,17 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	if err != nil || len(finds) == 0 {
 		return round, err
 	}
+	return round, m.write(ctx, u, &round, finds, kept, today)
+}
+
+// write makes the cards of what held.
+func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []Find, kept state, today time.Time) error {
 	if !u.Wrote {
 		answer, err := ask[struct {
 			Cards []written `json:"cards"`
 		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, u.Plan.Avoid, kept, u.Plan.Language, today), writerSchema)
 		if err != nil {
-			return round, fmt.Errorf("writing: %w", err)
+			return fmt.Errorf("writing: %w", err)
 		}
 		u.done(func() { u.Written, u.Wrote = answer.Cards, true })
 	}
@@ -261,7 +270,7 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 			round.drop(find, "not worth a card")
 		}
 	}
-	return round, nil
+	return nil
 }
 
 // pictures has the pages of the cards opened again whose pictures were lost
@@ -569,7 +578,7 @@ func (m *Maker) open(ctx context.Context, finds []Find, kept state) (held []Find
 		case shown[at] != nil && find.page.Published != "":
 			// A changelog has one address for years and no day of its own: what
 			// is new on it has another day (check).
-			drop(find, "shown before")
+			drop(find, shownBefore)
 		case errs[i] != nil:
 			drop(find, "its page did not open: "+errs[i].Error())
 		case utf8.RuneCountInString(find.page.Text) < pageLeast:
@@ -580,6 +589,9 @@ func (m *Maker) open(ctx context.Context, finds []Find, kept state) (held []Find
 	}
 	return held, dropped
 }
+
+// shownBefore is why a find that was a card already is none now.
+const shownBefore = "shown before"
 
 // shown are the days of the cards shown so far, by address.
 func (s state) shown() map[string][]string {
@@ -664,7 +676,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		case day.After(today.AddDate(0, 0, 2)):
 			drop(find, "dated in the future")
 		case slices.Contains(shown[sameAddress(find.URL)], find.Published):
-			drop(find, "shown before")
+			drop(find, shownBefore)
 		default:
 			held = append(held, find)
 		}

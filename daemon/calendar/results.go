@@ -98,6 +98,9 @@ func (s *Store) scheduledResultIndex() *scheduledResultIndex {
 func scheduledResultFromRun(itemID string, run Run) (ScheduledResult, bool) {
 	title := strings.TrimSpace(run.Title)
 	threadID := strings.TrimSpace(run.SourceThreadID)
+	if run.Results == ResultsFeed {
+		return ScheduledResult{}, false
+	}
 	if strings.TrimSpace(itemID) == "" || strings.TrimSpace(run.ID) == "" ||
 		title == "" || threadID == "" || run.ScheduledFor.IsZero() ||
 		run.FinishedAt == nil || run.FinishedAt.IsZero() {

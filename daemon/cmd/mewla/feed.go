@@ -187,6 +187,24 @@ func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrub
 		}
 		return in, nil
 	}
+	maker.Results = func(since time.Time) []feed.Result {
+		var out []feed.Result
+		for _, fed := range calendarStore.FedResults(since) {
+			out = append(out, feed.Result{
+				From: feed.From{Item: fed.Item.ID, Run: fed.Run.ID, Title: cmp.Or(fed.Run.Title, fed.Item.Title)},
+				Task: cut(cmp.Or(fed.Item.Summary, fed.Item.ActionInstruction), feedAskedEach), Text: fed.Run.Result, At: fed.FinishedAt,
+			})
+		}
+		return out
+	}
+	maker.ToChat = func(from feed.From) error {
+		err := calendarStore.ResultToChat(from.Item, from.Run)
+		if errors.Is(err, calendar.ErrNotFound) {
+			return nil // nobody is left to tell it
+		}
+		return err
+	}
+	calendarStore.FeedTakes(maker.Store.Enabled)
 	if !brain.HostOff() {
 		go maker.Run(ctx, feedLook, func() []time.Time {
 			words, err := brainStore.PersonsWords(time.Now().AddDate(0, 0, -22))
@@ -227,6 +245,12 @@ func feedAsked(words []brain.PersonsWord) []feed.Said {
 	return out
 }
 
+// cut is a text on one line, and no longer than most.
+func cut(text string, most int) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	return string(runes[:min(len(runes), most)])
+}
+
 // feedCalendar are the person's own dates of the next weeks, and what they have
 // an agent do again and again: a digest they once asked for is an interest.
 func feedCalendar(items []calendar.Item, now time.Time, zone *time.Location) []string {
@@ -239,10 +263,10 @@ func feedCalendar(items []calendar.Item, now time.Time, zone *time.Location) []s
 		at := item.TriggerAt()
 		repeats := item.Recurrence != "" && item.Recurrence != calendar.RecurrenceNone
 		if item.Kind == calendar.KindScheduledAction {
-			if repeats && actions < feedActions {
+			// What brings its results here is no topic to look for besides.
+			if repeats && item.Results != calendar.ResultsFeed && actions < feedActions {
 				actions++
-				what := []rune(strings.Join(strings.Fields(cmp.Or(item.Summary, item.ActionInstruction)), " "))
-				out = append(out, "- "+item.Title+" ("+string(item.Recurrence)+", an agent does it for them): "+string(what[:min(len(what), feedAskedEach)]))
+				out = append(out, "- "+item.Title+" ("+string(item.Recurrence)+", an agent does it for them): "+cut(cmp.Or(item.Summary, item.ActionInstruction), feedAskedEach))
 			}
 			continue
 		}
@@ -450,20 +474,23 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 	inputFile := fs.String("input", "", "what the reader is given, as JSON (feed.Input)")
 	language := fs.String("language", "", "language of the cards (default: the one the person writes in)")
 	rounds := fs.Int("rounds", 1, "how many rounds, each going on from the one before")
+	resultFile := fs.String("result", "", "instead of a round: the cards of this result of a scheduled action, a text whose first line is the task")
 	linesOnly := fs.Bool("lines", false, "stop before the web: only what would be looked for and what is held back")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if !*dryRun || *out == "" || *inputFile == "" {
+	if !*dryRun || *out == "" || *inputFile == "" && *resultFile == "" {
 		return errors.New("usage: mewla feed make -dry-run -input <file> -out <dir> [-rounds <n>] [-language <tag>]; the daemon makes rounds on its own")
 	}
-	raw, err := os.ReadFile(*inputFile)
-	if err != nil {
-		return err
-	}
 	var in feed.Input
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
+	if *inputFile != "" {
+		raw, err := os.ReadFile(*inputFile)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return err
+		}
 	}
 	in.Language = *language
 	if *rounds < 1 {
@@ -490,6 +517,15 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 	encoder.SetEscapeHTML(false)
 	if err := store.SetEnabled(true); err != nil {
 		return err
+	}
+	if *resultFile != "" {
+		text, err := os.ReadFile(*resultFile)
+		if err != nil {
+			return err
+		}
+		task, rest, _ := strings.Cut(string(text), "\n")
+		round, _, makeErr := maker.MakeOf(ctx, feed.Result{From: feed.From{Item: "dry", Run: time.Now().Format(time.RFC3339), Title: task}, Task: task, Text: rest, At: time.Now()}, time.Local)
+		return errors.Join(encoder.Encode(round), makeErr)
 	}
 	for range *rounds {
 		round, makeErr := maker.Make(ctx, time.Local)

@@ -45,6 +45,10 @@ export interface CalendarItem {
   source_thread_id?: string;
   source_message_id?: string;
   linked_work_id?: string;
+  /** Where a scheduled action's results are read: the chat when absent. */
+  results?: "feed" | "";
+  /** The occurrence let pass because the result before it was not looked at yet. */
+  skipped_at?: string;
   /** Set by the daemon when Mewla acts on the item itself (Watch's morning brief). */
   owner?: string;
   alert_lead_minutes?: number;

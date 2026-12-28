@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -51,11 +52,26 @@ type Store struct {
 	// checkAction refuses a scheduled_action whose own executor, model or
 	// reasoning cannot launch; nil accepts any.
 	checkAction func(Item) error
+	// feedTakes says whether the person's feed is on (FeedTakes).
+	feedTakes func() bool
 }
 
 // RefuseActionChoice makes Create and Update refuse a scheduled_action whose
 // own executor, model or reasoning check cannot launch. Set it once at start.
 func (s *Store) RefuseActionChoice(check func(Item) error) { s.checkAction = check }
+
+// FeedTakes sets what says whether the feed is on: only then do results go to
+// it. It is asked while the store is held and must not call it.
+func (s *Store) FeedTakes(on func() bool) { s.feedTakes = on }
+
+// normalizeResults writes "chat" as what it is, the default.
+func normalizeResults(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "chat" {
+		return ""
+	}
+	return value
+}
 
 func (s *Store) refuseAction(item Item) error {
 	if s.checkAction == nil || item.Kind != KindScheduledAction || !item.HasActionChoice() {
@@ -273,6 +289,7 @@ func (s *Store) create(item Item) (Item, error) {
 	}
 	item.Summary = strings.TrimSpace(item.Summary)
 	item.ActionExecutor, item.ActionModel, item.ActionReasoning = strings.TrimSpace(item.ActionExecutor), strings.TrimSpace(item.ActionModel), strings.TrimSpace(item.ActionReasoning)
+	item.Results = normalizeResults(item.Results)
 	if err := item.Validate(); err != nil {
 		return Item{}, err
 	}
@@ -282,6 +299,7 @@ func (s *Store) create(item Item) (Item, error) {
 	item.Runs = nil
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = nil, nil, nil
 	item.NotedAt, item.EditedAt, item.CountsFrom = nil, nil, cloneTimePtr(&item.NextAt)
+	item.SkippedAt = nil
 	s.items[item.ID] = item
 	if err := s.persistLocked(); err != nil {
 		delete(s.items, item.ID)
@@ -319,6 +337,7 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	}
 	item.Summary = strings.TrimSpace(item.Summary)
 	item.ActionExecutor, item.ActionModel, item.ActionReasoning = strings.TrimSpace(item.ActionExecutor), strings.TrimSpace(item.ActionModel), strings.TrimSpace(item.ActionReasoning)
+	item.Results = normalizeResults(item.Results)
 	if err := item.Validate(); err != nil {
 		return Item{}, err
 	}
@@ -333,6 +352,7 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = current.SnoozedUntil, current.AlertedAt, current.AckedAt
 	edited := s.now().UTC()
 	item.NotedAt, item.EditedAt, item.CountsFrom = current.NotedAt, &edited, current.CountsFrom
+	item.SkippedAt = current.SkippedAt
 	if item.CountsFrom == nil || !item.NextAt.Equal(current.NextAt) {
 		item.CountsFrom = cloneTimePtr(&item.NextAt)
 	}
@@ -423,6 +443,25 @@ func (s *Store) CompleteOccurrence(id string, occurrence time.Time) (Item, bool,
 	}
 	done, err := s.setStatusLocked(id, StatusCompleted, "")
 	return done, err == nil, err
+}
+
+// SkipOccurrence lets a due occurrence of a repeating item pass without a run,
+// as CompleteOccurrence does, and keeps which one it was.
+func (s *Store) SkipOccurrence(id string, occurrence time.Time) (Item, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[id]
+	if !ok {
+		return Item{}, false, ErrNotFound
+	}
+	if item.Status != StatusScheduled || !item.NextAt.Equal(occurrence) || item.Recurrence == RecurrenceNone {
+		return cloneItem(item), false, nil
+	}
+	return s.updateLocked(id, func(item *Item) {
+		item.SkippedAt = &occurrence
+		for attempts := 0; attempts < 400 && !item.NextAt.After(s.now()) && advanceItem(item); attempts++ {
+		}
+	})
 }
 
 func (s *Store) setStatusLocked(id string, status Status, reason string) (Item, error) {
@@ -665,7 +704,7 @@ func (s *Store) Claim(id string, manual bool) (Item, Run, error) {
 		PreviousStatus: item.Status,
 	}
 	item.Runs = append(item.Runs, run)
-	item.Status, item.UpdatedAt, item.FailureReason = StatusRunning, now, ""
+	item.Status, item.UpdatedAt, item.FailureReason, item.SkippedAt = StatusRunning, now, "", nil
 	item.Revision++
 	s.items[id] = item
 	if err := s.persistLocked(); err != nil {
@@ -789,6 +828,10 @@ func (s *Store) FinishRunWithOutcome(id, runID, result, failure, outcome string)
 	item.Runs[idx].FailureReason = failure
 	if status == StatusCompleted {
 		item.Runs[idx].Outcome = NormalizeRunOutcome(outcome)
+		// What has to be acted on is said in the chat, wherever the rest is read.
+		if said := item.Runs[idx].Outcome; item.Results == ResultsFeed && said != RunOutcomeFailed && said != RunOutcomeNeedsYou && s.feedTakes != nil && s.feedTakes() {
+			item.Runs[idx].Results = ResultsFeed
+		}
 	}
 	item.Status, item.FailureReason, item.UpdatedAt = status, failure, now
 	item.Revision++
@@ -820,6 +863,60 @@ func (s *Store) FinishRunWithOutcome(id, runID, result, failure, outcome string)
 	}
 	s.broadcastEvent(event)
 	return cloneItem(item), nil
+}
+
+// FedResult is a run's result that the feed takes.
+type FedResult struct {
+	Item       Item
+	Run        Run
+	FinishedAt time.Time
+}
+
+// FedResults are the results since then that are the feed's, the oldest first.
+func (s *Store) FedResults(since time.Time) []FedResult {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []FedResult
+	for _, item := range s.items {
+		for _, run := range item.Runs {
+			if run.Results == ResultsFeed && run.FinishedAt != nil && run.FinishedAt.After(since) {
+				out = append(out, FedResult{Item: cloneItem(item), Run: run, FinishedAt: *run.FinishedAt})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b FedResult) int { return a.FinishedAt.Compare(b.FinishedAt) })
+	return out
+}
+
+// ResultToChat gives a result the feed made nothing of to the chat, with the
+// push that a result there has.
+func (s *Store) ResultToChat(id, runID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[id]
+	if !ok {
+		return ErrNotFound
+	}
+	original := cloneItem(item)
+	item = cloneItem(item)
+	idx := slices.IndexFunc(item.Runs, func(run Run) bool { return run.ID == runID && run.Results == ResultsFeed })
+	if idx < 0 {
+		return nil
+	}
+	item.Runs[idx].Results = ""
+	item.UpdatedAt = s.now().UTC()
+	item.Revision++
+	s.items[id] = item
+	if err := s.persistLocked(); err != nil {
+		s.items[id] = original
+		return err
+	}
+	event := Event{Item: item}
+	if result, ok := scheduledResultFromRun(id, item.Runs[idx]); ok {
+		event.ScheduledResult = &result
+	}
+	s.broadcastEvent(event)
+	return nil
 }
 
 func normalizeTerminalPayload(result, failure string) (Status, string, string, error) {
