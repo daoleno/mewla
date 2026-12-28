@@ -47,22 +47,26 @@ func newRig(t *testing.T) *rig {
 	r := &rig{
 		read:  &agent{answer: `{"language":"en","avoid":["celebrity gossip"],"names":["` + secretName + `"],"lines":[{"topic":"New electric kettles","because":"They are choosing one for the ` + secretName + ` office."}]}`},
 		hold:  &agent{answer: `{"lines":[{"line":1,"may_go":true,"why":""},{"line":2,"may_go":true,"why":""}]}`},
-		find:  &agent{answer: `{"finds":[{"topic":1,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","url":"https://kettles.example/4","source":"Kettles","published":"2030-03-05"}]}`},
+		find:  &agent{answer: `{"finds":[{"topic":1,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","url":"https://kettles.example/4","published":"2030-03-05"}]}`},
 		check: &agent{answer: `{"finds":[{"find":1,"holds":true,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","published":"2030-03-05"}]}`},
 		write: &agent{answer: `{"cards":[{"find":1,"headline":"Kettle 4 is out","why":"Twice as fast, for the ` + secretName + ` office."}]}`},
 		pages: map[string]Page{"https://kettles.example/4": {Published: "2030-03-05", Text: page}},
 	}
 	r.Maker = &Maker{
 		Store: &Store{Dir: t.TempDir()}, Read: r.read.ask, Hold: r.hold.ask, Find: r.find.ask, Check: r.check.ask, Write: r.write.ask,
-		Private: func(topic string, names []string) (out []string) {
-			for _, name := range names {
-				if strings.Contains(topic, name) {
-					out = append(out, name)
+		Names: func() Names {
+			return Names{Private: func(topic string, names []string) (out []string) {
+				for _, name := range names {
+					if strings.Contains(topic, name) {
+						out = append(out, name)
+					}
 				}
-			}
-			return out
+				return out
+			}}
 		},
 		Open: func(_ context.Context, address string) (Page, error) {
+			r.find.mu.Lock() // many adds a page with each search
+			defer r.find.mu.Unlock()
 			if page, ok := r.pages[address]; ok {
 				return page, nil
 			}
@@ -441,13 +445,20 @@ func TestTurnedOffWhileARoundIsMade(t *testing.T) {
 
 func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 	r := newRig(t)
-	r.find.err = errors.New("claude needs a sign-in")
+	r.find.err = errors.New("claude: exited: stderr of some length")
 	_ = r.Set(true)
 	for range 2 {
 		r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
 	}
-	if view, _ := r.View(); r.find.calls != 1 || !strings.Contains(view.Trouble, "sign-in") {
+	if view, _ := r.View(); r.find.calls != 1 || view.Trouble != troubleElse.Error() {
 		t.Errorf("%d looks, %q", r.find.calls, view.Trouble)
+	}
+	// What is meant for the person is told as it is.
+	r.Ready = func() error { return Plain("The feed needs Claude Code on this computer.") }
+	_ = r.Again()
+	r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
+	if view, _ := r.View(); view.Trouble != "The feed needs Claude Code on this computer." {
+		t.Errorf("%q", view.Trouble)
 	}
 }
 

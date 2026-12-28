@@ -75,6 +75,10 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 	if code, view := request(http.MethodGet, feedGetPurpose, ""); code != http.StatusOK || view["enabled"] != false || len(view["rounds"].([]any)) != 0 {
 		t.Fatalf("off: %d %v", code, view)
 	}
+	fake.view.Cost = &feed.CostView{Last: 0.45, Days: 1.2}
+	if _, view := request(http.MethodGet, feedGetPurpose, ""); view["cost"].(map[string]any)["last_usd"] != 0.45 || view["cost"].(map[string]any)["days30_usd"] != 1.2 {
+		t.Errorf("the cost: %v", view["cost"])
+	}
 	if code, _ := request(http.MethodPost, signed(`{"action":"seen"}`), `{"action":"set","enabled":true}`); code == http.StatusOK || fake.view.Enabled {
 		t.Fatalf("a body that was not signed: %d", code)
 	}
@@ -89,6 +93,11 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 		code, view := request(http.MethodPost, signed(body), body)
 		if said, _ := view["error"].(string); code != http.StatusOK || said != want || view["ok"] != (want == "") {
 			t.Errorf("%s: %d %v", body, code, view)
+		}
+		// A tap is answered without the stream.
+		tap := strings.Contains(body, `"seen"`) || strings.Contains(body, `"card"`)
+		if _, whole := view["rounds"]; whole == tap {
+			t.Errorf("%s: %v", body, view)
 		}
 	}
 	if !fake.view.Enabled || len(fake.did) != 3 {

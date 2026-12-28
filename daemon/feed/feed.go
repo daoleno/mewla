@@ -71,8 +71,10 @@ type Round struct {
 	// Cost is what the round took.
 	Cost Cost `json:"cost"`
 
-	// rest is what of the reading is still to be looked for.
-	rest *plan
+	// rest is what of the reading is still to be looked for, heard is
+	// state.Heard when it was read.
+	rest  *plan
+	heard int
 }
 
 // plan is a reading's topics that no round has looked for yet, checked for
@@ -106,9 +108,11 @@ type Cost struct {
 	Output      int `json:"output_tokens"`
 	WebSearches int `json:"web_searches"`
 	// Pages is how many this computer opened to check what was found.
-	Pages   int     `json:"pages"`
-	USD     float64 `json:"usd"`
-	Seconds int     `json:"seconds"`
+	Pages int     `json:"pages"`
+	USD   float64 `json:"usd"`
+	// Unpriced: some of it ran on an agent that reports no price.
+	Unpriced bool `json:"unpriced,omitempty"`
+	Seconds  int  `json:"seconds"`
 	// Steps are the questions one by one, by model.
 	Steps []Step `json:"steps,omitempty"`
 }
@@ -133,8 +137,13 @@ type state struct {
 	Enabled bool    `json:"enabled"`
 	Rounds  []Round `json:"rounds,omitempty"`
 	Said    []Said  `json:"said,omitempty"`
+	// Heard counts what was said and taken back: topics chosen before that are
+	// not looked for any more.
+	Heard int `json:"heard,omitempty"`
 	// Next are the topics left for the next round.
 	Next *plan `json:"next,omitempty"`
+	// Lost is what rounds cost that were given up before they were made.
+	Lost []Lost `json:"lost,omitempty"`
 	// Asked: a round is wanted now, going on from the round After, or on top. FailedAt, Failures and Trouble are the tries since the last that worked.
 	Asked    bool       `json:"asked,omitempty"`
 	After    string     `json:"after,omitempty"`
@@ -143,7 +152,17 @@ type state struct {
 	Trouble  string     `json:"trouble,omitempty"`
 }
 
+// Lost is the cost of a round that was given up.
+type Lost struct {
+	At       time.Time `json:"at"`
+	USD      float64   `json:"usd"`
+	Unpriced bool      `json:"unpriced,omitempty"`
+}
+
 const (
+	// detailKept is how long a round keeps how it was made: what was looked
+	// for, held back and dropped, and its steps. The cards stay longer.
+	detailKept = 7
 	// daysKept is how far back the feed goes; a saved card stays.
 	daysKept = 30
 	// saidKept is how many things said about the feed the reader is given.
@@ -222,6 +241,14 @@ func (s *Store) SetEnabled(on bool) error {
 		return nil
 	})
 }
+
+// Plain is an error in words for the person; any other is shown to them as
+// troubleElse, and its own words go to the log.
+type Plain string
+
+func (p Plain) Error() string { return string(p) }
+
+const troubleElse = Plain("The last round could not be finished.")
 
 // ErrOff: nothing is made while the feed is off.
 var ErrOff = errors.New("The feed is off (Settings, Labs).")
@@ -311,7 +338,7 @@ func (s *Store) Say(text string, at time.Time) error {
 	return s.change(func(kept *state) error {
 		kept.Said = append(kept.Said, Said{At: at, Text: text})
 		// What was still to be looked for was chosen without it.
-		kept.Next = nil
+		kept.Heard, kept.Next = kept.Heard+1, nil
 		if over := len(kept.Said) - saidKept; over > 0 {
 			kept.Said = slices.Delete(kept.Said, 0, over)
 		}
@@ -322,7 +349,7 @@ func (s *Store) Say(text string, at time.Time) error {
 // Unsay takes back something said, by its place in Said.
 func (s *Store) Unsay(at time.Time) error {
 	return s.change(func(kept *state) error {
-		kept.Next = nil
+		kept.Heard, kept.Next = kept.Heard+1, nil
 		kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool { return said.At.Equal(at) })
 		return nil
 	})
@@ -365,7 +392,10 @@ func (s *Store) Keep(round Round) error {
 	var gone []Card
 	err := s.change(func(kept *state) error {
 		kept.Asked, kept.After, kept.FailedAt, kept.Failures, kept.Trouble = false, "", nil, 0, ""
-		kept.Next = round.rest
+		kept.Next = nil
+		if kept.Heard == round.heard {
+			kept.Next = round.rest
+		}
 		if len(round.Cards) == 0 {
 			// There is nothing of it to look at.
 			round.SeenAt = &round.MadeAt
@@ -384,12 +414,21 @@ func (s *Store) Keep(round Round) error {
 			})
 		}
 		kept.Rounds = slices.DeleteFunc(kept.Rounds, func(r Round) bool { return old(r) && len(r.Cards) == 0 })
+		for r := range kept.Rounds {
+			if one := &kept.Rounds[r]; one.MadeAt.Before(round.MadeAt.AddDate(0, 0, -detailKept)) {
+				one.Lines, one.Held, one.Dropped, one.Cost.Steps = nil, nil, nil, nil
+			}
+		}
+		kept.Lost = slices.DeleteFunc(kept.Lost, func(lost Lost) bool { return lost.At.Before(round.MadeAt.AddDate(0, 0, -daysKept)) })
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	s.forget(gone)
+	if err := os.Remove(s.unfinishedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
@@ -402,7 +441,11 @@ func (s *Store) forget(cards []Card) {
 	}
 }
 
-func (s *Store) failed(why string, at time.Time) error {
+func (s *Store) failed(err error, at time.Time) error {
+	why := troubleElse.Error()
+	if plain := Plain(""); errors.As(err, &plain) {
+		why = plain.Error()
+	}
 	return s.change(func(kept *state) error {
 		kept.FailedAt, kept.Trouble, kept.Asked, kept.After = &at, why, false, ""
 		kept.Failures++

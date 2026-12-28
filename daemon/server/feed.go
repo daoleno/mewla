@@ -50,7 +50,7 @@ type feedRequest struct {
 }
 
 // handleFeed is the person's feed (daemon/feed): GET reads it, POST does one
-// thing and answers with it as it then is. A daemon older than this endpoint
+// thing and answers with it as it then is, or only that a tap on a card or a round seen is kept. A daemon older than this endpoint
 // answers 404, and the app shows nothing of a feed.
 func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	purpose := feedGetPurpose
@@ -112,11 +112,16 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
 	}
+	if err == nil && (request.Action == "seen" || request.Action == "card") {
+		// The app shows it already: the whole stream again would be hundreds of kilobytes for a tap.
+		s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{"ok": true})
+		return
+	}
 	view, readErr := s.feed.View()
 	if err == nil {
 		err = readErr
 	}
-	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "making": view.Making, "after": view.After, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said}
+	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "making": view.Making, "after": view.After, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
 	if err != nil {
 		answer["error"] = err.Error()
 	}

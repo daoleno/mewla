@@ -130,15 +130,17 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 	if !m.Store.Enabled() {
 		// Switched off meanwhile: what was made of it goes too.
 		m.Store.forget(round.Cards)
+		m.giveUp()
 		return
 	}
 	if err != nil {
+		m.Store.forget(round.Cards)
 		if errors.Is(err, context.Canceled) {
+			// The daemon stops: the next one goes on from the steps that are done.
 			return
 		}
-		m.Store.forget(round.Cards)
 		logger.Warn("the feed's round failed", applog.Err(err), "usd", round.Cost.USD, "seconds", round.Cost.Seconds)
-		if err := m.Store.failed(err.Error(), m.now()); err != nil {
+		if err := m.Store.failed(err, m.now()); err != nil {
 			logger.Error("the feed cannot be kept", applog.Err(err))
 		}
 		return
@@ -164,17 +166,32 @@ func (m *Maker) Making() bool {
 	return m.stop != nil
 }
 
-// Set turns the feed on or off; off ends a round being made at once.
+// giveUp drops the round that was not finished.
+func (m *Maker) giveUp() {
+	if err := m.Store.dropUnfinished(m.now()); err != nil {
+		logger.Error("the feed's unfinished round cannot be dropped", applog.Err(err))
+	}
+}
+
+// Set turns the feed on or off; off ends a round being made at once, and one
+// that was not finished is not gone on with.
 func (m *Maker) Set(on bool) error {
+	if on && !m.Store.Enabled() && !m.Making() {
+		m.giveUp()
+	}
 	if err := m.Store.SetEnabled(on); err != nil {
 		return err
 	}
 	if !on {
 		m.mu.Lock()
-		if m.stop != nil {
+		making := m.stop != nil
+		if making {
 			m.stop()
 		}
 		m.mu.Unlock()
+		if !making {
+			m.giveUp()
+		}
 	}
 	m.nudge()
 	return nil

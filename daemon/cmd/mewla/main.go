@@ -1727,7 +1727,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 			watchCollector.SetDevice(watch.Device{TimeZone: timeZone, Locale: locale})
 		})
 	}
-	theFeed := startFeed(ctx, stateDir, (&friends.Local{StateDir: stateDir, Auth: authManager}).Scrubber("").Check, brainService, brainStore, brainRoot, calendarStore, watchCollector.Zone, srv.FeedChanged)
+	names := &friends.Local{StateDir: stateDir, Auth: authManager}
+	theFeed := startFeed(ctx, stateDir, func() *friends.Scrubber { return names.Scrubber("") }, brainService, brainStore, brainRoot, calendarStore, watchCollector.Zone, srv.FeedChanged)
 	srv.SetFeed(theFeed)
 	controlHandler.feed = &theFeed
 	runtimeOwners := []runtimeOwner{

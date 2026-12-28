@@ -1,0 +1,172 @@
+package feed
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/atomicfile"
+)
+
+// unfinishedGood is how long a round that was not finished may be gone on
+// with: what was new a day ago still is, after that it is looked for again.
+const unfinishedGood = 24 * time.Hour
+
+// unfinished is a round being made: what its steps brought and what they cost.
+// It is kept after each step that was paid for, so that a daemon that stops, or
+// a step that fails, does not have the ones before it asked again.
+type unfinished struct {
+	ID string    `json:"id"`
+	At time.Time `json:"at"`
+	// Heard is state.Heard when the topics were chosen.
+	Heard int  `json:"heard"`
+	Cost  Cost `json:"cost"`
+	// Read is the reading until it is checked for private things; Plan the
+	// topics that may go, this round's first; Held those that may not.
+	Read *reading `json:"read,omitempty"`
+	Plan *plan    `json:"plan,omitempty"`
+	Held []Held   `json:"held,omitempty"`
+	// Searches are the round's topics by the search they go in.
+	Searches []search `json:"searches,omitempty"`
+	// Written are the cards' words, once Wrote.
+	Written []written `json:"written,omitempty"`
+	Wrote   bool      `json:"wrote,omitempty"`
+
+	mu sync.Mutex
+	// keep writes it down.
+	keep func()
+}
+
+// search is one search of a round and the check of what it found.
+type search struct {
+	// Found: it looked, and Finds are what it brought; Checked: they are what
+	// held of it, and Dropped the rest.
+	Found   bool   `json:"found,omitempty"`
+	Checked bool   `json:"checked,omitempty"`
+	Finds   []Find `json:"finds,omitempty"`
+	Dropped []Drop `json:"dropped,omitempty"`
+	// Failed is why it did not finish, while the round goes on without it.
+	Failed string `json:"failed,omitempty"`
+
+	err error
+}
+
+// written is one card's words as the writer gives them.
+type written struct {
+	Find     int    `json:"find"`
+	Headline string `json:"headline"`
+	Why      string `json:"why"`
+}
+
+// done has a step's outcome noted and kept.
+func (u *unfinished) done(note func()) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	note()
+	if u.keep != nil {
+		u.keep()
+	}
+}
+
+// ask puts a question, counts what it took, also when it failed, and reads its answer.
+func ask[T any](ctx context.Context, u *unfinished, step string, which AskFunc, system, prompt, schema string) (T, error) {
+	var out T
+	raw, usage, err := which(ctx, system, prompt, schema)
+	if err == nil || ctx.Err() == nil || usage.CostUSD > 0 || usage.OutputTokens > 0 {
+		// One ended before it answered said nothing of what it took.
+		u.done(func() { u.Cost.add(step, usage) })
+	}
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, errors.New("the answer cannot be read")
+	}
+	return out, nil
+}
+
+func (s *Store) unfinishedPath() string { return filepath.Join(s.Dir, "round.json") }
+
+// readUnfinished is the round that was not finished; nil without one. One that
+// cannot be read is of no use, and goes.
+func (s *Store) readUnfinished() *unfinished {
+	raw, err := os.ReadFile(s.unfinishedPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var kept unfinished
+	if err == nil {
+		err = json.Unmarshal(raw, &kept)
+	}
+	if err != nil || kept.ID == "" {
+		logger.Warn("the feed's unfinished round cannot be read and is made anew", applog.Err(err))
+		_ = os.Remove(s.unfinishedPath())
+		return nil
+	}
+	return &kept
+}
+
+func (s *Store) keepUnfinished(u *unfinished) error {
+	raw, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(s.unfinishedPath(), raw, 0o600)
+}
+
+// dropUnfinished gives an unfinished round up. What it cost was paid all the same.
+func (s *Store) dropUnfinished(at time.Time) error {
+	kept := s.readUnfinished()
+	if kept == nil {
+		return nil
+	}
+	if kept.Cost.USD > 0 || kept.Cost.Unpriced {
+		if err := s.change(func(all *state) error {
+			all.Lost = append(all.Lost, Lost{At: at, USD: kept.Cost.USD, Unpriced: kept.Cost.Unpriced})
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return os.Remove(s.unfinishedPath())
+}
+
+// resume is the round to make: the unfinished one while it is of use, else a new one.
+func (m *Maker) resume(kept state, now time.Time) (*unfinished, error) {
+	u := m.Store.readUnfinished()
+	if u != nil && slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == u.ID }) {
+		// It was finished and kept; only this was left behind.
+		_ = os.Remove(m.Store.unfinishedPath())
+		u = nil
+	}
+	if u != nil && now.Sub(u.At) > unfinishedGood {
+		if err := m.Store.dropUnfinished(now); err != nil {
+			return nil, err
+		}
+		u = nil
+	}
+	if u == nil {
+		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Heard: kept.Heard}
+	}
+	if u.Heard != kept.Heard && !slices.ContainsFunc(u.Searches, func(s search) bool { return s.Found }) {
+		// The topics were chosen without what the person said since, and
+		// nothing was looked for yet: they are chosen again.
+		u.Heard, u.Read, u.Plan, u.Held, u.Searches = kept.Heard, nil, nil, nil, nil
+	}
+	u.keep = func() {
+		if err := m.Store.keepUnfinished(u); err != nil {
+			logger.Error("the feed's round cannot be kept while it is made", applog.Err(err))
+		}
+	}
+	return u, nil
+}
