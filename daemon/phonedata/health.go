@@ -38,7 +38,7 @@ func healthTool() Tool {
 		},
 	})
 	return Tool{
-		Kind: KindHealth, Name: "health",
+		Kind: KindHealth, Name: "health", Read: true,
 		Description: "The person's own health data from their phone, read only: steps, distance, active calories, sleep, heart rate, blood oxygen and workouts, as day totals. " +
 			"A night of sleep belongs to the day it ended; asleep_min is all sleep of that day in one sum, from and to are its longest stretch, and also lists the others (naps, a broken night), already counted; today is so far. sources names the app behind each kind and its newest record: older than the question means that app has not synced since: that day may be half a day and the days after it are unknown, not that nothing happened. " +
 			"missing says what is not there and why; a kind that no app shares is not a zero. earliest, when present, is the first day the phone shows Mewla: say nothing about days before it. from_copy means the phone did not answer and these are totals it gave earlier: say so. Each day then has its copied_at, and unfinished names the kinds copied before that day was over, which are too low. not_copied lists the days and kinds this computer has no copy of: unknown, not zero, so never count or compare over them. " +
@@ -156,7 +156,7 @@ func missingNote(why string) string {
 	case "not_allowed":
 		return "The person did not allow Mewla to read this. They can in Mewla on the phone: Extensions, Phone, Health."
 	case "no_data":
-		return "No app has shared any for these days. The app their watch or band uses has to share with Health Connect; Extensions, Phone, Health in Mewla on the phone shows the way."
+		return "No app has shared any for these days. An app on their phone has to share with Health Connect, and not every watch or band app does; Extensions, Phone, Health in Mewla on the phone shows the apps that could."
 	case "too_many":
 		return "So many readings that only the newest of these days are here; ask for fewer days."
 	}
@@ -356,6 +356,7 @@ func (m *Manager) pruneLocked() bool {
 // Run deletes old copies on time, asked for or not, until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
 	for {
+		m.prunePhotos()
 		m.mu.Lock()
 		if m.pruneLocked() {
 			_ = m.saveLocked()

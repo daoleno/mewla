@@ -27,13 +27,18 @@ export interface PhoneLook {
 
 export interface KindWords {
   name: string;
-  icon: "heart";
+  /** The page's glyph (client/ui/kit/Icon). */
+  icon: "heart" | "image";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
-  /** What the computer keeps of it (daemon/phonedata). */
-  kept: string;
-  /** How long at most, when the computer cannot be told to delete it. */
+  /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it. */
   keptAtMost: string;
+  /** What a Disconnect does not take back: the chats have it. */
+  stays: string;
+  /** Other apps put it there: the page names them, and which could. */
+  shared?: true;
+  /** Whether the system's own page for it can be behind the app. */
+  update?: string;
 }
 
 export const KINDS: Record<string, KindWords> = {
@@ -41,8 +46,17 @@ export const KINDS: Record<string, KindWords> = {
     name: "Health",
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
-    kept: "Day totals, 7 days",
     keptAtMost: "7 days",
+    stays: "Answers already in your chats stay.",
+    shared: true,
+    update: "Health Connect needs an update",
+  },
+  photos: {
+    name: "Photos",
+    icon: "image",
+    parts: { photos: "photos", videos: "videos", places: "places" },
+    keptAtMost: "a day",
+    stays: "Answers and pictures already opened in your chats stay there.",
   },
 };
 
@@ -98,8 +112,14 @@ export function couldShare(look: PhoneLook): { package: string; app: string; all
   return look.apps.filter((app) => !sharing.has(app.package));
 }
 
-/** "5 of 7": how much of a kind the person allowed. */
+/** What Mewla may read of a kind, in a word or two at the end of its row. `chosen`: only the photos picked in Android's question. */
 export function allowedShare(kind: PhoneKind): string {
-  const all = Object.keys(KINDS[kind.kind]?.parts ?? {}).length;
-  return kind.allowed.length === all ? "Everything" : `${kind.allowed.length} of ${all}`;
+  if (kind.allowed.includes("chosen")) return "Selected";
+  const parts = KINDS[kind.kind]?.parts ?? {};
+  const all = Object.keys(parts);
+  const missing = all.filter((part) => !kind.allowed.includes(part));
+  if (!missing.length) return "All";
+  if (missing.length === 1) return `All but ${parts[missing[0]!]}`;
+  if (missing.length === all.length - 1) return `Only ${parts[all.find((part) => !missing.includes(part))!]}`;
+  return `${all.length - missing.length} of ${all.length}`;
 }

@@ -22,8 +22,11 @@ const (
 	TypeDisconnect = "disconnect" // daemon -> phone: the person turned kinds off on this side
 )
 
-// Kinds of phone data. A new one is a name here, a tool and its handler in this package, and a Kind in the App.
-const KindHealth = "health"
+// Kinds of phone data. A new one is a name here, its tools and their handlers in this package, and a Kind in the App.
+const (
+	KindHealth = "health"
+	KindPhotos = "photos"
+)
 
 // Result codes, in Result.Code when OK is false.
 const (

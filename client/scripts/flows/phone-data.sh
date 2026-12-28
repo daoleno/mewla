@@ -24,7 +24,8 @@ stub="$(mktemp -d "${TMPDIR:-/tmp}/phone-data.XXXXXX")/stub.apk"
 adb install -r "$stub" > /dev/null
 
 # `phone.sh install` grants everything (adb install -g), and then Android has nothing to ask: taken back first. It ends the app.
-for permission in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.health\.[A-Z_]+: granted=true' | cut -d: -f1 | sort -u); do
+# Photos' too: allowed and not connected, Mewla gives them back when it is left, and ends for that.
+for permission in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.(health\.[A-Z_]+|READ_MEDIA_[A-Z_]+|ACCESS_MEDIA_LOCATION): granted=true' | cut -d: -f1 | sort -u); do
   adb shell pm revoke "$pkg" "$permission"
 done
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
@@ -41,7 +42,9 @@ if "$PHONE" shows 'additional access' 5; then
 fi
 "$PHONE" shows phone-health-state
 
-# The band app has shared nothing yet: the page leads to where it is allowed to.
+# The band app has shared nothing yet: the row says so, and Health's sheet leads to where it is allowed to.
+"$PHONE" shows 'No data yet' 10 || { echo "Health Connect already holds records from an earlier run: phone.sh restore first" >&2; exit 1; }
+"$PHONE" tap 'phone-health$'
 "$PHONE" tap 'Open sharing for'
 allow
 sleep 4
@@ -67,7 +70,8 @@ adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
 "$PHONE" shows home-cat 15 && "$PHONE" tap home-cat
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
-"$PHONE" tap-scroll health-disconnect
+"$PHONE" tap 'phone-health$'
+"$PHONE" tap health-disconnect
 "$PHONE" tap '^Disconnect$|id/button1'
 "$PHONE" shows health-connect
 [[ -z "$(account)" ]] || { echo "the computer still has the phone connected" >&2; exit 1; }

@@ -32,8 +32,8 @@ class PhoneDataHost(private val activity: MainActivity, private val nsh: NshView
     PhoneData.init(activity)
     PhoneData.onChange = changed
     activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-      override fun onStart(owner: LifecycleOwner) = PhoneData.foreground(true)
-      override fun onStop(owner: LifecycleOwner) = PhoneData.foreground(false)
+      override fun onStart(owner: LifecycleOwner) = PhoneData.foreground(activity, true)
+      override fun onStop(owner: LifecycleOwner) = PhoneData.foreground(activity, false)
     })
 
     handle("phoneData.status") { background { PhoneData.status() } }

@@ -426,9 +426,14 @@ On the computer: `mewla connections add --integration weread`.
 ## Phone
 
 **Phone** lets your agents ask your phone for data that lives there. Health is
-the first kind: "how did I sleep this week?", "am I training more than last
-month?", or a line in a morning brief. It needs Android and the APK from GitHub;
-the Google Play version and the iPhone app do not have it yet.
+one kind: "how did I sleep this week?", "am I training more than last
+month?", or a line in a morning brief. [Photos](#phone-photos) is another. It
+needs Android and the APK from GitHub; the Google Play version and the iPhone app
+do not have it yet.
+
+Each kind is one row and is connected by itself. A connected row says what Mewla
+may read; tap it to change that or to disconnect that kind alone. **Your data**
+says, once for every kind, where the data goes. For Health:
 
 1. On the phone, open **Extensions**, then **Phone**, and tap **Connect** next
    to **Health**.
@@ -438,12 +443,13 @@ the Google Play version and the iPhone app do not have it yet.
    than 30 days ago (for comparing months), and reading with Mewla closed.
 
 Mewla reads what other apps put into Health Connect, not a watch or band itself.
-**Shared by** names those apps and how old their newest record is. **Can share**
-lists apps on the phone that have shared nothing yet: tap **Open** and let them
-write. When nothing is listed, turn on Health Connect in the app your watch or
-band uses. Records usually start on the day you allow it. Some apps share only
-now and then, or stop when the phone puts them to sleep; Mewla then answers with
-the days it has and says how new they are.
+Tap **Health**: **Shared by** names those apps and how old their newest record is.
+**Nothing shared yet** lists apps on the phone that have put nothing there: tap
+**Open** and let them write. When nothing is listed and you have an app that
+offers Health Connect, turn it on there. Not every watch or band app does, and
+some list themselves but never write. Records usually start on the day you allow
+it. Some apps share only now and then, or stop when the phone puts them to sleep;
+Mewla then answers with the days it has and says how new they are.
 
 - **Read only.** Mewla cannot add, change or delete health data.
 - **For one computer**, the current one when you tapped **Connect**. A computer
@@ -463,6 +469,32 @@ the days it has and says how new they are.
 
 The answers are not medical advice. What is kept, and what your model provider
 receives: [Security and privacy](security-and-privacy.md#phone-data).
+
+### Phone photos
+
+Tap **Connect** next to **Photos**, and Android asks what Mewla may see: all
+photos and videos, only ones you choose, or none. Then ask in chat: "find the
+menu I photographed in Kyoto last autumn", "turn last week's whiteboard photos
+into notes", "which screenshots from yesterday can go?".
+
+- **Finding copies nothing.** Your phone answers with dates, albums and sizes.
+  Agents can narrow by day, album, screenshots, videos, or the place a photo was
+  taken; the answer then has each place to about 100 m. Screenshots and pictures
+  from chat apps usually have no place. Your model provider receives the answer.
+- **Looking brings small copies.** An agent opens a few at a time, and your model
+  provider receives those it opens.
+- **The original comes only when it is needed**, up to 200 MB a file, with the
+  place and camera details that are in it.
+- Pictures that came to your computer are deleted after a day unless the agent
+  put them where you asked. **Disconnect** deletes them at once. A picture an
+  agent opened stays in that chat's history on the computer.
+- On Android 12 and older, Disconnect stops the reading; take the permission back
+  in Android's settings.
+- **Deleting is Android's own question.** It shows the photos on your phone and
+  nothing goes without your yes. They stay in the phone's trash for 30 days.
+  Mewla has to be open on the phone, and it needs Android 11.
+- If you chose only some photos, the row says **Selected**: tap it, then
+  **Mewla may read**, to choose more.
 
 ## Your own services
 

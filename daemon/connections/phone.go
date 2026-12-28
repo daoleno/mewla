@@ -41,12 +41,12 @@ func (m *Manager) SetPhone(backend PhoneBackend) {
 }
 
 // phoneTools are the tools of every kind Mewla knows, reviewed here like any built-in.
-func phoneTools() []Tool { return phoneToolsOf([]string{phonedata.KindHealth}) }
+func phoneTools() []Tool { return phoneToolsOf(phonedata.AllKinds()) }
 
 func phoneToolsOf(kinds []string) []Tool {
 	var list []Tool
 	for _, t := range phonedata.Tools(kinds) {
-		list = append(list, Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Read: true})
+		list = append(list, Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Read: t.Read})
 	}
 	return list
 }
@@ -169,11 +169,11 @@ func (m *Manager) invokePhoneAccount(parent context.Context, q Request) (Respons
 	if err != nil {
 		return Response{}, true, err
 	}
-	ctx, cancel := context.WithTimeout(foreground(parent), phonedata.CallBudget)
+	ctx, cancel := context.WithTimeout(foreground(parent), phonedata.Budget(t.Name))
 	defer cancel()
 	result, err := backend.Invoke(ctx, t.Name, args)
 	if err == nil && len(result) > MaxResultBytes {
-		err = errors.New("the phone's answer exceeds 1 MiB; ask for fewer days")
+		err = errors.New("the phone's answer exceeds 1 MiB; ask for less at a time")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
