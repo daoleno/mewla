@@ -21,7 +21,6 @@ const (
 	// Where Codex's own installer reads its newest release, and the installer.
 	codexInstallerURL = "https://chatgpt.com/codex/install.sh"
 	codexChannelURL   = "https://releases.openai.com/codex/channels/latest"
-	caskURL           = "https://formulae.brew.sh/api/cask/%s.json"
 
 	askTimeout     = 60 * time.Second
 	installTimeout = 15 * time.Minute
@@ -36,13 +35,11 @@ type source interface {
 	// Stage puts version, the newest release, in dir and returns its program.
 	Stage(ctx context.Context, dir, version string) (string, error)
 	// Install makes version the installed one. dir is the folder Stage was
-	// given, or an empty one when version passed the check before.
+	// given.
 	Install(ctx context.Context, dir, version string) error
 	// Keeps is what Install replaces, and a folder on the same disk to set
 	// it aside in.
 	Keeps() (dir string, paths []string)
-	// Tidy removes what an Install that was cut off left in its way.
-	Tidy()
 	// Command is what a person would type for it.
 	Command() string
 }
@@ -78,7 +75,7 @@ func startupCheckOff(codexHome string) bool {
 		Check *bool `toml:"check_for_update_on_startup"`
 	}
 	_, err := toml.DecodeFile(filepath.Join(codexHome, "config.toml"), &config)
-	return err == nil && config.Check != nil && !*config.Check
+	return err != nil && (!errors.Is(err, os.ErrNotExist) || present(filepath.Join(codexHome, "config.toml"))) || config.Check != nil && !*config.Check
 }
 
 func codexInstall(c agentcopy.Copy, path string) (source, *left) {
@@ -92,14 +89,10 @@ func codexInstall(c agentcopy.Copy, path string) (source, *left) {
 		}
 		return &codexInstaller{launcher: c.Launcher, home: filepath.Dir(filepath.Dir(c.Root)), bin: filepath.Dir(c.Launcher), path: path}, nil
 	case agentcopy.Homebrew:
-		if c.Formula || !strings.HasPrefix(c.Package, "codex") {
+		if c.Formula || c.Package != "codex" {
 			return otherInstall(c, path, codexPackage)
 		}
-		src := &brewCask{root: c.Root, cask: c.Package, path: path, launcher: c.Launcher}
-		if !writable(filepath.Join(c.Root, "Caskroom", c.Package)) {
-			return nil, &left{Code: ReasonNotWritable} // another user's Homebrew; it refuses sudo
-		}
-		return src, nil
+		return caskSource(c, path, "codex")
 	default:
 		return otherInstall(c, path, codexPackage)
 	}
@@ -151,11 +144,13 @@ func pinnedRelease(root string) bool {
 	if strings.HasPrefix(release, "local-") {
 		return true
 	}
-	if marker, err := os.ReadFile(filepath.Join(root, "auto-update-version")); err == nil {
-		return strings.TrimSpace(string(marker)) != release
+	marker := filepath.Join(root, "auto-update-version")
+	if value, err := os.ReadFile(marker); err == nil {
+		return strings.TrimSpace(string(value)) != release
+	} else if !errors.Is(err, os.ErrNotExist) || present(marker) {
+		return true
 	}
-	_, err = os.Stat(filepath.Join(root, "selection-history"))
-	return err == nil
+	return present(filepath.Join(root, "selection-history"))
 }
 
 // codexInstaller is Codex's own per-user install.
@@ -172,8 +167,6 @@ func (s *codexInstaller) Keeps() (string, []string) {
 	}
 	return root, paths
 }
-
-func (*codexInstaller) Tidy() {}
 
 func (*codexInstaller) Command() string { return "codex update" }
 
@@ -292,20 +285,6 @@ func (s *nodePackage) Keeps() (string, []string) {
 	}
 }
 
-// Tidy: npm moves the old package to .codex-XXXXXXXX, always the same name,
-// and refuses to start over one that a cut-off install left.
-func (s *nodePackage) Tidy() {
-	if s.manager != agentcopy.NPM {
-		return
-	}
-	for _, item := range []string{filepath.Join(s.packages(), filepath.Base(s.name)), s.launcher} {
-		left, _ := filepath.Glob(filepath.Join(filepath.Dir(item), "."+filepath.Base(item)+"-????????"))
-		for _, path := range left {
-			_ = os.RemoveAll(path)
-		}
-	}
-}
-
 // env holds the package manager to this install. The agent's own update command
 // runs a plain `npm install -g`, which goes where that npm keeps its packages:
 // with two Nodes on a computer that was the other copy.
@@ -419,66 +398,5 @@ func (s *nodePackage) Install(ctx context.Context, _, version string) error {
 		args = []string{"install", "-g", "--prefix", s.root, "--no-audit", "--no-fund", spec}
 	}
 	_, err := s.run(ctx, installTimeout, append(args, s.flags()...)...)
-	return err
-}
-
-// brewCask is Homebrew's cask.
-type brewCask struct{ root, cask, path, launcher string }
-
-// Outside Caskroom: Homebrew takes every folder in there for a cask.
-func (s *brewCask) Keeps() (string, []string) {
-	return filepath.Join(s.root, "var"), []string{s.launcher, filepath.Join(s.root, "Caskroom", s.cask)}
-}
-
-func (*brewCask) Tidy() {}
-
-func (s *brewCask) Command() string { return "brew upgrade --cask " + s.cask }
-
-func (s *brewCask) env() []string {
-	return append(personEnv(s.path, filepath.Join(s.root, "bin")), "NONINTERACTIVE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_INSTALL_CLEANUP=1")
-}
-
-func (s *brewCask) run(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
-	return tool(ctx, timeout, s.env(), filepath.Join(s.root, "bin", "brew"), args...)
-}
-
-func (s *brewCask) Latest(ctx context.Context) (string, error) {
-	raw, err := fetch(ctx, fmt.Sprintf(caskURL, s.cask), 4<<20)
-	if err != nil {
-		return "", err
-	}
-	var cask struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(raw, &cask); err != nil || !stable(cask.Version) {
-		return "", fmt.Errorf("Homebrew names no version of %s", s.cask)
-	}
-	return cask.Version, nil
-}
-
-// Stage downloads what the upgrade will install and unpacks it; the upgrade
-// then takes it from Homebrew's cache.
-func (s *brewCask) Stage(ctx context.Context, dir, _ string) (string, error) {
-	if _, err := s.run(ctx, installTimeout, "fetch", "--cask", s.cask); err != nil {
-		return "", err
-	}
-	out, err := s.run(ctx, askTimeout, "--cache", "--cask", s.cask)
-	if err != nil {
-		return "", err
-	}
-	folder := filepath.Join(dir, "package")
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return "", err
-	}
-	if _, err := tool(ctx, installTimeout, os.Environ(), "tar", "-xf", strings.TrimSpace(out), "-C", folder); err != nil {
-		return "", err
-	}
-	program := filepath.Join(folder, "bin", "codex")
-	_, err = os.Stat(program)
-	return program, err
-}
-
-func (s *brewCask) Install(ctx context.Context, _, _ string) error {
-	_, err := s.run(ctx, installTimeout, "upgrade", "--cask", s.cask)
 	return err
 }

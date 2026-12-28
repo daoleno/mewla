@@ -688,6 +688,9 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestAntigravitySessionLaunchCommand(t *testing.T) {
+	if custom, ok := AntigravitySessionLaunchCommand("/opt/first/bin/agy", "/opt/mewla", "/state"); !ok || !strings.Contains(custom, "--binary /opt/first/bin/agy") {
+		t.Fatalf("lost explicit agy: %s", custom)
+	}
 	launched, ok := AntigravitySessionLaunchCommand(`agy --dangerously-skip-permissions --settings '{"trustedWorkspaces":["/w"]}' --model gemini-4-neon-low --mcp-config '{"mcpServers":{}}'`, "/opt/mewla", "/state")
 	if !ok {
 		t.Fatal("a plain agy launch was not taken over")

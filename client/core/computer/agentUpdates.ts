@@ -7,6 +7,8 @@ export interface AgentVersion {
   id: string;
   /** What a Session started now runs; absent when the agent does not say. */
   version?: string;
+  /** Last working release, only while this installation cannot start. */
+  lastWorkingVersion?: string;
   /** The newer version it is behind, only with `reason`. */
   latest?: string;
   /** Why it stays behind; absent when it does not. */
@@ -56,17 +58,31 @@ export function waitNote(agent: AgentVersion): string | null {
  * administrator. A version they pinned, turned off or update another way is their choice, not this.
  */
 export function couldNotUpdate(agent: AgentVersion): boolean {
-  return agent.reason === "failed" || agent.reason === "broken" || agent.reason === "not_writable";
+  return agent.reason === "failed" || agent.reason === "broken" || agent.reason === "not_writable" || (agent.reason === "recovery" && !agent.version);
 }
 
 /** The one line under an agent that stays behind, and the one thing to do about it. */
-export function behindNote(agent: AgentVersion): { text: string; action?: "retry" | "copy" } | null {
+export function behindNote(agent: AgentVersion): { text: string; action?: "retry" | "copy" | "repair" } | null {
   if (!agent.reason) return null;
   const to = agent.latest || "the newest version";
   const which = agent.service ? "Its background service" : "";
   const copy = agent.command ? ("copy" as const) : undefined;
   const why = agent.cause ? ` · ${agent.cause}` : "";
   switch (agent.reason) {
+    case "recovery":
+      if (agent.version) return { text: "Mewla’s check failed, so try again or update the agent manually.", action: "retry" };
+      if (agent.lastWorkingVersion) {
+        return { text: `Reinstall ${agent.lastWorkingVersion}, the last version that worked.`, action: copy ? "repair" : "retry" };
+      }
+      return { text: "The agent didn’t start. Check the installation and try again.", action: "retry" };
+    case "settings_unknown":
+      return { text: "Couldn't read the update settings", action: "retry" };
+    case "managed":
+      return { text: "Updates are managed separately", action: copy };
+    case "package_manager":
+      return { text: `${to} is out · Check your package manager’s install settings`, action: copy };
+    case "manual":
+      return { text: "Check this installation with its own updater", action: copy };
     case "failed":
       return { text: `${which ? `${which} couldn't update to ${to}` : `Couldn't update to ${to}`}${why}`, action: "retry" };
     case "skipped":
@@ -78,8 +94,10 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
     case "not_writable":
       return { text: `${which || "It"} needs an administrator to update to ${to}`, action: copy };
     case "pinned":
+      if (!agent.latest) return { text: "Version pinned in update settings", action: copy };
       return { text: `${which || "It"} is pinned · ${to} is out`, action: copy };
     case "turned_off":
+      if (!agent.latest) return { text: "Automatic updates are off", action: copy };
       return { text: `${which || "It"} has updates turned off · ${to} is out`, action: copy };
     case "notify":
       return { text: `${to} is out`, action: copy };

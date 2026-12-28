@@ -63,6 +63,9 @@ func TestResolveNamesWhatInstalledTheCopy(t *testing.T) {
 	}{
 		"its own installer": {link(t, program(t, in(".codex/packages/standalone/releases/0.180.0-x/bin/codex")), in("a/codex")),
 			Copy{Manager: Installer, Root: in(".codex/packages/standalone")}},
+		"native Claude":        {link(t, program(t, in(".local/share/claude/versions/2.1.354")), in(".local/bin/claude")), Copy{Manager: Installer, Root: in(".local/share/claude")}},
+		"native agy":           {program(t, in(".local/bin/agy")), Copy{Manager: Installer, Root: in(".local/bin")}},
+		"Homebrew agy wrapper": {link(t, program(t, in("brew/Caskroom/antigravity-cli/1.6.4,42/.homebrew-command-wrappers/agy")), in("brew/bin/agy")), Copy{Manager: Homebrew, Root: in("brew"), Package: "antigravity-cli"}},
 		"Grok's own installer": {link(t, program(t, in(".grok/downloads/grok-1.0.92-linux-x86_64")), in(".grok/bin/grok")),
 			Copy{Manager: Installer, Root: in(".grok")}},
 		"OpenCode's own installer": {program(t, in(".opencode/bin/opencode")), Copy{Manager: Installer, Root: in(".opencode")}},

@@ -98,6 +98,40 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:Copied");
   });
 
+  test("Claude and Antigravity keep their own update choices on the computer", async () => {
+    const agents = [
+      { ...CLAUDE, reason: "settings_unknown" },
+      { id: "agy", version: "1.6.3", reason: "managed", command: "brew upgrade --cask antigravity-cli" },
+    ];
+    const app = await page({ [`GET ${URL}`]: json({ agents }) });
+    await app.waitFor("text:Couldn't read the update settings");
+    expect(app.shows("id:computer-agent-claude-retry")).toBe(true);
+    expect(app.shows("id:computer-agent-agy-retry")).toBe(false);
+    await app.waitFor("text:Updates are managed separately");
+    await app.press("id:computer-agent-agy-copy");
+    await app.waitFor("text:Copied");
+  });
+
+  test("both recovery states offer a retry that can clear the warning", async () => {
+    let asked = 0;
+    const app = await page({
+      [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery", lastWorkingVersion: "0.177.4", command: "npm install -g @openai/codex@0.177.4" }, { id: "grok", version: "1.0.116", reason: "recovery" }] }),
+      [`POST ${URL}`]: () => { asked++; return json({ agents: [{ id: "codex", version: "0.181.0" }] }); },
+    });
+    await app.waitFor("text:Reinstall 0.177.4, the last version that worked.");
+    expect(app.shows("id:computer-detail-agents-stuck >> id:computer-agent-codex-copy")).toBe(true);
+    await app.press("id:computer-agent-codex-copy");
+    await app.waitFor("text:Copied");
+    expect(asked).toBe(0);
+    expect(app.shows("id:computer-agent-grok-copy")).toBe(false);
+    await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");
+    expect(app.shows("id:computer-agent-grok-retry")).toBe(true);
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:0.181.0");
+    expect(app.shows("id:computer-agent-codex-note")).toBe(false);
+    expect(asked).toBe(1);
+  });
+
   test("a computer whose Mewla does not say has no such group", async () => {
     const app = await page({ [`GET ${URL}`]: { status: 404 } });
     await app.waitUntil(() => app.requests().some((r) => r.url === URL));

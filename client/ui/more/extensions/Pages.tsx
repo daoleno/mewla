@@ -15,7 +15,7 @@ import { AgentPage } from "./agents/AgentPage";
 import { AgentToolsSection } from "./agents/AgentToolsSection";
 import { FixButton } from "./Action";
 import { BandPage, BandRow, followBand } from "./Band";
-import { BAND_ID, BAND_NAME, bandAdded, bandOffered } from "./band";
+import { BAND_ID, BAND_NAME, bandAdded, bandOffered } from "./bandState";
 import { ConnectCard } from "./ConnectCard";
 import { catalogLoading, catalogProblem, deferredFor, flowState, plugins } from "./plugins";
 import type { ExtensionsPage } from "./routes";

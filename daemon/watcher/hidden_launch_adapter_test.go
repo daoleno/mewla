@@ -1,6 +1,8 @@
 package watcher
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -61,5 +63,21 @@ func TestPrepareSessionCreateHiddenLaunchAdapterPreservesAgentControl(t *testing
 	}
 	if visible.opts.AgentControl != "/tmp/visible-ctl.sock" || visible.opts.Command != "codex --visible" {
 		t.Fatalf("visible session = command %q control %q", visible.opts.Command, visible.opts.AgentControl)
+	}
+}
+
+func TestFailedUpgradeGateStopsEveryLaunchBeforeAdapters(t *testing.T) {
+	w := New(0)
+	w.SetAgentLaunchGate(func(command string) error { return context.DeadlineExceeded })
+	w.SetAgentTools(func(string, bool) string { t.Fatal("tools ran after refusal"); return "" })
+	w.SetHiddenLaunchAdapter(func(string, string) (agentevents.Launch, error) {
+		t.Fatal("hidden launch after refusal")
+		return agentevents.Launch{}, nil
+	})
+	for _, opts := range []CreateSessionOptions{{Hidden: true}, {}, {relaunch: true}} {
+		opts.Name, opts.Cwd, opts.Command, opts.ExecutorID = "test", t.TempDir(), "claude", "claude"
+		if _, err := w.prepareSessionCreate("", opts); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("launched %+v: %v", opts, err)
+		}
 	}
 }

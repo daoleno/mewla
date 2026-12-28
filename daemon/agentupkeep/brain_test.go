@@ -33,8 +33,15 @@ func (c *brainComputer) keeper(t *testing.T, state string) *keeper {
 		MoveBrain: func(session, _ string) { c.moved <- session },
 	}).agent("claude")
 	k.now = func() time.Time { return c.now }
+	k.identify = func(program string) (string, error) { return program + "@" + c.version, nil }
+	k.older = func(v string) string { return "/x/previous/" + v }
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/claude"}, nil }
-	k.version = func(context.Context, string, []string) (string, error) { return c.version, nil }
+	k.version = func(_ context.Context, path string, _ []string) (string, error) {
+		if filepath.Dir(path) == "/x/previous" {
+			return filepath.Base(path), nil
+		}
+		return c.version, nil
+	}
 	k.trials = filepath.Join(state, "trials")
 	k.check = func(_ context.Context, tried trial) (verdict, error) {
 		c.checks++
@@ -63,7 +70,7 @@ func (c *brainComputer) movedNow(t *testing.T, want bool, when string) {
 func newBrainComputer() *brainComputer {
 	now := time.Now()
 	return &brainComputer{version: "2.1.351", now: now, moved: make(chan string, 4),
-		brain: Brain{Session: "b1", Agent: "claude", Command: "claude --resume x", StartedAt: now, RestingSince: now, Resumable: true}}
+		brain: Brain{Session: "b1", Agent: "claude", Image: "/x/claude", Command: "claude --resume x", StartedAt: now, RestingSince: now, Resumable: true}}
 }
 
 func TestBrainMovesToTheNewVersionOnceItHasRested(t *testing.T) {
@@ -150,20 +157,24 @@ func TestBrainIsNotMovedToAVersionThatDoesNotGoOn(t *testing.T) {
 	}
 }
 
-// A Brain that is older than this note is on an older version when its program
-// has changed since it started.
-func TestABrainFromBeforeIsBehindWhenItsProgramHasChanged(t *testing.T) {
+// An executable replaced before our first observation cannot prove which
+// version the running Session started on.
+func TestABrainFromBeforeDoesNotMoveWithoutItsSource(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, started := range map[string]time.Duration{"since before": -time.Hour, "since after": time.Hour} {
 		c := newBrainComputer()
+		c.brain.Image = program
 		c.brain.Command, c.brain.StartedAt = program+" --resume x", c.now.Add(started)
 		c.now = c.now.Add(2 * time.Hour)
 		c.brain.RestingSince = c.now.Add(-brainRest)
 		c.keeper(t, t.TempDir()).followBrain(context.Background())
-		c.movedNow(t, started < 0, name)
+		c.movedNow(t, false, name)
+		if c.checks != 0 {
+			t.Fatal("tried an unknown source against itself")
+		}
 	}
 }
 
@@ -239,11 +250,11 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	k.check = func(context.Context, trial) (verdict, error) { return verdict{Version: c.latest, Resumes: true}, nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond) // brainEnd is longer
 	defer cancel()
-	r := record{Version: "1.8.0", Resumed: "1.11.0", Passed: "1.11.0"}
+	r := record{Version: "1.8.0", Proof: &checkProof{Resumes: true, Version: "1.11.0", From: "1.8.0", Digest: "fixture"}}
 	if k.brainEnds(ctx, agentcopy.Copy{}, "1.11.0", &r) || moves != 1 {
 		t.Fatalf("goes ahead under an open one after %d moves", moves)
 	}
-	if r.Brain != nil || r.Resumed != "1.11.0" {
+	if r.Brain != nil || r.Proof == nil || !r.Proof.Resumes || r.Proof.Version != "1.11.0" {
 		t.Fatalf("noted %+v", r)
 	}
 	r.Waiting = true
@@ -251,7 +262,7 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	for range 3 {
 		k.followBrain(context.Background())
 	}
-	if moves != 1 || k.rec.Resumed != "1.11.0" {
+	if moves != 1 || k.rec.Proof == nil || !k.rec.Proof.Resumes || k.rec.Proof.Version != "1.11.0" {
 		t.Fatalf("%d moves to the version it runs, noted %+v", moves, k.rec)
 	}
 	mu.Lock()
@@ -264,4 +275,72 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	if c.installed != "1.11.0" {
 		t.Fatalf("still %s: %+v", c.installed, k.status())
 	}
+}
+
+func TestBrainsPiIsNotEndedWithoutProofOfResume(t *testing.T) {
+	k := New(Options{StateDir: t.TempDir()}).agent("pi")
+	k.opts.Brain = func() (Brain, bool) {
+		return Brain{Session: "b1", Agent: "pi", RestingSince: time.Now().Add(-2 * brainRest), Resumable: true}, true
+	}
+	moved := make(chan struct{}, 1)
+	k.opts.MoveBrain = func(string, string) { moved <- struct{}{} }
+	k.outside = func(agentcopy.Copy, bool, string) hold { return open }
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if k.brainEnds(ctx, agentcopy.Copy{}, "1.12.0", &record{Proof: &checkProof{Version: "1.11.0", Resumes: true}}) || ctx.Err() != nil || len(moved) != 0 {
+		t.Fatal("tried to end Brain's pi without proof that this version can resume")
+	}
+}
+
+func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
+	c := newBrainComputer()
+	k := c.keeper(t, t.TempDir())
+	k.followBrain(context.Background())
+	c.version = "2.1.358"
+	c.now = c.now.Add(2 * brainRest)
+	k.older = func(string) string { return "" }
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
+	k.rec.Proof = &checkProof{Place: k.rec.Copy, Resumes: true, Version: c.version, From: "2.1.354", Digest: "/x/claude@" + c.version}
+	k.followBrain(context.Background())
+	c.movedNow(t, false, "resume was tried against a different version")
+	if c.checks != 0 {
+		t.Fatal("tried new against new")
+	}
+	k.rec.Proof = &checkProof{Resumes: true, Place: agentcopy.Copy{Program: "/other/claude"}, Version: c.version, From: "2.1.351", Digest: "/x/claude@" + c.version}
+	k.rec.Copy = agentcopy.Copy{Program: "/other/claude"}
+	k.followBrain(context.Background())
+	c.movedNow(t, false, "proof came from a different install")
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
+	k.rec.Proof.Place = k.rec.Copy
+	k.followBrain(context.Background())
+	c.movedNow(t, true, "resume previously proved")
+}
+
+func TestClaudeBrainUnknownSourceIgnoresAllTrialPairs(t *testing.T) {
+	c := newBrainComputer()
+	c.brain.Image = ""
+	c.brain.ProcessID = 100
+	c.brain.RestingSince = c.now.Add(-2 * brainRest)
+	k := c.keeper(t, t.TempDir())
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
+	k.rec.Proof = &checkProof{Place: k.rec.Copy, Resumes: true, Version: c.version, From: "2.1.350", Digest: "/x/claude@" + c.version}
+	k.followBrain(context.Background())
+	if k.rec.Brain == nil || k.rec.Brain.Version != "" || c.checks != 0 {
+		t.Fatal(k.rec)
+	}
+	c.movedNow(t, false, "unknown source")
+}
+
+func TestClaudeBrainRejectsTheWrongPreviousFile(t *testing.T) {
+	c := newBrainComputer()
+	k := c.keeper(t, t.TempDir())
+	k.followBrain(context.Background())
+	c.now = c.now.Add(2 * brainRest)
+	c.version = "2.1.358"
+	k.older = func(string) string { return "/x/previous/2.1.349" }
+	k.followBrain(context.Background())
+	if c.checks != 0 {
+		t.Fatal("tried an unrelated old program")
+	}
+	c.movedNow(t, false, "unrelated version")
 }

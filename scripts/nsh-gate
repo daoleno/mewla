@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# `nsh` for a build that must fail on an unknown class. Android's Gradle and Xcode's "Bundle client/ui" phase run NSH
+# themselves and take the program from $NSH: set it to this file. (Editing those build files instead would change the
+# native key, and installed phones could not take the next release over the air.)
+# `build` and `package` go through nsh-strict.py, everything else straight to NSH: $NSH_REAL, or $NSH_HOME's.
+set -euo pipefail
+nsh="${NSH_REAL:-${NSH_HOME:-$HOME/.nsh}/bin/nsh}"
+case "${1:-}" in
+  build | package) exec python3 -I "$(dirname "$0")/nsh-strict.py" "$nsh" "$@" ;;
+  *) exec "$nsh" "$@" ;;
+esac

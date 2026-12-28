@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/agentcopy"
+	"github.com/daoleno/mewla/daemon/diag"
+	"github.com/daoleno/mewla/daemon/hostdeps"
 )
 
 // selfUpdating is a program whose own update command does what words say, and
@@ -118,7 +120,7 @@ func TestAReleaseThatCameSinceIsTriedBeforeItStays(t *testing.T) {
 // vitePlus is a home with OpenCode from Vite+: a command of it, and the
 // package with its record.
 func vitePlus(t *testing.T, words string) (*keeper, string) {
-	k, own, _ := opencodeHome(t)
+	_, own, _ := opencodeHome(t)
 	home := homeDir()
 	if err := os.RemoveAll(filepath.Dir(own)); err != nil {
 		t.Fatal(err)
@@ -128,7 +130,7 @@ func vitePlus(t *testing.T, words string) (*keeper, string) {
 	program := filepath.Join(vp, "bin", "opencode")
 	put(t, program, selfUpdating("", "2.0.32", words), 0o755)
 	next := ownKeeper(t, "opencode", home, filepath.Dir(program))
-	next.align, next.check = nil, k.check
+	next.align = nil
 	return next, program
 }
 
@@ -221,4 +223,57 @@ func TestTheAgentsOwnCommandIsHeldToTheCopyThatRuns(t *testing.T) {
 		t.Fatalf("the other copy was changed: %v", left)
 	}
 	h.nothingLeft()
+}
+
+type busyAtLastLook struct {
+	fakeService
+	looks int
+}
+
+func (s *busyAtLastLook) AtWork(context.Context) (bool, error) {
+	s.looks++
+	return s.looks >= 3, nil
+}
+
+func TestCodexServiceStartsATurnAfterTheCopyWasKept(t *testing.T) {
+	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", service: "0.180.0"}
+	k := c.keeper(t.TempDir())
+	service := &busyAtLastLook{fakeService: fakeService{c}}
+	k.service = func() backgroundService { return service }
+	k.source = func(agentcopy.Copy, string) (source, *left) {
+		return &ownWay{source: c, dir: c.kept, paths: []string{c.file()}}, nil
+	}
+	before := diag.Last()
+	k.Pass(context.Background())
+	got := k.status()
+	if !got.Waiting || got.Reason != "" || got.Version != c.installed || k.rec.Installing != nil || k.Installing() || k.due() || service.looks != 3 || exists(filepath.Join(c.kept, asideName)) {
+		t.Fatalf("after %d looks: %+v, record %+v", service.looks, got, k.rec)
+	}
+	if events, _ := diag.After(before); len(events) != 0 {
+		t.Fatalf("Watch heard %+v", events)
+	}
+}
+
+func TestCodexNeverRestartsServiceAsFallbackAfterNPMFails(t *testing.T) {
+	h, k, _ := codexThatUpdates(t, "exit 0")
+	h.set("mode", "full")
+	s := &computer{service: "0.180.0", latest: "0.180.0"}
+	k.service = func() backgroundService { return fakeService{s} }
+	k.serviceSource = s
+	k.Pass(context.Background())
+	if exists(filepath.Join(h.state, "asked")) || h.says() != "0.177.4" || h.installs() != "0.180.0" || k.status().Reason != ReasonFailed {
+		t.Fatalf("its own command was asked: %t, installed %s, %+v", exists(filepath.Join(h.state, "asked")), h.installs(), k.status())
+	}
+}
+
+func TestUnreadableLoginShellBlocksRetryAndServiceUpdate(t *testing.T) {
+	restore := hostdeps.SetLoginShellProbe(func(string, string) ([]string, error) { return nil, context.DeadlineExceeded })
+	defer restore()
+	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", service: "0.177.4"}
+	k := c.keeper(t.TempDir())
+	k.Retry()
+	k.Pass(context.Background())
+	if got := k.status(); got.Reason != ReasonSettings || got.Version != "0.177.4" || len(c.staged)+len(c.installs)+len(c.serviceUpdates) != 0 || k.rec.RetryAt.IsZero() {
+		t.Fatalf("could not read the shell: %+v after %+v", got, c)
+	}
 }

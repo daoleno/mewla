@@ -53,27 +53,19 @@ nsh="${NSH:-$HOME/.nsh/bin/nsh}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# The app: client/ui as every host bundles it, at the Mac's type sizes (density.json in place of nsh.json's tailwind
-# fontSize): built from a copy of client/core and client/ui, so the checkout is never changed. The source map stays
+# The app: client/ui as every host bundles it, at the Mac's type sizes (density.json's over nsh.json's tailwind
+# fontSize, for the names it has): built from a copy of client/core and client/ui, so the checkout is never changed. The source map stays
 # out of the app.
 mkdir -p "$work/src"
 rsync -a --exclude .nsh --exclude node_modules "$root/client/core" "$root/client/ui" "$work/src/"
-python3 -I - "$work/src/ui/nsh.json" "$root/client/macos/density.json" "$version_override" <<'PY'
-import json, sys
-path, density, version = sys.argv[1:4]
-config = json.load(open(path))
-if version:
-    config["version"] = version
-config.setdefault("tailwind", {})["fontSize"] = json.load(open(density))["fontSize"]
-json.dump(config, open(path, "w"), indent=2)
-PY
+python3 -I "$root/client/macos/scripts/mac-ui-config.py" "$work/src/ui/nsh.json" "$root/client/macos/density.json" "$version_override"
 entry="$work/src/ui"
 if [[ $fixture == 1 ]]; then
   # Beside nsh.json, which `nsh build` reads next to the entry.
   printf 'import "./fixture/MacFixtureApp";\n' > "$work/src/ui/MacFixture.tsx"
   entry="$work/src/ui/MacFixture.tsx"
 fi
-"$nsh" build --release -o "$work/nsh" "$entry"
+python3 -I "$root/scripts/nsh-strict.py" "$nsh" build --release -o "$work/nsh" "$entry"
 rm -f "$work/nsh/bundle.js.map"
 python3 -I - "$work/nsh/app.json" "$id" "$name" <<'PY'
 import json, sys

@@ -282,6 +282,9 @@ func AntigravitySessionLaunchCommand(command, mewla, stateDir string) (string, b
 		return command, false
 	}
 	parts := []string{shellquote.Word(mewla), antigravitySessionCommand, antigravitySessionFlag, NewAntigravitySessionID()}
+	if fields, ok := shellquote.Fields(command); ok && len(fields) > 0 && fields[0] != "agy" {
+		parts = append(parts, "--binary", shellquote.Word(fields[0]))
+	}
 	if strings.TrimSpace(stateDir) != "" {
 		parts = append(parts, "--state-dir", shellquote.Word(stateDir))
 	}
@@ -870,22 +873,10 @@ func (s *antigravitySession) start(ctx context.Context) (*acpClient, error) {
 	}()
 	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	var initialized struct {
-		ProtocolVersion int `json:"protocolVersion"`
-		AgentInfo       struct {
-			Version string `json:"version"`
-		} `json:"agentInfo"`
-	}
-	if err := agent.Call(callCtx, "initialize", map[string]any{
-		"protocolVersion":    antigravityACPProtocolVersion,
-		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-	}, &initialized); err != nil {
+	initialized, err := agent.initialize(callCtx)
+	if err != nil {
 		agent.Close(callCtx)
-		return nil, fmt.Errorf("agy did not start its session server: %w", err)
-	}
-	if initialized.ProtocolVersion != antigravityACPProtocolVersion {
-		agent.Close(callCtx)
-		return nil, fmt.Errorf("agy speaks session protocol %d; Mewla speaks %d", initialized.ProtocolVersion, antigravityACPProtocolVersion)
+		return nil, err
 	}
 	servers := s.opts.MCPServers
 	if servers == nil {

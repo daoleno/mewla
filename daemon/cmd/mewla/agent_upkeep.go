@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"runtime"
 	"time"
@@ -90,6 +91,12 @@ func brainSession(host brainHost, sessions sessionLooker, now time.Time) (agentu
 		Session: worker.ID, Agent: provider, Command: worker.Command, StartedAt: worker.StartedAt,
 		Resumable: host.HostResumable(worker.ID, provider),
 	}
+	if provider == work.WorkerProviderClaude {
+		brain.ProcessID = worker.ProcessID
+		if image := claudeImage(worker.ProcessID); isClaudeImage(image) {
+			brain.Image = image
+		}
+	}
 	if since, resting := sessions.SessionRestingSince(worker.ID, now); resting {
 		brain.RestingSince = since
 	}
@@ -102,6 +109,9 @@ func brainSession(host brainHost, sessions sessionLooker, now time.Time) (agentu
 // printed something. A Worker that asks something (blocked) after its turn
 // ended is not at work.
 func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string) bool) bool {
+	if agent == "agy" {
+		agent = work.WorkerProviderAntigravity
+	}
 	for _, worker := range workers {
 		if worker == nil || worker.Computer != "" || (worker.State != classifier.StateRunning && worker.State != classifier.StateBlocked) {
 			continue
@@ -114,20 +124,25 @@ func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string
 }
 
 type agentLaunches interface {
-	Launching(agent string)
+	Launching(context.Context, string) error
 	Wanted(model string)
 }
 
 // launchingAgent is called before a Session starts command: it waits for the
 // end of an install that replaces its agent (there is none to start
 // meanwhile), and the keeper hears the model of a Codex one.
-func launchingAgent(keeper agentLaunches, command string) {
+func launchingAgent(ctx context.Context, keeper agentLaunches, command string) error {
 	provider := work.InferWorkerProvider(command)
-	keeper.Launching(provider)
-	if provider != work.WorkerProviderCodex {
-		return
+	if provider == work.WorkerProviderAntigravity {
+		provider = "agy"
 	}
-	if model := work.LaunchModelFlag(command); model != "" {
-		go keeper.Wanted(model)
+	if err := keeper.Launching(ctx, provider); err != nil {
+		return err
 	}
+	if provider == work.WorkerProviderCodex {
+		if model := work.LaunchModelFlag(command); model != "" {
+			go keeper.Wanted(model)
+		}
+	}
+	return nil
 }
