@@ -109,6 +109,8 @@ type BrainInputAdmission struct {
 	CardID     string `json:"card_id,omitempty"`
 	CardTitle  string `json:"card_title,omitempty"`
 	PersonText string `json:"person_text,omitempty"`
+	// AskedIn is the reply whose card an AskID answer was given on.
+	AskedIn string `json:"asked_in,omitempty"`
 	// ReplyTo is the piece of the thread the message answers; the bubble shows
 	// it over PersonText.
 	ReplyTo *work.ConversationReplyTo `json:"reply_to,omitempty"`

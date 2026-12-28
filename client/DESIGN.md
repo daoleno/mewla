@@ -73,7 +73,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   bubble stands the question as a reply's quote (`BubbleQuote`, the one
   component: whose it is, the Work's title or Brain, and at most two lines); a
   tap goes to where it was asked. Copy, Reply and an emoji take the answer, and
-  an answer edited and sent again quotes the same question. `(ask …)` and
+  an answer edited and sent again quotes the same question, and the ask's card
+  then says the new answer. `(ask …)` and
   `Re:` are Brain's framing and never show.
 - **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
   one row that scrolls sideways inside the composer's card, over the text. A

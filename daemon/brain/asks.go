@@ -245,8 +245,12 @@ func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDispositio
 		return item, ExternalInputNotSubmitted, asks.ErrClosed
 	}
 	question := strings.Join(strings.Fields(item.Question), " ")
+	askedIn := ""
+	if len(item.Places) > 0 {
+		askedIn = item.Places[len(item.Places)-1].MessageID
+	}
 	admission, submitErr := s.submitExternalUserInput(receipt, answerHead(item)+answer.Text, "",
-		WorkInput{AskID: item.ID, Text: question + "\n" + answer.Text})
+		WorkInput{AskID: item.ID, AskedIn: askedIn, Text: question + "\n" + answer.Text})
 	if submitErr != nil || admission == ExternalInputNotSubmitted {
 		if submitErr == nil {
 			submitErr = ErrAskNotAnswered
