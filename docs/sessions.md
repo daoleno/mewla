@@ -273,7 +273,7 @@ in the chat:
 | Video (mp4, m4v, mov, webm), audio (mp3, m4a, wav, ogg, opus, flac) | Streamed, so seeking starts at once; up to 2 GB |
 | HTML | The page runs as a browser shows it, scripts and neighbouring files included; its films play and its download links save, whatever their size; **Full screen**, and on a Mac or in a browser **Open in browser** |
 
-Every file has **Download**, whatever its size. On Android and iOS you choose
+Every file has **Download**, whatever its size, and is saved under its own name. On Android and iOS you choose
 the folder; Mewla for Mac saves into Downloads (an existing name gets " (1)");
 a browser saves as usual. A codec the device cannot decode (HEVC in some
 browsers) needs Download.
