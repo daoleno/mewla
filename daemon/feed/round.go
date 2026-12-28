@@ -32,9 +32,6 @@ var finderSystem string
 //go:embed checker.md
 var checkerSystem string
 
-//go:embed taker.md
-var takerSystem string
-
 //go:embed writer.md
 var writerSystem string
 

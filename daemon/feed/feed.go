@@ -64,7 +64,9 @@ type Round struct {
 	Follows string `json:"follows,omitempty"`
 	// From is the scheduled action whose result this is; nil on a round of the
 	// feed's own.
-	From  *From  `json:"from,omitempty"`
+	From *From `json:"from,omitempty"`
+	// More is how many things of that result have no card here.
+	More  int    `json:"more,omitempty"`
 	Cards []Card `json:"cards"`
 	// Lines are what was looked for, Held what was kept back for being
 	// private, Dropped the cards that did not hold and why.
@@ -505,10 +507,11 @@ func (s *Store) Keep(round Round) error {
 		return err
 	}
 	s.forget(gone)
+	path := s.unfinishedPath()
 	if round.From != nil {
-		return nil
+		path = s.resultPath()
 	}
-	if err := os.Remove(s.unfinishedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

@@ -18,7 +18,7 @@ import { brainChat, brainThread, connection, current } from "../session";
 import { bottomBarInset } from "../shell/below";
 import { HeaderAction } from "../shell/HeaderAction";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
-import { openPage } from "../shell/nav";
+import { openCalendarItem, openPage } from "../shell/nav";
 import { isMacApp } from "../mac/app";
 import { AboutWorkChip } from "../work/AboutWork";
 import { StreamCard } from "./Cards";
@@ -169,12 +169,16 @@ const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off
 function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void }) {
   const kind = () => props.row().kind;
   const card = () => (props.row() as Extract<FeedRow, { kind: "card" }>).card;
+  const more = () => (kind() === "more" ? (props.row() as Extract<FeedRow, { kind: "more" }>) : null);
   return (
-    <If when={kind() === "card"} else={<If when={kind() === "day"} else={
+    <If when={kind() === "card"} else={<If when={kind() === "day"} else={<If when={more()} else={
       <View testID="feed-making" class="h-[72px] flex-row items-center justify-center gap-2.5">
         <PetSprite state={() => "laptop"} size={44} />
         <Text class="text-sub text-muted-foreground">Looking…</Text>
-      </View>}>
+      </View>}>{(row) => <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="mx-4 mb-3 min-h-[44px] flex-row items-center justify-between rounded-(--radius-group) bg-card px-4 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+        <Text class="flex-1 text-sub text-foreground line-clamp-1">{`${row().count} more in ${row().from.title}`}</Text>
+        <Icon name="chevron-right" size={16} tone="faint" />
+      </Button>}</If>}>
       <View class="px-4"><SectionLabel testID="feed-day" title={kind() === "day" ? dayOf((props.row() as Extract<FeedRow, { kind: "day" }>).at) : ""} /></View>
     </If>}>
       <StreamCard card={card} load={brainPicture} talk={() => feedTalk(brainRows(), card().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links} onDiscuss={props.onDiscuss} />

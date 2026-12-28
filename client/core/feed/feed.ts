@@ -20,8 +20,8 @@ export type FeedCard = {
   less: boolean;
 };
 
-/** What was made at once. `follows`: the round it goes on from, made because the person neared that one's end. */
-export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; from: FeedFrom | null; cards: FeedCard[] };
+/** What was made at once. `more`: how many things of the result it is `from` have no card. `follows`: the round it goes on from, made because the person neared that one's end. */
+export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; from: FeedFrom | null; more: number; cards: FeedCard[] };
 /** The run of a Calendar item whose result a round is. */
 export type FeedFrom = { item: string; run: string; title: string };
 /** What the person said about the feed, or Brain learned of their taste and `why`; `at` names it. */
@@ -66,6 +66,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
       seen: round.seen === true,
       follows: str(round.follows),
       from: readFrom(round.from),
+      more: typeof round.more === "number" && round.more > 0 ? Math.floor(round.more) : 0,
       cards: list(round.cards).map((card) => ({
         id: str(card.id), headline: str(card.headline), why: str(card.why), url: str(card.url), source: str(card.source), published: str(card.published),
         picture: str(card.picture), from: readFrom(round.from)?.title ?? "", saved: card.saved === true, less: card.less === true,
@@ -109,6 +110,8 @@ export const feedResult = (feed: Feed | null, item: string): FeedRound | undefin
 export type FeedRow =
   | { kind: "day"; id: string; at: string }
   | { kind: "card"; id: string; round: string; card: FeedCard }
+  /** The end of a scheduled action's cards: what of its result has none. */
+  | { kind: "more"; id: string; count: number; from: FeedFrom }
   | { kind: "making"; id: string };
 
 /** The rounds as rows: a line where the day changes, the cards, and the cat at work where the next round will stand. */
@@ -125,6 +128,7 @@ export function feedRows(feed: Feed, options: { saved?: boolean; dayOf: (at: str
       rows.push({ kind: "day", id: `day:${round.id}`, at: round.madeAt });
     }
     for (const card of cards) rows.push({ kind: "card", id: card.id, round: round.id, card });
+    if (round.from && round.more && cards.length && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, count: round.more, from: round.from });
     if (feed.making && feed.after === round.id && !options.saved) making();
   }
   return rows;

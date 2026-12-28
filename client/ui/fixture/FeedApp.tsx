@@ -47,7 +47,7 @@ let feed = {
   after: "",
   trouble: "",
   rounds: (params.rounds === "none" ? [] : [
-    ...(params.digest ? [{ id: "r-d", made_at: at(60), seen: false, from: { item: "digest", run: "run-1", title: planned.title }, cards: DIGEST }] : []),
+    ...(params.digest ? [{ id: "r-d", made_at: at(60), seen: false, from: { item: "digest", run: "run-1", title: planned.title }, more: 4, cards: DIGEST }] : []),
     { id: "r2", made_at: at(90), seen: params.seen, cards: TODAY },
     { id: "r1", made_at: at(60 * 31), seen: true, cards: EARLIER },
   ]) as Round[],

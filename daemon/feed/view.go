@@ -36,8 +36,9 @@ type CostView struct {
 	More bool `json:"more,omitempty"`
 }
 
-// cost adds up what the feed took until now; open is the round not finished.
-func (s state) cost(open *unfinished, now time.Time) *CostView {
+// cost adds up what the feed took until now; open are the round and the result
+// that are not finished.
+func (s state) cost(open []*unfinished, now time.Time) *CostView {
 	var out CostView
 	count := func(cost Cost) {
 		out.Days += cost.USD
@@ -48,15 +49,17 @@ func (s state) cost(open *unfinished, now time.Time) *CostView {
 		if round.MadeAt.After(since) {
 			count(round.Cost)
 		}
-		out.Last = round.Cost.USD
+		if round.From == nil {
+			out.Last = round.Cost.USD
+		}
 	}
 	for _, lost := range s.Lost {
 		if lost.At.After(since) {
 			count(Cost{USD: lost.USD, Unpriced: lost.Unpriced})
 		}
 	}
-	if open != nil {
-		count(open.Cost)
+	for _, one := range open {
+		count(one.Cost)
 	}
 	if out == (CostView{}) {
 		return nil
@@ -72,7 +75,9 @@ type RoundView struct {
 	// Follows is the round it goes on from, made as they read; empty: it stands on top.
 	Follows string `json:"follows,omitempty"`
 	// From is the scheduled action whose result it is.
-	From  *From      `json:"from,omitempty"`
+	From *From `json:"from,omitempty"`
+	// More is how many things of that result have no card here.
+	More  int        `json:"more,omitempty"`
 	Cards []CardView `json:"cards"`
 }
 
@@ -131,9 +136,14 @@ func (m *Maker) View() (View, error) {
 		return view, err
 	}
 	view.Making, view.Said, view.TakenBack = m.Making(), kept.Said, kept.TakenBack
-	open := m.Store.readUnfinished()
-	if open != nil && !view.Making {
-		open.stopped()
+	var open []*unfinished
+	for _, path := range []string{m.Store.unfinishedPath(), m.Store.resultPath()} {
+		if one := m.Store.readKept(path); one != nil && !slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == one.ID }) {
+			if !view.Making {
+				one.stopped()
+			}
+			open = append(open, one)
+		}
 	}
 	view.Cost = kept.cost(open, m.now())
 	if view.Making {
@@ -145,7 +155,7 @@ func (m *Maker) View() (View, error) {
 		if len(round.Cards) == 0 {
 			continue
 		}
-		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows, From: round.From}
+		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows, From: round.From, More: round.More}
 		for _, card := range round.Cards {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
 				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
@@ -179,4 +189,4 @@ func Discussed(message string) string {
 
 // BrainLine is what Brain is told of the feed, with every message, while it is
 // on. While it is off nothing Brain reads says that it exists.
-const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help). \"Follow X for me\" is such a wish and needs no scheduled_action. One they want at its own time and only to read (a digest, a roundup) gets mewla calendar create … -results feed: its results come as cards, and the next waits until they looked; what they have to act on stays in the chat."
+const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help). \"Follow X for me\" is such a wish and needs no scheduled_action. One they want at its own time and only to read, made of pages anybody can open (a digest of a site, a roundup of news), gets mewla calendar create … -results feed: its results come as cards, and the next waits until they looked. Never one about their mail, bookings, orders, accounts or anything of theirs alone: those stay in the chat."

@@ -263,6 +263,11 @@ describe("the Feed", () => {
     const app = await scene({ digest: true });
     await openFeed(app);
     expect(app.texts().some((text) => text.startsWith("Makers’ digest · clock.example.com"))).toBe(true);
+    // What has no card is said, and is there in the whole result.
+    await app.press("text:4 more in Makers’ digest");
+    await app.waitFor("id:calendar-run-page", { timeout: 5_000 });
+    await app.press("label:Back");
+    await app.press("label:Back");
     await app.press("label:Back");
     await app.wait(400);
     await app.host.send("links.open", { url: "mewla://calendar?id=digest" });

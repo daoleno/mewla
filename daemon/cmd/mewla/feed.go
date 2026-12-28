@@ -197,7 +197,13 @@ func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrub
 		}
 		return out
 	}
-	maker.ToChat = func(from feed.From) error { return calendarStore.ResultToChat(from.Item, from.Run) }
+	maker.ToChat = func(from feed.From) error {
+		err := calendarStore.ResultToChat(from.Item, from.Run)
+		if errors.Is(err, calendar.ErrNotFound) {
+			return nil // nobody is left to tell it
+		}
+		return err
+	}
 	calendarStore.FeedTakes(maker.Store.Enabled)
 	if !brain.HostOff() {
 		go maker.Run(ctx, feedLook, func() []time.Time {
@@ -518,7 +524,7 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		task, rest, _ := strings.Cut(string(text), "\n")
-		round, _, makeErr := maker.MakeOf(ctx, feed.Result{From: feed.From{Item: "dry", Run: "dry", Title: task}, Task: task, Text: rest, At: time.Now()}, time.Local)
+		round, _, makeErr := maker.MakeOf(ctx, feed.Result{From: feed.From{Item: "dry", Run: time.Now().Format(time.RFC3339), Title: task}, Task: task, Text: rest, At: time.Now()}, time.Local)
 		return errors.Join(encoder.Encode(round), makeErr)
 	}
 	for range *rounds {

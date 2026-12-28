@@ -510,8 +510,12 @@ and only one of them can use the web.
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
 - **Results of a scheduled action set to Feed:** the steps without the web read
-  them, never the one that searches. Of the addresses in a result your computer
-  opens those its things are told at, as above.
+  them, never the one that searches. Such a result can hold links that do
+  something when opened, so your computer opens an address from it only when it
+  has the shape of an ordinary public page (no code, no sign-in, no place such
+  as `confirm` or `unsubscribe`) and a second reading of the address agrees.
+  When one thing in the result is about you alone, none of its addresses is
+  opened and it goes to the chat.
 - **What the web can do:** nothing but be read. Mewla marks page text as
   outside text for every model it hands it to: the steps that check and write,
   the reading for the next round, and Brain, also for a card you discuss. The

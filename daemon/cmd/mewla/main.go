@@ -2407,7 +2407,7 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	var lead int
 	var quiet bool
 	var results string
-	fs.StringVar(&results, "results", "", "scheduled action: feed when its results are only to be read, as cards in the person's feed while that is on; chat (the default) when they are to be acted on")
+	fs.StringVar(&results, "results", "", "scheduled action: feed when its results are only to be read and made of pages anybody can open, as cards in the person's feed while that is on; chat (the default) for all else, always for mail, bookings and accounts")
 	fs.IntVar(&lead, "lead", -1, "minutes before an event starts or a deadline falls due that the phone alerts (default: event 10, deadline 30; a reminder alerts at its time); with -quiet, from when it is worth a word (45)")
 	fs.BoolVar(&quiet, "quiet", false, "never ring: you hear of it with a message the person writes near its time, and say it in passing")
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")

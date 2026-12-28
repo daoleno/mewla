@@ -53,10 +53,11 @@ describe("the feed", () => {
 
   test("a scheduled action's result is on top under its name, and the end that asks for more is the feed's own", () => {
     const from = { item: "i", run: "x", title: "Digest" };
-    const rounds = [{ id: "d", made_at: "2030-03-05", from, cards: many("d", 4) }, { id: "r2", made_at: "2030-03-05", cards: many("a", 10) }, { id: "r1", made_at: "2030-03-04", cards: many("z", 10) }];
+    const rounds = [{ id: "d", made_at: "2030-03-05", from, cards: many("d", 4), more: 3 }, { id: "r2", made_at: "2030-03-05", cards: many("a", 10) }, { id: "r1", made_at: "2030-03-04", cards: many("z", 10) }];
     const now = feed(rounds as Made[]);
     expect(feedSourceLine(now.rounds[0]!.cards[0]!, new Date(2030, 5))).toBe("Digest · Example · Mar 4");
     expect(feedSourceLine(now.rounds[1]!.cards[0]!, new Date(2030, 5))).toBe("Example · Mar 4");
+    expect(ids(feedRows(now, { dayOf })).slice(0, 7)).toEqual(["day:d", "d0", "d1", "d2", "d3", "more:d", "a0"]);
     expect([feedNearEnd(now, new Set(["d3"])), feedNearEnd(now, new Set(["a7"]))]).toEqual([null, "r2"]);
     expect([feedResult(now, "i")?.id, feedResult(now, "j"), feedResult({ ...now, enabled: false }, "i")]).toEqual(["d", undefined, undefined]);
   });
