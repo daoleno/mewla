@@ -28,7 +28,7 @@ const brain = base.brain as Record<string, unknown>;
 const shown = (id: string, title: string, status: string) => ({ work_id: id, revision: 1, title, status, unread_result: false });
 const daemon = new FakeDaemon({
   ...base,
-  brain: { ...brain, current_work: [shown("w-price", "Pricing page", "working"), shown("w-check", "Checkout that sometimes fails", "working")], asks: [] },
+  brain: { ...brain, takes_emoji: true, current_work: [shown("w-price", "Pricing page", "working"), shown("w-check", "Checkout that sometimes fails", "working")], asks: [] },
   worker_sessions: (base.worker_sessions ?? []).filter((session) => session.status === "running"),
   conversations: { ...base.conversations, "brain-host": events },
   admitsInput: { reply: "Good. It goes out at 23:30, and I will watch the first hour." },
