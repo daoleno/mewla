@@ -515,6 +515,12 @@ export class FakeDaemon {
           const card = typeof frame.feed_card_id === "string" ? { feed_card_id: frame.feed_card_id, title: this.state.feed_cards?.[frame.feed_card_id] ?? "" } : {};
           const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}), ...card, ...(frame.reply_to ? { reply_to: frame.reply_to } : {}) };
           this.conversation({ worker: String(frame.worker_id), upserts: [echo] });
+          const quoted = (frame.reply_to as { ask_id?: string } | undefined)?.ask_id;
+          const changed = quoted ? ((this.state.brain ?? {}) as { asks?: Record<string, unknown>[] }).asks?.find((item) => item.id === quoted && item.state === "answered") : undefined;
+          if (changed) {
+            changed.answer = frame.text;
+            this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
+          }
           if (admits.reply !== undefined) {
             const answer = { id: `${id}:reply`, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: admits.reply };
             this.conversation({ worker: String(frame.worker_id), upserts: [answer] });
