@@ -138,6 +138,8 @@ export interface CodexConversationEvent {
   choice?: ConversationChoice;
   source?: string;
   work_id?: string;
+  /** The feed card a user_message is about (core/feed); `title` is its headline. */
+  feed_card_id?: string;
   work_session_id?: string;
   /** The piece of the thread this message of the person answers (`send_input`'s `reply_to`). */
   reply_to?: { message_id: string; from?: string; words?: string };
@@ -406,6 +408,7 @@ function normalizeCodexConversationEvent(
     source: typeof event.source === "string" ? event.source : undefined,
     origin: typeof event.origin === "string" && event.origin ? event.origin : undefined,
     work_id: typeof event.work_id === "string" ? event.work_id : undefined,
+    feed_card_id: typeof event.feed_card_id === "string" ? event.feed_card_id : undefined,
     work_session_id:
       typeof event.work_session_id === "string"
         ? event.work_session_id

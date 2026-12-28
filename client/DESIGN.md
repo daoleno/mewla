@@ -423,6 +423,23 @@ screen at rest, no setting and no words that explain.
   A phone's browser (NSH's phone idiom) has the taps and the panel's own ‹, not the swipe (a browser has edge
   gestures of its own): the cat's tap brings the computer page there too (12-18; the panel was drawn on the native
   apps alone, and the cat did nothing in a browser). `scripts/shots/permissions-phone.sh` and `stats-phone.sh` go through it.
+- **The cat on the box** (Labs, Feed; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
+  While the Feed is on, Brain's cat lies on the top edge of Brain's message box, its paws over the edge, and is not in the
+  header: never two. It is the same cat in the same states (`catNow`), and a tap does one thing whatever its state: it opens
+  the Feed. No press-and-hold, nothing else to learn. It stands in a row of its own, 48 high, first in the dock, so the
+  thread ends above it, whatever lies on the box (a chip, an edit) lifts it, and it takes no tap of the box; its target is
+  68 × 48. Chips then span the box, and the cat stands clear of their ×. While the person reads back it goes down behind the
+  edge to its eyes and paws. Each pet's paws are cut from its own nap (`scripts/pet-paws.py`).
+  **The newspaper** beside it says something new is there. Brain's own state comes first: the newspaper shows only while the
+  cat sleeps, Brain asks nothing, the box is empty, the keyboard is down and the person is not reading back; seen once, gone.
+  What the header's cat did is on the name in its place: "Brain" in the capsule opens the computer page, held it lists the
+  computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
+  computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
+  Off, all of it is as it was.
+- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, Friends' post card and
+  action buttons, `SectionLabel` for the day, `EmptyState`, the chat's message box for Discuss and More or less of. A
+  picture leads its card; a small one is a line with a thumbnail. It opens
+  where the person left it, or at its start when something newer is on top.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip

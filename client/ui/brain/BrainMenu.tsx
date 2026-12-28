@@ -23,6 +23,7 @@ import { showAlert } from "../shell/alert";
 export const NEW_CHAT_FAILED = "Couldn't start a new chat";
 
 const ROW_ICONS: Record<BrainMenuRowId, IconName> = {
+  computer: "desktop",
   find: "search",
   terminal: "terminal",
   workspace: "folder",
@@ -68,6 +69,8 @@ export function BrainMenu(props: {
   onNotice?: (text: string) => void;
   /** Find (history/Find.tsx): the header becomes the field. */
   onFind?: () => void;
+  /** The computer page, while no cat in the header opens it. */
+  onComputer?: () => void;
   source?: BrainSource;
   /** ⋯, which it opens from: on wide the menu is a popover there (SPEC §14.2) and its pages are dialogs. */
   anchor?: () => ViewRef | null;
@@ -77,7 +80,7 @@ export function BrainMenu(props: {
   const runtime = signal<ThreadRuntimeSelection | null>(null);
   const hostId = () => source.snapshot()?.host_worker?.id ?? "";
   const modelSwitchable = () => canSwitchModel(source.snapshot()?.host_worker?.capabilities as Parameters<typeof canSwitchModel>[0]);
-  const rows = () => brainMenuRows({ connected: source.connected(), snapshot: source.snapshot(), threadLoaded: source.threadLoaded(), modelSwitchable: modelSwitchable() });
+  const rows = () => brainMenuRows({ connected: source.connected(), snapshot: source.snapshot(), threadLoaded: source.threadLoaded(), modelSwitchable: modelSwitchable(), computer: Boolean(props.onComputer) });
 
   const close = () => {
     source.hostSwitch.clearError();
@@ -133,7 +136,10 @@ export function BrainMenu(props: {
 
   const choose = (id: BrainMenuRowId) => {
     if (!rows().find((row) => row.id === id)?.enabled) return;
-    if (id === "find") {
+    if (id === "computer") {
+      close();
+      props.onComputer?.();
+    } else if (id === "find") {
       close();
       props.onFind?.();
     } else if (id === "terminal") {

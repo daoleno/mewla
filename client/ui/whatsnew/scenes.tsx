@@ -1,9 +1,11 @@
-import { createMotion, Easing, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { createMotion, Easing, Image, reduceMotion, signal, Text, untracked, View } from "nsh";
 import type { JSX, MotionFrame } from "nsh";
 import { color, withAlpha } from "../kit/colors";
 import { Icon, type IconName } from "../kit/Icon";
 import { ProgressHalo } from "../kit/ProgressHalo";
 import { MarkView } from "../kit/RowTile";
+import { NEWS } from "../pets/paws";
+import { PetSprite } from "../pets/PetSprite";
 
 /**
  * What's New's pictures: each highlight's feature in use, drawn as a small loop of the app's own parts (a chat card,
@@ -1849,6 +1851,37 @@ function WorkPage() {
   );
 }
 
+/** The Feed: a tap on the cat over the message box, and the stream comes in and goes by. */
+function FeedCards() {
+  const page = loop([{ offset: 0, translateX: 262 }, { offset: 0.24, translateX: 262 }, { offset: 0.34, translateX: 0 }, { offset: 0.94, translateX: 0 }, { offset: 1, translateX: 262 }]);
+  const stream = loop([{ offset: 0, translateY: 0 }, { offset: 0.5, translateY: 0 }, { offset: 0.66, translateY: -58 }, { offset: 0.95, translateY: -58 }, { offset: 1, translateY: 0 }]);
+  const card = (icon: IconName, headline: string, from: string) => (
+    <Card class="w-[212px] flex-row items-center gap-2.5 border border-border p-2">
+      <View class="h-[34px] w-[46px] items-center justify-center rounded-md bg-accent"><Icon name={icon} size={18} tone="soft" /></View>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-[11px] font-semibold text-foreground line-clamp-1">{headline}</Text>
+        <Text class="text-[9px] text-muted-foreground">{from}</Text>
+      </View>
+    </Card>
+  );
+  return (
+    <View class="relative h-[136px] w-[256px] overflow-hidden">
+      <View class="absolute bottom-3 left-3 right-3 h-[38px] flex-row items-center rounded-full border border-border bg-card px-3.5"><Text class="text-[11px] text-faint">Tell Brain</Text></View>
+      <View class="absolute" style={{ right: 26, bottom: 42 }}><PetSprite state={() => "idle"} size={52} mode="still" /></View>
+      <Image src={NEWS} accessibilityElementsHidden class="absolute" style={{ width: 24, height: 19, right: 82, bottom: 44, transform: [{ rotate: "-6deg" }] }} />
+      <Press at={0.18} style={{ right: 40, bottom: 58 }} />
+      <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
+        <View class="items-center gap-2 pt-1.5" style={stream}>
+          {card("calendar", "The night train runs again", "Example Rail · Mar 4")}
+          {card("bulb", "A kettle that stops at 80 °C", "Example Kitchen · Mar 3")}
+          {card("book", "A sketchbook from one sheet", "Paper Notes · Mar 1")}
+          {card("map", "A quiet hour at the museum", "Harbour Museum · Feb 27")}
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
 function AnswerInRow() {
   const listed = loop([{ offset: 0, opacity: 1 }, { offset: 0.24, opacity: 1 }, { offset: 0.29, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
@@ -2167,6 +2200,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "computers-yes": ComputersYes,
   "answer-in-row": AnswerInRow,
   "hold-piece": HoldPiece,
+  "feed-cards": FeedCards,
   "work-page": WorkPage,
   "long-sleep": LongSleep,
   "find-brain": FindBrain,

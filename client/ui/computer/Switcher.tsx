@@ -155,17 +155,31 @@ function NameMenu() {
  * A computer's name that opens the menu of the others under it; a chevron only while the pointer is on it, which
  * is when it takes its room from the name. Under a
  * finger it is held as the cat is (`HoldToSwitch`), and a tap opens the same menu. With one computer, its name.
+ *
+ * `onOpen`: no cat stands beside it (it lies on the message box: Labs, Feed), so the name opens the computer page, with the
+ * cat's dot after it, and the chevron opens the menu.
  */
-export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean; onBlack?: boolean }) {
+export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean; onBlack?: boolean; onOpen?: () => void; mark?: JSX.Element }) {
   let node: ViewRef | null = null;
+  const menu = () => nameMenu.set(untracked(nameMenu) ? null : node);
+  const chevron = () => <Icon name="chevron-down" size={14} tone={props.onBlack ? "onBlack" : "soft"} />;
   return (
-    <If when={canSwitch()} else={<Text testID={props.testID} role={props.header ? "header" : undefined} class={`${props.class} line-clamp-1`}>{props.name}</Text>}>
+    <If when={props.onOpen} else={<If when={canSwitch()} else={<Text testID={props.testID} role={props.header ? "header" : undefined} class={`${props.class} line-clamp-1`}>{props.name}</Text>}>
       <HoldToSwitch ref={(ref) => void (node = ref)} testID={`${props.testID}-switch`} label={`${props.name}, switch computer`} expanded={() => nameMenu() !== null}
-        onPress={() => nameMenu.set(untracked(nameMenu) ? null : node)}
+        onPress={menu}
         class="group max-w-full flex-row items-center gap-0.5 self-start rounded-md">
         <Text testID={props.testID} class={`${props.class} min-w-0 shrink line-clamp-1`}>{props.name}</Text>
-        <If when={platform.desktop}><View class="hidden shrink-0 group-hover:flex"><Icon name="chevron-down" size={14} tone={props.onBlack ? "onBlack" : "soft"} /></View></If>
+        <If when={platform.desktop}><View class="hidden shrink-0 group-hover:flex">{chevron()}</View></If>
       </HoldToSwitch>
+    </If>}>
+      <View class="max-w-full flex-row items-center self-start">
+        <HoldToSwitch ref={(ref) => void (node = ref)} testID={`${props.testID}-open`} label={`Computer, ${props.name}`} onPress={() => props.onOpen!()} class="min-w-0 shrink flex-row items-center gap-1.5 rounded-md active:opacity-70">
+          <Text testID={props.testID} class={`${props.class} min-w-0 shrink line-clamp-1`}>{props.name}</Text>
+          {props.mark ?? null}
+        </HoldToSwitch>
+        <If when={canSwitch()}><View testID={`${props.testID}-switch`} role="button" accessible accessibilityLabel="Switch computer" accessibilityState={{ expanded: nameMenu() !== null }} onPress={menu} hitSlop={{ top: 8, bottom: 8, right: 6 }}
+          style={PRESS} activeStyle={PRESSED} class="shrink-0 items-center justify-center rounded-md p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">{chevron()}</View></If>
+      </View>
     </If>
   );
 }

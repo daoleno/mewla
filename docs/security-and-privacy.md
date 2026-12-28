@@ -485,6 +485,43 @@ when you ask for one.
 - **Off means off:** what is being made stops, and nothing goes on later by
   itself. An order Onlora already took can't be called back.
 
+## Feed (Labs)
+
+Off until you turn it on in **Settings → Labs → Feed**. A round has five steps,
+and only one of them can use the web.
+
+- **What is read at home:** Brain's notes, what you wrote to Brain lately, the
+  cards you had and what you did with them, and what you said about the feed.
+  Your agent reads this without the web and writes down topics to look for, and
+  apart from them why each one is for you. It goes to that agent's model
+  provider, as any message to Brain does.
+- **What goes out to search:** the topics alone. The agent that searches never
+  gets your notes, your messages or the reasons. Before it starts, a second
+  reading of the topics holds back any that says something private about you,
+  and Mewla holds back any that carries a name marked private or something
+  shaped like a secret.
+- **What is not recognized:** something private that both readings miss.
+- **Who sees the topics:** the searching runs in Claude Code, so Anthropic and
+  the search it uses do.
+- **Who sees your computer:** it opens each page a card comes from, and the
+  page's picture, itself. Those sites see its address, as when you open them in
+  a browser there. It asks only public addresses, and sends no sign-in or
+  cookie.
+- **What the web can do:** nothing but be read. Page text is marked as outside
+  text for every model. The step that searches can search, nothing else: it
+  opens no page. The steps after it have no web. A card you discuss with
+  Brain reaches it marked the same way.
+- **What a card claims** is held against the text of its page before you see
+  it. When a site shows this computer no page, there is no card.
+- **What is kept:** the last 30 days under `<state>/feed` on your computer,
+  with their topics and reasons, and the cards you saved. The app and Brain
+  get the cards, never the topics that were held back.
+- **What Share sends:** the headline and the link. Why the card is there for
+  you stays.
+- **When it runs:** once by itself before you usually start, then only as you
+  near the end of the stream or ask for more.
+- **Off means off:** no round starts, and one that is running stops.
+
 ## Friends (Labs)
 
 Off until you turn it on in **Settings › General › Friends** (one switch per computer). A

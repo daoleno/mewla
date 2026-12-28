@@ -5,6 +5,7 @@ import type { Route } from "./routes";
 /** The computer page's children that are places of their own (the palette's Go to rows). */
 const PLACE_OF_ROUTE: Partial<Record<Route["name"], Exclude<WebPlace["key"], "session" | "work">>> = {
   allSessions: "sessions",
+  feed: "feed",
   calendar: "calendar",
   item: "calendar",
   run: "calendar",
@@ -73,6 +74,7 @@ export function routesOfPlace(place: WebPlace): Route[] {
       return page?.name === "workDetail" ? [{ name: "workDetail", workId: page.id }] : [];
     case "sessions": return [{ name: "allSessions" }];
     case "session": return [{ name: "session", workerId: place.workerId }];
+    case "feed": return [{ name: "feed" }];
     case "calendar": return [{ name: "calendar" }];
     case "computer": return [{ name: "computer" }];
     default: return [{ name: "computer" }, { name: place.key }, ...(page ? pagesUnder(page) : [])];

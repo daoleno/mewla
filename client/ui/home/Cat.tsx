@@ -1,6 +1,7 @@
 import { computed, effect, keyboardFrame, signal, untracked, View } from "nsh";
 import { brainSurface } from "../../core/brain";
 import { atLaptop, catState, deliveredSince } from "../../core/pets/cat";
+import type { PetState } from "../../core/settings/petPreview";
 import { workOfSnapshot } from "../../core/work/brainWork";
 import { PetSprite } from "../pets/PetSprite";
 import { scrolling } from "../pets/hold";
@@ -42,6 +43,12 @@ effect(() => {
   });
 });
 
+/** The cat's drawing alone, as it is now; `state` is the pose it takes where it is (ui/home/BoxCat.tsx). */
+export function CatSprite(props: { state: () => PetState; size: number; canMove?: () => boolean; testID?: string }) {
+  return <PetSprite testID={props.testID} state={props.state} size={props.size} mode="once" delivered={delivered}
+    canMove={() => homeShown() && !scrolling() && keyboardFrame().height === 0 && !trayOpen() && !catOpen() && sheetsOpen() === 0 && (props.canMove?.() ?? true)} />;
+}
+
 /**
  * The header's cat: 40 pt in a 48 pt round target that opens the computer page (held on a phone, the list of computers to
  * switch to: ui/computer/Switcher.tsx), a red dot when
@@ -68,4 +75,16 @@ export function HomeCat(props: { onPress?: () => void; /** The still's size (40)
   return <If when={props.onPress} else={<View testID="home-cat-mark" class="items-center justify-center" style={{ overflow: "visible", width: box, height: box }}>{mark()}</View>}>{(onPressValue) => <HoldToSwitch testID="home-cat" label="Computer" onPress={() => onPressValue()()} class="items-center justify-center rounded-full active:bg-accent" style={{ overflow: "visible", width: box, height: box }}>
       {mark()}
     </HoldToSwitch>}</If>;
+}
+
+/**
+ * The header cat's dots where no cat stands (it lies on the message box: Labs, Feed), beside the name that opens the
+ * computer page: red while something there needs the person, else, on a phone, ink while this app's update waits unseen.
+ */
+export function ComputerMark() {
+  return (
+    <If when={catNeedsYou()} else={<If when={catUpdateHint()}><View testID="home-cat-update" accessibilityLabel="Update available" class="size-2 rounded-full bg-primary" /></If>}>
+      <View testID="home-cat-dot" accessibilityLabel="Needs you" class="size-2 rounded-full bg-seal" />
+    </If>
+  );
 }

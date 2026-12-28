@@ -16,6 +16,7 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
+import { chooseFeed, feed, feedOn, feedSwitch, followFeed } from "../../feed/state";
 import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
@@ -113,6 +114,7 @@ export function Settings(props: { nav: PageNav }) {
   followUsage();
   followCardsSwitch();
   followComicsSwitch();
+  followFeed();
   // Asked each time Settings comes to the front, back from Extensions too; the answer itself changes the switch's state.
   const comicsWaiting = computed(comicsToCheck);
   const inFront = computed(() => (props.nav.routes?.().length ?? depth) === depth && lifecycle() === "active");
@@ -169,13 +171,15 @@ export function Settings(props: { nav: PageNav }) {
       <If when={isMacApp()}><MacConnectionsSection /></If>
 
       {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch, but for Early updates, which is this phone's. */}
-      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || earlyUpdatesOffered}>
+      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || feed() !== null || earlyUpdatesOffered}>
         <Section title="Labs" testID="settings-labs">
           <If when={earlyUpdatesOffered}><SwitchRow testID="labs-early" lead={tile("refresh")} title="Early updates" checked={earlyUpdates()} busy={changingEarly()} onChange={(on) => void chooseEarly(on)} /></If>
           <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
             checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
           <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || comicsSwitch().say || undefined}
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
+          <If when={feed() !== null}><SwitchRow testID="labs-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
+            checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
         </Section>
       </If>
 

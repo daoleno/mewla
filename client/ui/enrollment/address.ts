@@ -15,10 +15,10 @@ export const copyAddress = (address: string): Promise<boolean> => writeClipboard
 /** Whether this app's host has a share sheet (phones and the Mac; a browser tab has none). */
 export const canShareAddress = () => platform.os === "android" || platform.os === "ios" || platform.os === "macos";
 
-/** Opens the share sheet with the address; false when the host could not (the caller copies instead). */
-export async function shareAddress(address: string): Promise<boolean> {
+/** Opens the share sheet with the address, under `title` where the sheet takes words (phones); false when the host could not (the caller copies instead). */
+export async function shareAddress(address: string, title = ""): Promise<boolean> {
   try {
-    await (platform.os === "macos" ? host.call("app.share", { url: address }) : host.call("files.shareText", { text: address }, { timeout: 0 }));
+    await (platform.os === "macos" ? host.call("app.share", { url: address }) : host.call("files.shareText", { text: title ? `${title}\n${address}` : address }, { timeout: 0 }));
     return true;
   } catch {
     return false;

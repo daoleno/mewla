@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type Signal, type ViewRef } from "nsh";
 import { TableMark } from "../kit/sideways";
 import { SentAboutWork } from "../work/AboutWork";
 import { PRESS, PRESSED } from "../kit/press";
@@ -11,6 +11,7 @@ import { motion } from "../../core/motion/tokens";
 import { color, withAlpha } from "../kit/colors";
 import { brain, currentTransport } from "../session";
 import type { CapsuleReading } from "../shell/Capsule";
+import { CAPSULE } from "../../core/shell/capsule";
 import { noteScroll } from "../pets/hold";
 import { rail } from "../shell/layout";
 import { elapsedShort } from "../../core/sessions/activity";
@@ -742,6 +743,8 @@ export function ChatTimeline(props: {
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
    */
   capsule?: { top: () => number; reading: CapsuleReading };
+  /** Set while the person reads back, away from the newest end. */
+  away?: Signal<boolean>;
   /** How much of the thread's foot lies under what floats over it (the composer's `over`): the newest row ends above it. */
   under?: () => number;
   /** Brain's: the lines updates left (core/timeline/updateLines.ts), among the rows by their time. */
@@ -1194,7 +1197,10 @@ export function ChatTimeline(props: {
           dragging = false;
           trace("drag", { phase: "end" });
         }}
-        onScrollEnd={({ offset }) => props.capsule?.reading.rest(offset.y, fromEnd)}
+        onScrollEnd={({ offset }) => {
+          props.capsule?.reading.rest(offset.y, fromEnd);
+          props.away?.set(fromEnd > CAPSULE.atEnd);
+        }}
         // Opens at its newest row (NSH 0.5, before the first frame), or at the row it was read back to.
         initialScrollAtEnd={opening.index === undefined}
         initialScrollIndex={opening.index}
@@ -1227,6 +1233,7 @@ export function ChatTimeline(props: {
             lastTraced = offset.y;
           }
           props.capsule?.reading.scroll(offset.y, fromEnd);
+          props.away?.set(fromEnd > CAPSULE.atEnd);
           // The person's own scrolling holds the header cat still.
           if (touched) noteScroll();
           const settling = !dragging && following && Date.now() <= settleUntil;

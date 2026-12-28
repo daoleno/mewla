@@ -81,9 +81,9 @@ export function FlashLine() {
 /** A quiet icon button of a post's action row. */
 /**
  * A post's action. `soft`: a 44 pt soft button with its count (SPEC §15 Feed: the reactions and Comments);
- * else a quiet 44 pt icon (Bookmark, ⋯).
+ * or a word (the Feed's Discuss), else a quiet 44 pt icon (Bookmark, ⋯).
  */
-export function ActionButton(props: { icon: IconName; label: string; count?: number; on?: boolean; soft?: boolean; testID?: string; onPress: () => void }) {
+export function ActionButton(props: { icon: IconName; label: string; count?: number; on?: boolean; soft?: boolean; word?: string; testID?: string; onPress: () => void }) {
   return (
     <Button
       testID={props.testID}
@@ -94,6 +94,7 @@ export function ActionButton(props: { icon: IconName; label: string; count?: num
     >
       <Icon name={props.icon} size={20} tone={props.on ? "ink" : "soft"} />
       <If when={props.count !== undefined}><Text class={props.on ? "text-sub font-semibold" : "text-sub text-muted-foreground"} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
+      <If when={props.word}><Text class="text-sub font-semibold">{props.word}</Text></If>
     </Button>
   );
 }

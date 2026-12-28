@@ -1,0 +1,98 @@
+// Brain's chat and the Feed on the cat over its message box (scripts/shots/feed.js with --entry, Feed.test.tsx, and a phone's
+// browser): invented cards, and a computer that keeps what the app does with them and makes rounds when asked. `params`:
+// `feed` "off" | "old" (a Mewla without a feed), `rounds` "none", `seen` (nothing new), `ask` (Brain asks). Never bundled:
+// App.tsx is the app's entry and does not import this.
+import "./seed";
+import { host } from "nsh";
+import "../App";
+import { installPlatform, platform } from "../../core/platform";
+import { FakeDaemon } from "../testing/fakeDaemon";
+import { SKETCH, WIDE } from "./pictures";
+import { scenario } from "./scenario";
+
+const params = host.params as { feed?: string; rounds?: string; seen?: boolean; ask?: boolean };
+const base = scenario();
+const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const day = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const thread = [
+  { id: "m1", seq: 1, timestamp: at(60 * 30), kind: "user_message", role: "user", body: "Good night" },
+  { id: "m2", seq: 2, timestamp: at(60 * 30 - 1), kind: "assistant_message", role: "assistant", body: "Good night." },
+];
+const card = (id: string, headline: string, why: string, source: string, published: string, picture = "") => ({ id, headline, why, url: `https://example.com/${id}`, source, published, ...(picture ? { picture } : {}) });
+const TODAY = [
+  card("fc-1", "Kettle 4 rests at any degree you set", "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.", "Example Kitchen", day(1), "/state/feed/1.jpg"),
+  card("fc-2", "The night train to the coast runs again in spring", "For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back.", "Example Rail", day(3)),
+  card("fc-3", "A sketchbook made of one folded sheet", "Close to the zine you drew in autumn. The page has the folding plan, free to print.", "Paper Notes", day(6), "/state/feed/2.jpg"),
+  card("fc-4", "A free map of public ovens for bread", "", "Loaf Club", day(4), "/state/feed/1.jpg"),
+  card("fc-5", "How to read a lens by its reflections", "You compared two old lenses on Sunday. Five photographs show what each coating does to a candle.", "Glass Notes", day(8)),
+];
+const FRESH = [card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "Example Sky", day(0), "/state/feed/2.jpg")];
+const MORE = [
+  card("fc-6", "A quiet hour at the harbour museum", "On the way of your April trip. The first hour on Tuesdays is free.", "Harbour Museum", day(11)),
+  card("fc-7", "The shelf bracket that needs one screw", "", "Example Workshop", day(12)),
+];
+const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "Garden Letter", day(9))];
+type Round = { id: string; made_at: string; follows?: string; seen?: boolean; cards: Record<string, unknown>[] };
+let feed = {
+  enabled: params.feed !== "off",
+  making: false,
+  after: "",
+  trouble: "",
+  rounds: (params.rounds === "none" ? [] : [
+    { id: "r2", made_at: at(90), seen: params.seen, cards: TODAY },
+    { id: "r1", made_at: at(60 * 31), seen: true, cards: EARLIER },
+  ]) as Round[],
+  said: [{ at: at(60 * 50), text: "More about trains, less about phones" }],
+};
+/** The computer makes a round, on top or after another, in a second. */
+function make(round: Round): void {
+  feed = { ...feed, making: true, after: round.follows ?? "" };
+  daemon.push({ type: "feed_changed" });
+  setTimeout(() => {
+    const at = round.follows ? feed.rounds.findIndex((one) => one.id === round.follows) + 1 : 0;
+    feed = { ...feed, making: false, after: "", rounds: [...feed.rounds.slice(0, at), round, ...feed.rounds.slice(at)] };
+    daemon.push({ type: "feed_changed" });
+  }, 1000);
+}
+const daemon = new FakeDaemon({
+  ...base,
+  calendar_items: [],
+  // A quiet computer, its cat asleep, unless Brain asks something.
+  worker_sessions: (params.ask ? base.worker_sessions ?? [] : []) as never,
+  brain: { ...(base.brain as object), ...(params.ask ? {} : { current_work: [], open_work: [], recent_work: [] }), host_worker: { ...((base.brain as { host_worker: object }).host_worker), process_id: 4242 } },
+  conversations: { ...base.conversations, "brain-host": thread },
+  assets: { "/state/feed/1.jpg": WIDE, "/state/feed/2.jpg": SKETCH },
+  feed_cards: { "fc-1": TODAY[0]!.headline },
+  admitsInput: { reply: "It is sold here from March." },
+});
+const view = () => (feed.enabled ? feed : { enabled: false, rounds: [] });
+const real = platform();
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+let refuse = "";
+host.on<string>("feed.refuse", (words) => void (refuse = words));
+/** The computer made another day's cards, or changed them. */
+host.on<typeof feed>("feed.now", (now) => {
+  feed = { ...feed, ...now };
+  daemon.push({ type: "feed_changed" });
+});
+installPlatform({
+  ...real,
+  openSocket: () => daemon.open(),
+  fetch: async (input, init) => {
+    if (!/\/feed(\?|$)/.test(String(input))) return real.fetch(input, init);
+    if (params.feed === "old") return json({}, 404);
+    if ((init?.method ?? "GET") === "GET") return json(view());
+    const asked = JSON.parse(String(init?.body ?? "{}")) as { action: string; enabled?: boolean; round?: string; card?: string; did?: string; text?: string; at?: string };
+    host.post("app.feedAsked", asked);
+    if (refuse) return json({ ok: false, error: refuse, ...view() });
+    if (asked.action === "set") feed = { ...feed, enabled: asked.enabled === true };
+    if (asked.action === "seen") feed = { ...feed, rounds: feed.rounds.map((round) => (round.id === asked.round ? { ...round, seen: true } : round)) };
+    if (asked.action === "again" && !feed.rounds.some((round) => round.id === "r3")) make({ id: "r3", made_at: new Date().toISOString(), cards: FRESH });
+    if (asked.action === "more" && asked.round === "r2") make({ id: "r2-2", made_at: at(1), follows: asked.round, cards: MORE });
+    if (asked.action === "say") feed = { ...feed, said: [...feed.said, { at: new Date().toISOString(), text: asked.text! }] };
+    if (asked.action === "unsay") feed = { ...feed, said: feed.said.filter((said) => said.at !== asked.at) };
+    const change = { save: { saved: true }, unsave: { saved: false }, less: { less: true }, more: { less: false } }[asked.did ?? ""];
+    if (asked.action === "card" && change) feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (one.id === asked.card ? { ...one, ...change } : one)) })) };
+    return json({ ok: true, ...view() });
+  },
+});

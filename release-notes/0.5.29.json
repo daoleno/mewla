@@ -8,6 +8,18 @@
       "line": "Reply to one part of Brain's message, or put an emoji on it. With a mouse, right-click.",
       "media": {"scene": "hold-piece"},
       "try": {"kind": "open", "target": "brain"}
+    },
+    {
+      "id": "0.5.29-feed",
+      "title": "Try Feed",
+      "line": "In Settings, Labs: a stream your own agent finds for you. Tap the cat on the message box.",
+      "media": {
+        "scene": "feed-cards"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      }
     }
   ],
   "fixes": []
