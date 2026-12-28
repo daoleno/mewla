@@ -2,7 +2,7 @@
 
 Hand Brain a goal, follow the Work it starts, answer what it asks and steer its
 Workers.
-Brain is Mewla's AI agent orchestrator.
+Brain is your personal agent in Mewla. It leads the other agents.
 
 ## The words
 

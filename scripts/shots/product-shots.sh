@@ -12,7 +12,7 @@
 #                                           from an `nsh dev` server of this checkout. Android phone (Brain, Work), the foldable
 #                                           (the same phone at 2208x1840, wide two-pane), docs/assets/mewla-phone-*, the Get
 #                                           Android page's first run (FirstRunApp.tsx, FirstRunAskApp.tsx), and the link-preview
-#                                           card (site/mewla-card.jpg, scripts/site-docs/og-card). Light and dark.
+#                                           card (site/mewla-agent-card.jpg, scripts/site-docs/og-card). Light and dark.
 #                                           Also keeps, in $PROOF, the real app (App.tsx on the lane's test daemon) beside the
 #                                           fixture for the header comparison. About 4 minutes. Run it under the heavy lock:
 #                                           mewla heavy run -lock /tmp/0g-android.heavy.lock -wait 120m -- scripts/shots/product-shots.sh android

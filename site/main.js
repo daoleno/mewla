@@ -134,48 +134,6 @@ if ('IntersectionObserver' in window && !reduceMotion.matches) {
   all('.scene,#get,.tracks').forEach(scene => observer.observe(scene))
 } else runWork()
 
-// The question on the phone. No replay button: it comes back by itself after a pause.
-let resetAsk
-const answers = one('.answers')
-const answered = one('.answered')
-const notice = one('.notice')
-notice.onclick = () => {
-  one('.call').classList.add('engaged')
-  notice.hidden = true
-  one('.question').classList.add('flash')
-  one('.answers button').focus({preventScroll:true})
-}
-all('.answers button').forEach((button, i) => {
-  button.onclick = () => {
-    one('.call').classList.add('engaged')
-    notice.hidden = answers.hidden = true
-    answered.hidden = false
-    one('.answered b').textContent = ['✓ Booking Garden Hall.', '✓ Still looking.', '✓ Left as it is.'][i]
-    clearTimeout(resetAsk)
-    resetAsk = setTimeout(() => {
-      notice.hidden = answers.hidden = false
-      answered.hidden = true
-      one('.question').classList.remove('flash')
-    }, 7000)
-  }
-})
-
-// The dinner on the first screen.
-const dinner = one('.ticket[data-ask]')
-if (dinner) {
-  const pick = dinner.querySelector('.pick')
-  const picked = dinner.querySelector('.picked')
-  pick.querySelectorAll('button').forEach((button, i) => button.onclick = () => {
-    pick.hidden = true
-    picked.hidden = false
-    picked.textContent = i ? '✓ Still looking.' : '✓ Booking Lucca for 7:30.'
-    setTimeout(() => {
-      pick.hidden = false
-      picked.hidden = true
-    }, 7000)
-  })
-}
-
 const warm = node => node?.querySelectorAll('img[loading="lazy"]').forEach(img => img.loading = 'eager')
 // "Get Mewla" scrolls past the whole page; start its picture with the press, not when the smooth scroll lands.
 all('a[href="#get"]').forEach(link => link.onpointerenter = link.onpointerdown = link.onfocus = () => warm(one('#get')))
