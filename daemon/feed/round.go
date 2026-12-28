@@ -409,8 +409,12 @@ func (m *Maker) lists(ctx context.Context, lines []Line) []string {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			page, err := m.page(ctx, line.Page)
+			page, err := m.words(ctx, line.Page)
+			if err == nil && utf8.RuneCountInString(page.Text) < pageLeast {
+				err = errors.New("it shows this computer no text")
+			}
 			if err != nil {
+				// Its topic is searched for like any other.
 				logger.Warn("a page the person follows did not open", applog.Err(err))
 				return
 			}
@@ -432,10 +436,15 @@ func listPage(raw string) string {
 	return u.String()
 }
 
-// pageWords are an address's words, to hold against private names: that it is
+// PageWords are an address's words, to hold against private names: that it is
 // an address is no fault here, and the holder sees it whole.
-func pageWords(address string) string {
-	return strings.NewReplacer("https://", "", "/", " ", "-", " ", "_", " ").Replace(address)
+func PageWords(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || address == "" {
+		return ""
+	}
+	apart := strings.NewReplacer("/", " ", "-", " ", "_", " ", "+", " ")
+	return tidy(apart.Replace(strings.TrimPrefix(strings.ToLower(u.Host), "www.")) + " " + strings.ReplaceAll(apart.Replace(u.Path), ".", " "))
 }
 
 // hold keeps back the topics that carry something private: a name the reader
@@ -457,7 +466,7 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 		if line.Topic == "" {
 			continue
 		}
-		if why := private(tidy(line.Topic + " " + pageWords(line.Page))); why != "" {
+		if why := private(tidy(line.Topic + " " + PageWords(line.Page))); why != "" {
 			held = append(held, Held{line, why})
 			continue
 		}
@@ -482,6 +491,7 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 		fmt.Fprintf(&b, "%d. %s\n", i+1, topic)
 		if i < len(lines) && lines[i].Page != "" {
 			fmt.Fprintf(&b, "   (starts from the page %s)\n", lines[i].Page)
+			topic += " " + PageWords(lines[i].Page)
 		}
 		if names.Hints != nil {
 			for _, hint := range names.Hints(topic) {
@@ -542,9 +552,10 @@ func (m *Maker) open(ctx context.Context, finds []Find, kept state) (held []Find
 			go func() {
 				defer wait.Done()
 				// Without it the find is held against its own page alone.
-				talk, _ := m.page(ctx, strings.TrimSpace(finds[i].Talk))
-				runes := []rune(talk.Text)
-				finds[i].talk = string(runes[:min(len(runes), talkRunes)])
+				talk, _ := m.words(ctx, strings.TrimSpace(finds[i].Talk))
+				if runes := []rune(talk.Text); len(runes) >= pageLeast {
+					finds[i].talk = string(runes[:min(len(runes), talkRunes)])
+				}
 			}()
 		}
 	}
@@ -646,10 +657,6 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		verdict := answer.Finds[at-1]
 		find.Headline, find.Facts = tidy(verdict.Headline), tidy(verdict.Facts)
 		find.Published = firstOf(find.page.Published, strings.TrimSpace(verdict.Published))
-		if find.Published == "" && find.talk != "" {
-			// A page without a day, on which people began to talk that day.
-			find.Published = strings.TrimSpace(finds[i].Published)
-		}
 		day, err := time.Parse(time.DateOnly, find.Published)
 		switch {
 		case err != nil:
@@ -669,7 +676,15 @@ func (m *Maker) page(ctx context.Context, address string) (Page, error) {
 	if m.Open != nil {
 		return m.Open(ctx, address)
 	}
-	return OpenPage(ctx, address)
+	return openPage(ctx, address, true)
+}
+
+// words is a page without its picture.
+func (m *Maker) words(ctx context.Context, address string) (Page, error) {
+	if m.Open != nil {
+		return m.Open(ctx, address)
+	}
+	return openPage(ctx, address, false)
 }
 
 // readerPrompt is all that Brain knows and the feed learned.

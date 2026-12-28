@@ -148,3 +148,25 @@ func TestTheSwitchFromTheCommandLine(t *testing.T) {
 		}
 	}
 }
+
+func TestAFollowedPageIsHeldAgainstNamesAndNotForBeingAnAddress(t *testing.T) {
+	known := feedNames(&friends.Scrubber{})
+	for address, private := range map[string]bool{
+		"https://news.ycombinator.com/best":                  false,
+		"https://www.postgresql.org/about/newsarchive/":      false,
+		"https://www.reddit.com/r/LocalLLaMA/top/":           false,
+		"https://www.v2ex.com/":                              false,
+		"https://github.com/anthropics/claude-code/releases": false,
+		"https://sspai.com/tag/%E6%95%88%E7%8E%87":           false,
+		"https://news.example/blue-heron":                    true,
+		"https://news.example/blue%20heron":                  true,
+		"https://news.example/%62lue_heron":                  true,
+		"https://news.example/blue+heron":                    true,
+		"https://news.example/blue.heron":                    true,
+		"https://blue-heron.example/new":                     true,
+	} {
+		if got := known.Private("What is new "+feed.PageWords(address), []string{"Blue Heron"}); (len(got) > 0) != private {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
+}

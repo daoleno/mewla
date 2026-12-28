@@ -54,8 +54,8 @@ const (
 
 var pageClient = publicweb.Client(20 * time.Second)
 
-// OpenPage reads a page of the public web.
-func OpenPage(ctx context.Context, address string) (Page, error) {
+// openPage reads a page of the public web, with the picture it gives for itself.
+func openPage(ctx context.Context, address string, withPicture bool) (Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTime)
 	defer cancel()
 	u, err := url.Parse(address)
@@ -71,7 +71,7 @@ func OpenPage(ctx context.Context, address string) (Page, error) {
 	}
 	published, picture := readPage(raw)
 	page := Page{Published: published, Text: pageText(raw, nil), Links: pageText(raw, at)}
-	if picture != "" {
+	if withPicture && picture != "" {
 		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
 		}

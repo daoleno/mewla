@@ -329,7 +329,11 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 		fmt.Fprintln(out, "The feed is off.")
 		return
 	case action == "on":
-		fmt.Fprintln(out, "The feed is on. The first round takes a few minutes.")
+		if view != nil && len(view.Rounds) > 0 {
+			fmt.Fprintln(out, "The feed is on.")
+		} else {
+			fmt.Fprintln(out, "The feed is on. The first round takes a few minutes; mewla feed show has it, or why there is none.")
+		}
 		return
 	case view == nil || !view.Enabled:
 		fmt.Fprintln(out, "The feed is off (Settings, Labs, Feed).")
