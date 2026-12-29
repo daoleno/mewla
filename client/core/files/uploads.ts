@@ -1,4 +1,4 @@
-import { serverURLNow } from "../link/pinnedTransport";
+import { resolveStoredServerURL } from "../link/pinnedTransport";
 import { deviceAuthorization } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 
@@ -107,8 +107,7 @@ export function createAttachmentUploadOperation(
   host: UploadHost,
   options: AttachmentUploadOperationOptions = {},
 ): AttachmentUploadOperation {
-  const uploadUrl = buildUploadUrl(serverURLNow(server));
-  if (!uploadUrl) throw new Error("Server URL is not configured.");
+  if (!buildUploadUrl(server.url)) throw new Error("Server URL is not configured.");
   if (typeof asset.size === "number" && asset.size > V1_MAX_UPLOAD_FILE_BYTES) throw new Error("File exceeds the 2 GiB upload limit.");
   const originalName = asset.name || "upload";
   // Checked before anything is signed or sent.
@@ -123,10 +122,26 @@ export function createAttachmentUploadOperation(
   let startedAt = 0;
   let stopProgress: (() => void) | null = null;
 
+  const send = async (url: string) => {
+    const headers = await buildUploadHeaders(server, asset, url);
+    if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
+    started = true;
+    return host.upload({
+      uploadId,
+      url,
+      fileUri: asset.uri,
+      expectedSize: typeof asset.size === "number" && Number.isFinite(asset.size) ? asset.size : null,
+      headers,
+    });
+  };
+  // Waited for, not taken as it is now: a file picked while the camera or the picker was in front comes back as the
+  // connection does, whose tunnel closed with the one that dropped.
+  const uploadURL = async () => buildUploadUrl(await resolveStoredServerURL(server))!;
+
   const result = (async (): Promise<UploadedAttachment> => {
     try {
-      const headers = await buildUploadHeaders(server, asset, uploadUrl);
-      if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
+      const url = await uploadURL();
+      if (cancelRequested) throw new AttachmentUploadCancelledError();
       stopProgress = host.onProgress(uploadId, (progress) => {
         if (cancelRequested || settled) return;
         projected = projectUploadProgress(projected, progress);
@@ -134,13 +149,11 @@ export function createAttachmentUploadOperation(
         options.onProgress?.(projected);
       });
       startedAt = options.now?.() ?? Date.now();
-      started = true;
-      const answer = await host.upload({
-        uploadId,
-        url: uploadUrl,
-        fileUri: asset.uri,
-        expectedSize: typeof asset.size === "number" && Number.isFinite(asset.size) ? asset.size : null,
-        headers,
+      const answer = await send(url).catch(async (error: unknown) => {
+        // Its tunnel was closed under it, for a new one: once more through that. Any other failure is the person's to see.
+        const next = cancelRequested ? url : await uploadURL();
+        if (next === url) throw error;
+        return send(next);
       });
       if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
       if (answer.status < 200 || answer.status >= 300) throw new Error(answer.body.trim() || `Upload failed (${answer.status})`);
