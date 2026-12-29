@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -49,7 +50,13 @@ type fakeClaude struct {
 	transcript string
 	// rows, when set, is how many lines the terminal shows: the oldest
 	// scroll away.
-	rows    int
+	rows int
+	// window, when set, is how many of the picker's rows fit the terminal:
+	// it shows that many around the selection and counts the others.
+	window int
+	// folded is how many models at the end of the list stand under a "More
+	// models" row until Enter opens it.
+	folded  int
 	typed   string
 	inputs  int
 	sent    []string
@@ -64,17 +71,39 @@ func (f *fakeClaude) CapturePaneContent(string) (string, error) {
 	b.WriteString(strings.Join(f.history, "\n") + "\n")
 	if f.open {
 		b.WriteString("  Select model\n")
-		for i, label := range f.labels {
-			mark := "  "
+		labels := f.shownLabels()
+		from, to := 0, len(labels)
+		if f.window > 0 && f.window < to {
+			from = min(max(0, f.selected-f.window/2), to-f.window)
+			to = from + f.window
+		}
+		if from > 0 {
+			fmt.Fprintf(&b, "    ↑ %d more\n", from)
+		}
+		for i, label := range labels[from:to] {
+			i += from
+			mark, name := "  ", ""
 			if i == f.selected {
 				mark = "❯ "
 			}
-			fmt.Fprintf(&b, "  %s%d. %s    %s · text\n", mark, i+1, label, f.names[i])
+			if i < len(f.names) {
+				name = f.names[i]
+			}
+			if fold := slices.Index(labels, work.ClaudePickerMore); fold == i {
+				fmt.Fprintf(&b, "  %s▸ %s\n", mark, label)
+				continue
+			} else if fold >= 0 && fold < i {
+				i-- // the fold's row has no number
+			}
+			fmt.Fprintf(&b, "  %s%d. %s    %s · text\n", mark, i+1, label, name)
 		}
-		fmt.Fprintf(&b, "  ● %s effort ←/→ to adjust\n  s to use this session only · Enter to save · Esc to cancel\n", strings.ToUpper(f.efforts[f.effort][:1])+f.efforts[f.effort][1:])
+		if to < len(labels) {
+			fmt.Fprintf(&b, "    ↓ %d more\n", len(labels)-to)
+		}
+		fmt.Fprintf(&b, "  ● %s effort ←/→ to adjust\n  s to use this session only · enter to save · esc to cancel\n", strings.ToUpper(f.efforts[f.effort][:1])+f.efforts[f.effort][1:])
 	}
 	if f.asks && f.pending >= 0 {
-		b.WriteString("  Switch model?\n  Your next response will be slower and use\n  more tokens\n\n  This conversation is cached.\n  ❯ 1. Yes, switch to " + f.names[f.pending] + "\n    2. No, go back\n\n  Enter to confirm · Esc to cancel\n")
+		b.WriteString("  Switch model?\n  Your next response will be slower and use\n  more tokens\n\n  This conversation is cached.\n  ❯ 1. Yes, switch to " + f.names[f.pending] + "\n    2. No, go back\n\n  enter to confirm · esc to cancel\n")
 	}
 	if !f.open && (!f.asks || f.pending < 0) {
 		// Claude's prompt between its rules; typed text shows once Claude
@@ -97,6 +126,14 @@ func (f *fakeClaude) CapturePaneContent(string) (string, error) {
 		return strings.Join(lines, "\n") + "\n", nil
 	}
 	return b.String(), nil
+}
+
+// shownLabels are the rows of the picker's list, with its fold closed.
+func (f *fakeClaude) shownLabels() []string {
+	if f.folded == 0 {
+		return f.labels
+	}
+	return append(append([]string(nil), f.labels[:len(f.labels)-f.folded]...), work.ClaudePickerMore)
 }
 
 // switched is Claude taking the pick: its line on screen, and the /model
@@ -170,6 +207,17 @@ func (f *fakeClaude) SendKey(_ string, key string) error {
 			f.typed = ""
 			return nil
 		}
+		if f.open && f.folded > 0 && f.selected == len(f.labels)-f.folded {
+			// The fold opens in place: its row stays, its models follow.
+			at := f.selected
+			f.labels = append(append(append([]string(nil), f.labels[:at]...), work.ClaudePickerMore), f.labels[at:]...)
+			f.names = append(append(append([]string(nil), f.names[:at]...), ""), f.names[at:]...)
+			f.folded = 0
+			return nil
+		}
+		if f.open {
+			return errors.New("Enter on a model saves it as the default")
+		}
 		if f.typed != "/model" {
 			// What Claude does with any other text: it is sent as a message.
 			f.sent = append(f.sent, f.typed)
@@ -179,9 +227,9 @@ func (f *fakeClaude) SendKey(_ string, key string) error {
 		f.typed = ""
 		f.open, f.selected, f.pending, f.opened = true, f.current, -1, f.effort
 	case "Down":
-		f.selected = (f.selected + 1) % len(f.labels)
+		f.selected = (f.selected + 1) % len(f.shownLabels())
 	case "Up":
-		f.selected = (f.selected + len(f.labels) - 1) % len(f.labels)
+		f.selected = (f.selected + len(f.shownLabels()) - 1) % len(f.shownLabels())
 	case "Right":
 		if f.effort < len(f.efforts)-1 {
 			f.effort++
@@ -216,7 +264,7 @@ func claudeModelsForTest(screen *fakeClaude) *claudeModels {
 	c := newClaudeModels(screen, nil)
 	c.processToken = nil // synthetic worker IDs do not point to OS processes
 	c.transcriptOf = func(*classifier.Worker) string { return screen.transcript }
-	c.read = func(context.Context, string, string) ([]work.ClaudeModel, error) {
+	c.read = func(context.Context, string, string, []string) ([]work.ClaudeModel, error) {
 		efforts := []string{"low", "medium", "high", "xhigh", "max"}
 		return []work.ClaudeModel{
 			{Value: "default", DisplayName: "Default (recommended)", Resolved: "claude-opus-5-6", Efforts: efforts},
@@ -556,7 +604,7 @@ func TestClaudeMenuWaitsForClaudeToRun(t *testing.T) {
 	}
 	program = "claude --model haiku --settings {}"
 	read := ""
-	models.read = func(_ context.Context, command, _ string) ([]work.ClaudeModel, error) {
+	models.read = func(_ context.Context, command, _ string, _ []string) ([]work.ClaudeModel, error) {
 		read = command
 		return []work.ClaudeModel{{Value: "haiku", DisplayName: "Haiku", Resolved: "claude-haiku-5-5", Efforts: []string{"low"}}}, nil
 	}
@@ -747,5 +795,76 @@ func TestClaudeModelSwitchKeepsTheEffort(t *testing.T) {
 	appendTranscript(t, screen.transcript, claudeReply(time.Now().Add(time.Second)))
 	if got, _ := models.Models(context.Background(), worker); got.Effort != "high" {
 		t.Fatalf("after the reply: %q effort", got.Effort)
+	}
+}
+
+// On Google Vertex (and with a pinned or a custom model) Claude lists more
+// models than fit the terminal, and draws the ones that do. A model that was
+// not on screen was "not offered" (12-29: "Claude's picker does not offer Opus
+// 5.6"), and with the model in use further down no picker was read at all.
+func TestClaudeSwitchFindsAModelThatIsNotOnScreen(t *testing.T) {
+	labels := []string{"Default", "Fable", "Sonnet", "Sonnet 5.5", "Sonnet 5", "Sonnet 4.6", "Sonnet 4.6 (1M context)", "Opus 5.6", "Opus 5.5", "Opus 5", "Opus 4.8", "Haiku"}
+	efforts := []string{"low", "medium", "high", "xhigh", "max"}
+	list := func(context.Context, string, string, []string) ([]work.ClaudeModel, error) {
+		var out []work.ClaudeModel
+		for _, label := range labels {
+			out = append(out, work.ClaudeModel{Value: strings.ToLower(label), DisplayName: label, Efforts: efforts})
+		}
+		return out, nil
+	}
+	for _, tc := range []struct {
+		name            string
+		window, current int
+		folded          int
+		pick            string
+	}{
+		{name: "below the window", window: 6, current: 0, pick: "opus 5.6"},
+		{name: "two rows", window: 2, current: 0, pick: "opus 5.6"},
+		{name: "above the window", window: 6, current: 11, pick: "fable"},
+		{name: "past the end", window: 3, current: 10, pick: "opus 5.6"},
+		{name: "in the fold", window: 6, current: 1, folded: 6, pick: "opus 5.6"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := newFakeClaude(t)
+			screen.labels, screen.names = append([]string(nil), labels...), append([]string(nil), labels...)
+			screen.window, screen.current, screen.folded = tc.window, tc.current, tc.folded
+			models := claudeModelsForTest(screen)
+			models.read = list
+			worker := &classifier.Worker{ID: "w1", Command: "claude", Cwd: t.TempDir()}
+			after, err := models.SetModel(context.Background(), worker, tc.pick, "high")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.ToLower(screen.names[screen.current]); got != tc.pick || screen.open {
+				t.Fatalf("Claude runs %q (picker open %v), want %q", got, screen.open, tc.pick)
+			}
+			if after.Current != tc.pick || after.Effort != "high" {
+				t.Fatalf("menu after = %#v", after)
+			}
+		})
+	}
+	// A model Claude's list does not have: every row is looked at once, the
+	// picker is closed, and the person reads what they can do.
+	screen := newFakeClaude(t)
+	screen.labels, screen.names, screen.window = labels[:7], labels[:7], 3
+	models := claudeModelsForTest(screen)
+	models.read = list
+	_, err := models.SetModel(context.Background(), &classifier.Worker{ID: "w1", Command: "claude", Cwd: t.TempDir()}, "opus 5.6", "")
+	if err == nil || err.Error() != "Claude's model list in this Session has no Opus 5.6. Type /model in its terminal to see the models it has" {
+		t.Fatalf("err = %v", err)
+	}
+	if got := strings.Join(screen.keys, " "); got != "Enter Down Down Down Down Down Down Escape" {
+		t.Fatalf("keys = %q", got)
+	}
+}
+
+// Sessions whose Claude would list the same models share one read list.
+func TestClaudeModelEnvIsWhatTheListDependsOn(t *testing.T) {
+	base := []string{"HOME=/home/p", "ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-6", "WINDOWID=1"}
+	if claudeModelEnv(base) != claudeModelEnv([]string{"WINDOWID=2", "ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-6", "HOME=/home/p"}) {
+		t.Fatal("a window id made another list")
+	}
+	if claudeModelEnv(base) == claudeModelEnv(append(base, "CLAUDE_CODE_USE_VERTEX=1")) {
+		t.Fatal("another provider shared the list")
 	}
 }

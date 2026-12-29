@@ -1,6 +1,7 @@
 package classifier
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/lazyre"
@@ -31,6 +32,13 @@ func (a *ClaudeActivityAdapter) Match(in ActivityInput) bool {
 func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 	pane := latestClaudePaneWindow(in.PaneContent)
 	whole := strings.ReplaceAll(in.PaneContent, "\r\n", "\n")
+	// Claude's /model asks to confirm a switch in a cached conversation with
+	// numbered rows over a prompt's footer. Mewla's Model sheet answers it
+	// itself (and a person who typed /model is at the terminal): it is not the
+	// person's question.
+	if ClaudeModelSwitchConfirm(pane) {
+		return ActivitySignal{State: StateUnknown, Source: "claude_model_switch", Provider: a.Name()}
+	}
 	// Claude's selection prompts sit at the bottom of the pane; only the
 	// footer region proves one is open now. A question is read as it would be
 	// without the side panel Claude may draw beside it.
@@ -78,18 +86,12 @@ func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 		}
 		return signal
 	}
-	// Claude's /model asks to confirm a switch in a cached conversation with
-	// the same footer. Mewla's Model sheet answers it itself (and a person who
-	// typed /model is at the terminal): it is not the person's question.
-	if ClaudeModelSwitchConfirm(pane) {
-		return ActivitySignal{State: StateUnknown, Source: "claude_model_switch", Provider: a.Name()}
-	}
 	// Launch-time menus (trust this folder, accept a mode, pick a theme) end
 	// in "Enter to confirm" and appear before any conversation exists.
 	// Since 2.1.322 the folder trust menu shows no numbers.
-	prompt, ok := ParseMenuPrompt(a.Name(), PromptStartup, pane, "Enter to confirm")
+	prompt, ok := ParseMenuPrompt(a.Name(), PromptStartup, pane, claudeConfirmFooters...)
 	if !ok {
-		prompt, ok = ParseCursorMenuPrompt(a.Name(), PromptStartup, pane, "Enter to confirm")
+		prompt, ok = ParseCursorMenuPrompt(a.Name(), PromptStartup, pane, claudeConfirmFooters...)
 	}
 	if ok {
 		prompt.Title = "Waiting for your choice"
@@ -178,13 +180,18 @@ func latestClaudePaneWindow(content string) string {
 	return latestProviderPaneWindow(normalized, "")
 }
 
+// claudeConfirmFooters open the footer of a Claude menu: Claude Code 2.1.347
+// put the key hints of its dialogs in lower case.
+var claudeConfirmFooters = []string{"Enter to confirm", "enter to confirm"}
+
 // ClaudeModelSwitchConfirm reports whether the bottom of a Claude pane is the
 // confirmation /model asks for before it switches the model of a cached
 // conversation: "Switch model?" above "1. Yes, switch to …", then the footer
-// "Enter to confirm · Esc to cancel" (Claude Code 2.1.332).
+// "Enter to confirm · Esc to cancel" (Claude Code 2.1.332; in lower case
+// since 2.1.347: 12-29, every switch after a turn waited on this question).
 func ClaudeModelSwitchConfirm(pane string) bool {
 	tail := claudePromptTail(pane, 16)
-	if len(tail) == 0 || !strings.HasPrefix(tail[0], "Enter to confirm") {
+	if len(tail) == 0 || !slices.ContainsFunc(claudeConfirmFooters, func(footer string) bool { return strings.HasPrefix(tail[0], footer) }) {
 		return false
 	}
 	choice := false

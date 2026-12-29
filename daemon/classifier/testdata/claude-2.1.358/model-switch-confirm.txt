@@ -1,0 +1,18 @@
+
+❯ What is the capital of Norway? One word, please.
+
+● Oslo
+
+✻ Baked for 1s · done 9:31 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Switch model?
+  Your next response will be slower and use more tokens
+
+  This conversation is cached for the current model.
+  Switching to Haiku 5.5 means the full history gets
+  re-read.
+
+  ❯ 1. Yes, switch to Haiku 5.5
+    2. No, go back
+
+  enter to confirm · esc to cancel

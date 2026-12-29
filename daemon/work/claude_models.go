@@ -502,20 +502,70 @@ func readClaudeTail(path string) []byte {
 	return tail
 }
 
-// ClaudePicker is Claude Code's model picker as its screen shows it.
+// ClaudePicker is Claude Code's model picker as its screen shows it: a window
+// on its list. Claude draws the rows that fit the terminal (ten at most, two
+// on a small one) and counts the others ("↑ 6 more", "↓ 10 more"); the window
+// follows the selection.
 type ClaudePicker struct {
-	// Options are the picker's labels in order.
-	Options []string
-	// Selected is the index of the highlighted option.
+	// Rows are the rows on screen, in order.
+	Rows []ClaudePickerRow
+	// Selected is the index in Rows of the highlighted row.
 	Selected int
+	// Above and Below are how many rows of the list are not on screen.
+	Above, Below int
 	// Effort is the effort level the picker shows ("" when the model has none).
 	Effort string
 	// SessionOnly is true when the picker offers its session-only key.
 	SessionOnly bool
+	// Keys is true when the line that names the picker's keys is on screen
+	// whole (a list taller than the terminal pushes its end off).
+	Keys bool
+}
+
+// ClaudePickerRow is one row of the picker.
+type ClaudePickerRow struct {
+	// Number is the row's number in the whole list, from 1; the fold's row
+	// (ClaudePickerMore) has none and is 0.
+	Number int
+	// Label is the model's label, put together again when the terminal is too
+	// narrow for it on one line.
+	Label string
+}
+
+// ClaudePickerMore is the row that folds the rest of the list away, with a
+// small triangle where the others have their number ("▸ More models"). Enter
+// on it opens the fold; it picks and saves nothing. (Read in the source of
+// Claude Code 2.1.332; no sign-in we had drew one.)
+const ClaudePickerMore = "More models"
+
+// Total is how many rows the whole list has.
+func (p ClaudePicker) Total() int { return p.Above + len(p.Rows) + p.Below }
+
+// Current is the highlighted row.
+func (p ClaudePicker) Current() ClaudePickerRow { return p.Rows[p.Selected] }
+
+// Find is the index in Rows of the row with this label, -1 when none on
+// screen has it.
+func (p ClaudePicker) Find(label string) int {
+	for i, row := range p.Rows {
+		if row.Is(label) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Is reports whether the row carries the label. White space does not count: a
+// label over several lines is broken at a space or inside a word.
+func (r ClaudePickerRow) Is(label string) bool {
+	return strings.Join(strings.Fields(r.Label), "") == strings.Join(strings.Fields(label), "")
 }
 
 var (
-	claudePickerOption = lazyre.New(`^\s*(❯)?\s*(\d+)\.\s+(.+?)(?:\s+✔)?(?:\s{2,}.*)?$`)
+	claudePickerRow    = lazyre.New(`^(\s*(❯)?\s*(\d+)\.\s+)(\S.*)$`)
+	claudePickerFold   = lazyre.New(`^\s*(❯)?\s*[▸▾]\s+More models\b`)
+	claudePickerHidden = lazyre.New(`^\s*(↑|↓) (\d+) more$`)
+	claudePickerGap    = lazyre.New(`\s{2,}`)
 	claudePickerEffort = lazyre.New(`(?i)\b([a-z]+) effort\b(?: \(default\))?.*(?:←|to adjust)`)
 )
 
@@ -532,30 +582,73 @@ func ParseClaudePicker(screen string) (ClaudePicker, bool) {
 		return ClaudePicker{}, false
 	}
 	picker := ClaudePicker{Selected: -1}
+	// column is where the labels start; a line that starts there, right under
+	// a row, goes on with that row's label (its description starts further in).
+	column, inRow, last := 0, false, 0
+	var rest []string
 	for _, line := range lines[start+1:] {
-		if match := claudePickerOption.FindStringSubmatch(line); match != nil {
-			number, _ := strconv.Atoi(match[2])
-			if number != len(picker.Options)+1 {
+		if match := claudePickerRow.FindStringSubmatch(line); match != nil {
+			number, _ := strconv.Atoi(match[3])
+			if last == 0 || number == last+1 {
+				if match[2] != "" {
+					picker.Selected = len(picker.Rows)
+				}
+				picker.Rows = append(picker.Rows, ClaudePickerRow{Number: number, Label: claudePickerLabel(match[4])})
+				column, inRow, last = len([]rune(match[1])), true, number
 				continue
 			}
+		}
+		if match := claudePickerFold.FindStringSubmatch(line); match != nil {
 			if match[1] != "" {
-				picker.Selected = len(picker.Options)
+				picker.Selected = len(picker.Rows)
 			}
-			picker.Options = append(picker.Options, strings.TrimSpace(match[3]))
+			picker.Rows = append(picker.Rows, ClaudePickerRow{Label: ClaudePickerMore})
+			inRow = false
 			continue
 		}
+		if match := claudePickerHidden.FindStringSubmatch(strings.TrimRight(line, " ")); match != nil {
+			count, _ := strconv.Atoi(match[2])
+			if match[1] == "↑" {
+				picker.Above = count
+			} else {
+				picker.Below = count
+			}
+			inRow = false
+			continue
+		}
+		text := []rune(line)
+		indent := len(text) - len([]rune(strings.TrimLeft(line, " ")))
+		if inRow && strings.TrimSpace(line) != "" && indent >= column {
+			if indent == column {
+				row := &picker.Rows[len(picker.Rows)-1]
+				row.Label = strings.TrimSpace(row.Label + " " + claudePickerLabel(string(text[column:])))
+			}
+			continue
+		}
+		inRow = false
 		if match := claudePickerEffort.FindStringSubmatch(line); match != nil {
 			picker.Effort = strings.ToLower(match[1])
 			continue
 		}
-		if strings.Contains(line, "use this session only") {
-			picker.SessionOnly = true
-		}
+		rest = append(rest, strings.Fields(line)...)
 	}
-	if len(picker.Options) == 0 || picker.Selected < 0 {
+	if len(picker.Rows) == 0 || picker.Selected < 0 {
 		return ClaudePicker{}, false
 	}
+	// The line of the keys wraps on a narrow terminal.
+	keys := strings.ToLower(strings.Join(rest, " "))
+	picker.SessionOnly = strings.Contains(keys, "use this session only")
+	picker.Keys = strings.Contains(keys, "esc to cancel")
 	return picker, true
+}
+
+// claudePickerLabel is the label at the head of a row's text: what stands
+// before the description's column, without the mark of the model in use.
+func claudePickerLabel(text string) string {
+	if gap := claudePickerGap.FindStringIndex(text); gap != nil {
+		text = text[:gap[0]]
+	}
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "✔"))
 }
 
 // ClaudePromptInput reads Claude Code's prompt on a screen: the text after
@@ -580,7 +673,9 @@ func ClaudePromptInput(screen string) (input string, prompt bool) {
 			parts = append(parts, strings.TrimSpace(next))
 		}
 		if !closed {
-			return "", false
+			// The first row of Claude's command menu, which hangs under the
+			// prompt while a command is typed: the prompt is above it.
+			continue
 		}
 		input := strings.TrimSpace(strings.Join(parts, " "))
 		if claudePromptPlaceholder.MatchString(input) {

@@ -14,7 +14,14 @@ import (
 // it left, the chat sealed it as "You chose · Waiting for your choice" (gate c,
 // held pick).
 func TestClaudeModelSwitchConfirmIsNotAPrompt(t *testing.T) {
-	raw, err := os.ReadFile("testdata/claude-2.1.332/model-switch-confirm.txt")
+	// 2.1.358 (a 60x18 terminal, 12-29) writes its footer in lower case.
+	for _, version := range []string{"claude-2.1.332", "claude-2.1.358"} {
+		t.Run(version, func(t *testing.T) { modelSwitchConfirmIsNotAPrompt(t, version) })
+	}
+}
+
+func modelSwitchConfirmIsNotAPrompt(t *testing.T, version string) {
+	raw, err := os.ReadFile("testdata/" + version + "/model-switch-confirm.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,5 +35,18 @@ func TestClaudeModelSwitchConfirmIsNotAPrompt(t *testing.T) {
 	// Nor is the Session blocked on it: its "?" line is no question to the person.
 	if state, summary := Classify(true, strings.Split(string(raw), "\n"), "claude --model haiku"); state == StateBlocked {
 		t.Fatalf("Claude's model switch confirm blocks the Session: %q", summary)
+	}
+}
+
+// The folder question of Claude Code 2.1.358, its footer in lower case, is the
+// person's to answer in Chat.
+func TestClaudeFolderTrustIsAPromptInLowerCase(t *testing.T) {
+	raw, err := os.ReadFile("testdata/claude-2.1.358/folder-trust.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signal := NewClaudeActivityAdapter().Infer(ActivityInput{Worker: Worker{Command: "claude"}, Capture: exactCaptureInfo, PaneContent: string(raw)})
+	if signal.State != StateBlocked || signal.Prompt == nil || len(signal.Prompt.Options) != 2 {
+		t.Fatalf("the folder question is not a prompt: %+v (prompt %+v)", signal, signal.Prompt)
 	}
 }
