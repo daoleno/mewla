@@ -24,20 +24,25 @@ export function BoxCat(props: {
   typing: () => boolean;
   /** The person reads back in the thread. */
   reading: () => boolean;
-  /** Something lies on the box, or a suggested message stands in it. */
-  taken: () => boolean;
 }) {
-  const pose = () => lyingPose({ state: catNow(), asks: props.asks(), typing: props.typing(), reading: props.reading(), taken: props.taken(), news: feedNew(feed()) });
+  const asking = () => props.asks() || catNow() === "attention";
+  /** It has patted the edge for what Brain asks now. */
+  const patted = signal(false);
+  effect(() => {
+    if (!asking()) patted.set(false);
+  });
+  const news = () => Boolean(feedNew(feed()));
+  const pose = () => lyingPose({ state: catNow(), asks: props.asks(), patted: patted(), typing: props.typing(), reading: props.reading(), news: news() });
   const width = LYING_CANVAS.right - LYING_CANVAS.left;
   return (
     <View testID="box-cat-row" class="w-full flex-row items-end justify-end" style={{ height: LYING.target, marginTop: LYING.height - LYING.target, zIndex: 1, overflow: "visible", pointerEvents: "box-none", paddingRight: LYING.end }}>
       {/* Pressed it gives on the edge it lies on, in the first frame. */}
-      <Button testID="box-cat" accessibilityLabel={pose() === "news" ? "Feed, something new" : "Feed"} onPress={() => openFeed()}
+      <Button testID="box-cat" accessibilityLabel={news() ? "Feed, something new" : "Feed"} onPress={() => openFeed()}
         style={{ width, height: LYING.target, overflow: "visible", transformOrigin: "50% 100%", transitionProperty: "opacity, transform", transitionDuration: motion.dur.fast, transitionTimingFunction: bezier("exit") }}
         activeStyle={{ ...PRESSED, ...(reduceMotion() ? { opacity: 0.7 } : { transform: [{ scaleX: 1.03 }, { scaleY: 0.94 }] }) }}
         class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
         <View class="absolute" style={{ left: -LYING_CANVAS.left, top: LYING.target - LYING_CANVAS.edge, width: LYING_CANVAS.width, height: LYING_CANVAS.height, pointerEvents: "none", opacity: catNow() === "offline" ? 0.5 : 1 }}>
-          <LyingSprite pose={pose} />
+          <LyingSprite pose={pose} patted={() => patted.set(true)} />
         </View>
       </Button>
     </View>
@@ -48,6 +53,8 @@ export function BoxCat(props: {
 const LOADS_MS = 400;
 /** What arrives while a thread scrolls, Android draws late and fades in, after it has said it is there. */
 const STILL_COMES_MS = 500;
+/** How long a still cat that asks is looked at. */
+const ASKS_MS = 1500;
 
 /** A picture and what it is. What was there stays under it until it is, so nothing blinks between two. */
 interface Shown {
@@ -61,7 +68,7 @@ interface Shown {
  * the last picture. Without motion (reduced motion, the app or the page away, the keyboard up, anything over the page) it is the
  * pose's still, and no clip is loaded.
  */
-function LyingSprite(props: { pose: () => LyingPose }) {
+function LyingSprite(props: { pose: () => LyingPose; patted: () => void }) {
   let key = 0;
   const shown = signal<Shown[]>([]);
   let at = untracked(props.pose);
@@ -93,14 +100,25 @@ function LyingSprite(props: { pose: () => LyingPose }) {
     });
   const still = () => {
     playing = "still";
-    show(`${at}-still`, LYING_ART[wearing]!.stills[at], (alone) => void (timer = setTimeout(alone, STILL_COMES_MS)));
+    show(`${at}-still`, LYING_ART[wearing]!.stills[at], (alone) => {
+      timer = setTimeout(() => {
+        alone();
+        // Without motion its raised paw is the pat, for as long, where the person sees it.
+        if (at === "ask" && lifecycle() === "active" && homeShown()) timer = setTimeout(props.patted, ASKS_MS);
+      }, STILL_COMES_MS);
+    });
   };
   const settle = () => {
     playing = "held";
     if (!(LYING_LOOPS as readonly string[]).includes(at) || untracked(scrolling)) return;
     const loop = at as LyingLoop;
     playing = "loop";
-    play(loop, lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : still);
+    play(loop, lyingMs(wearing, loop) * LYING_TIMES[loop], LYING_TIMES[loop] === Infinity ? undefined : () => (at === "ask" ? patted() : still()));
+  };
+  /** It patted: it reads on when there is something to read, else it goes on looking up. */
+  const patted = () => {
+    props.patted();
+    if (untracked(props.pose) === "ask") still();
   };
   const go = () => {
     // The thread began to move under the way before: this one waits until it is quiet, and the last picture stands.

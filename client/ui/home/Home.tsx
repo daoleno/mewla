@@ -707,8 +707,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
           if (item) editor.open(item);
         }}>
         {/* The cat lies on whatever is on top here, so it comes first (Labs, Feed). */}
-        <If when={cat()}><BoxCat asks={() => requestsHere().length > 0} typing={() => Boolean(props.text.text()) || keyboardFrame().height > 0} reading={props.away}
-          taken={() => Boolean(editor.edit() || changingComic() || brainAboutWork() || replyingTo() || suggested() || tools.uploads.items().length)} /></If>
+        <If when={cat()}><BoxCat asks={() => requestsHere().length > 0} typing={() => Boolean(props.text.text()) || keyboardFrame().height > 0} reading={props.away} /></If>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
         <If when={props.perch}><GlanceChipRow /></If>
         <If when={editor.edit()}><EditChip editor={editor} wide={cat()} /></If>

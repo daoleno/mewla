@@ -8,7 +8,7 @@ import drawn from "./lying.json";
  */
 export type LyingPose = "rest" | "type" | "work" | "ask" | "down" | "news";
 export type LyingWay = "rest-type" | "type-rest" | "rest-work" | "work-rest" | "rest-ask" | "ask-rest" | "work-ask" | "ask-work" | "rest-down" | "down-rest" | "down-news" | "news-down";
-/** The poses that move: asleep and at work it breathes, asking it pats the edge. The others hold the last picture of the way to them. */
+/** The poses that move: asleep and at work it breathes, asking it pats the edge, with the paper it reads and turns the page. The others hold the last picture of the way to them. */
 export type LyingLoop = "rest" | "work" | "ask" | "news";
 
 export const LYING_POSES: readonly LyingPose[] = ["rest", "type", "work", "ask", "down", "news"];
@@ -45,17 +45,18 @@ export const LYING = {
 } as const;
 
 /**
- * Its pose. Reading back comes first, so that it takes no room from what is read; then what waits for the person, then
- * Brain's work. Only a cat with nothing of Brain's to say tells of the Feed: Brain asks nothing, nobody types, and the top
- * of the box, where the paper hangs, is free (`taken`: something lies on it, or a suggested message stands in it).
+ * Its pose. Reading back comes first, so that it takes no room from what is read; then what waits for the person. While
+ * something in the Feed is unread it reads the paper, whatever Brain and the person do meanwhile (owner 12-30): a question
+ * it only taps for (`patted`: it did), then it reads on. The paper stands on the edge and covers nothing of the box.
  */
-export function lyingPose(at: { state: PetState; asks: boolean; typing: boolean; reading: boolean; taken: boolean; news: boolean }): LyingPose {
+export function lyingPose(at: { state: PetState; asks: boolean; patted: boolean; typing: boolean; reading: boolean; news: boolean }): LyingPose {
   if (at.reading) return "down";
-  if (at.asks || at.state === "attention") return "ask";
+  if ((at.asks || at.state === "attention") && !(at.news && at.patted)) return "ask";
   if (at.state === "offline" || at.state === "homeless") return "rest";
+  if (at.news) return "news";
   if (at.state !== "idle") return "work";
   if (at.typing) return "type";
-  return at.news && !at.taken ? "news" : "rest";
+  return "rest";
 }
 
 /** Asleep but for one eye: what starts with a sleeping cat starts with this one too. */

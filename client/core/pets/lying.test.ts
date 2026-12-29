@@ -4,19 +4,25 @@ import drawn from "./lying.json";
 import { LYING, LYING_CANVAS, LYING_LOOPS, LYING_POSES, LYING_WAYS, lyingEnd, lyingMs, lyingPose, lyingWays } from "./lying";
 import { PET_MANIFEST } from "./manifest";
 
-const quiet = { state: "idle", asks: false, typing: false, reading: false, taken: false, news: true } as const;
+const quiet = { state: "idle", asks: false, patted: false, typing: false, reading: false, news: true } as const;
 
 describe("the cat on the message box", () => {
-  test("something new is told in a quiet moment only; what Brain needs and does comes first, reading back before all", () => {
-    expect(lyingPose(quiet)).toBe("news");
-    expect(lyingPose({ ...quiet, news: false })).toBe("rest");
-    expect(lyingPose({ ...quiet, taken: true })).toBe("rest");
-    expect(lyingPose({ ...quiet, typing: true })).toBe("type");
-    for (const state of ["working", "delegating", "laptop", "waking"] as const) expect(lyingPose({ ...quiet, state, typing: true })).toBe("work");
-    expect(lyingPose({ ...quiet, state: "attention" })).toBe("ask");
-    expect(lyingPose({ ...quiet, state: "laptop", asks: true })).toBe("ask");
+  test("with something unread it reads on while Brain works and the person types; a question it taps for first, and reading back sinks it", () => {
+    for (const state of ["idle", "working", "delegating", "laptop", "waking"] as const) for (const typing of [false, true]) expect(lyingPose({ ...quiet, state, typing })).toBe("news");
+    for (const asks of [{ state: "attention" }, { state: "laptop", asks: true }] as const) {
+      expect(lyingPose({ ...quiet, ...asks })).toBe("ask");
+      expect(lyingPose({ ...quiet, ...asks, patted: true })).toBe("news");
+      expect(lyingPose({ ...quiet, ...asks, patted: true, news: false })).toBe("ask");
+      expect(lyingPose({ ...quiet, ...asks, reading: true })).toBe("down");
+    }
     expect(lyingPose({ ...quiet, state: "offline" })).toBe("rest");
-    expect(lyingPose({ ...quiet, state: "attention", asks: true, reading: true })).toBe("down");
+  });
+
+  test("with nothing unread it is what Brain does, then what the person does", () => {
+    const read = { ...quiet, news: false };
+    expect(lyingPose(read)).toBe("rest");
+    expect(lyingPose({ ...read, typing: true })).toBe("type");
+    for (const state of ["working", "delegating", "laptop", "waking"] as const) expect(lyingPose({ ...read, state, typing: true })).toBe("work");
   });
 
   test("every pose is reached from every other by drawn ways that follow one another", () => {

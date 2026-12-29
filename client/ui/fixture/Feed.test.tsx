@@ -21,7 +21,7 @@ const openFeed = async (app: Scene) => {
 const pull = (app: Scene) => app.drag("id:feed-list", { y: 320 });
 
 describe("the cat on the message box", () => {
-  test("a tap opens the Feed; what is new the cat has fetched and sleeps on, seen once", async () => {
+  test("a tap opens the Feed; what is new the cat has fetched and reads, seen once", async () => {
     const app = await scene();
     expect([app.shows("id:box-cat"), fetched(app), app.shows("id:home-cat")]).toEqual([true, true, false]);
     await openFeed(app);
@@ -32,17 +32,20 @@ describe("the cat on the message box", () => {
     expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app)]).toEqual([false, true, false]);
   });
 
-  test("the paper gives way to words in the box and to what Brain asks; the tap stays", async () => {
+  test("it reads on under words in the box and while Brain works; for a question it pats first, then reads on", async () => {
     const app = await scene();
     await app.type("id:composer", "And the shelf?");
-    await app.wait(200);
-    expect(fetched(app)).toBe(false);
+    await app.host.send("feed.cat", { works: true });
+    await app.waitFor("id:box-cat-news", { timeout: 6_000 });
+    await app.wait(800);
+    expect([fetched(app), app.shows("id:box-cat-news"), app.shows("id:box-cat-work")]).toEqual([true, true, false]);
     const asks = await scene({ ask: true });
-    expect([asks.shows("id:box-cat"), fetched(asks)]).toEqual([true, false]);
+    await asks.waitFor("id:box-cat-ask", { timeout: 5_000 });
+    await asks.waitFor("id:box-cat-news", { timeout: 8_000 });
     await openFeed(asks);
   });
 
-  test("the paper is not fetched over what lies on the box or stands in it, and the cat covers none of its buttons, at 320 too", async () => {
+  test("it reads on whatever lies on the box or stands in it, and covers none of its buttons, at 320 too", async () => {
     const app = await scene({}, [], {}, 320, {
       "files.pick": () => [1, 2, 3, 4].map((n) => ({ uri: `content://picker/plan${n}.pdf`, name: `plan ${n}.pdf`, mimeType: "application/pdf", size: 2048 })),
       "files.upload": ({ fileUri }: { fileUri: string }) => ({ status: 200, body: JSON.stringify({ path: `/state/uploads/${fileUri.split("/").at(-1)}`, name: "plan.pdf" }) }),
@@ -56,7 +59,7 @@ describe("the cat on the message box", () => {
     for (const [lies, close] of [["quote", "id:composer-quote-remove"], ["work", "id:about-work-remove"]] as const) {
       await app.host.send("feed.cat", { lies });
       await app.wait(300);
-      expect([lies, fetched(app)]).toEqual([lies, false]);
+      expect([lies, fetched(app)]).toEqual([lies, true]);
       clear(close);
     }
     await app.host.send("feed.cat", { lies: "nothing" });
@@ -67,7 +70,7 @@ describe("the cat on the message box", () => {
     await app.wait(300);
     await app.press("id:attach-files");
     await app.waitFor("id:attachment-state-ready", { timeout: 5_000 });
-    expect(fetched(app)).toBe(false);
+    expect(fetched(app)).toBe(true);
     clear("id:composer-field");
   });
 
@@ -93,6 +96,10 @@ describe("the cat on the message box", () => {
     const calm = await open("./FeedApp.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true, host: phoneHost({}, { "app.feedAsked": () => null }) });
     await calm.waitFor("id:box-cat-news-still", { timeout: 10_000 });
     await calm.host.send("feed.cat", { works: true });
+    await calm.wait(1_200);
+    expect(calm.shows("id:box-cat-news-still")).toBe(true);
+    await openFeed(calm);
+    await calm.press("id:page-back");
     await calm.waitFor("id:box-cat-work-still", { timeout: 3_000 });
     expect(["news", "work", "rest-work", "news-down"].some((clip) => calm.shows(`id:box-cat-${clip}`))).toBe(false);
   });
