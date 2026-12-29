@@ -44,16 +44,49 @@ type Card struct {
 	// from; Retold says that URL itself is such a page, no first source found.
 	Via    string `json:"via,omitempty"`
 	Retold bool   `json:"retold,omitempty"`
-	// Picture is the page's own picture, a file under Dir; Width and Height are its size.
-	Picture string `json:"picture,omitempty"`
-	Width   int    `json:"width,omitempty"`
-	Height  int    `json:"height,omitempty"`
+	// Picture is the page's own picture, a file under Dir; Width and Height are
+	// its size. More are the others of its page, best first; Film is a video of
+	// it, which stands before them all.
+	Picture string    `json:"picture,omitempty"`
+	Width   int       `json:"width,omitempty"`
+	Height  int       `json:"height,omitempty"`
+	More    []Picture `json:"more,omitempty"`
+	Film    *CardFilm `json:"film,omitempty"`
 
-	// What the person did with it.
+	// What the person did with it. ReadAt is when it was first before them long
+	// enough to be read, or they did something with it.
+	ReadAt      *time.Time `json:"read_at,omitempty"`
 	OpenedAt    *time.Time `json:"opened_at,omitempty"`
 	DiscussedAt *time.Time `json:"discussed_at,omitempty"`
 	SavedAt     *time.Time `json:"saved_at,omitempty"`
 	LessAt      *time.Time `json:"less_at,omitempty"`
+}
+
+// Picture is one of a card's pictures, a file under Dir.
+type Picture struct {
+	File   string `json:"file"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// CardFilm is a page's video on its card, with its still.
+type CardFilm struct {
+	Film
+	Still Picture `json:"still"`
+}
+
+// files are a card's under Dir.
+func (c Card) files() (out []string) {
+	if c.Picture != "" {
+		out = append(out, c.Picture)
+	}
+	for _, one := range c.More {
+		out = append(out, one.File)
+	}
+	if c.Film != nil {
+		out = append(out, c.Film.Still.File)
+	}
+	return out
 }
 
 // Round is one making of cards.
@@ -181,6 +214,8 @@ type state struct {
 	Tried *time.Time `json:"tried,omitempty"`
 	Alone bool       `json:"alone,omitempty"`
 	Here  *time.Time `json:"here,omitempty"`
+	// Reads: every card says for itself whether it was read (Card.ReadAt).
+	Reads bool `json:"reads,omitempty"`
 }
 
 // Lost is the cost of a round that was given up.
@@ -218,12 +253,25 @@ func (s *Store) read() (state, error) {
 	var kept state
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
+		kept.Reads = true
 		return kept, nil
 	}
 	if err != nil {
 		return kept, err
 	}
-	return kept, json.Unmarshal(raw, &kept)
+	if err := json.Unmarshal(raw, &kept); err != nil || kept.Reads {
+		return kept, err
+	}
+	// From before each card had its own: a round looked at was read.
+	for r := range kept.Rounds {
+		for c := range kept.Rounds[r].Cards {
+			if card := &kept.Rounds[r].Cards[c]; card.ReadAt == nil {
+				card.ReadAt = kept.Rounds[r].SeenAt
+			}
+		}
+	}
+	kept.Reads = true
+	return kept, nil
 }
 
 // change alters what is kept. An unreadable file is an error, never a fresh start over it.
@@ -323,6 +371,9 @@ func (s *Store) Did(id, what string, at time.Time) error {
 				if card.ID != id {
 					continue
 				}
+				if card.ReadAt == nil {
+					card.ReadAt = &at
+				}
 				switch what {
 				case DidOpen:
 					card.OpenedAt = &at
@@ -352,6 +403,20 @@ func (s *Store) Seen(id string, at time.Time) error {
 		for r := range kept.Rounds {
 			if kept.Rounds[r].ID == id && kept.Rounds[r].SeenAt == nil {
 				kept.Rounds[r].SeenAt = &at
+			}
+		}
+		return nil
+	})
+}
+
+// Read notes that the person had these cards before them.
+func (s *Store) Read(ids []string, at time.Time) error {
+	return s.change(func(kept *state) error {
+		for r := range kept.Rounds {
+			for c := range kept.Rounds[r].Cards {
+				if card := &kept.Rounds[r].Cards[c]; card.ReadAt == nil && slices.Contains(ids, card.ID) {
+					card.ReadAt = &at
+				}
 			}
 		}
 		return nil
@@ -443,8 +508,8 @@ func (s *Store) Keep(round Round) error {
 // forget deletes the pictures of cards that are not kept.
 func (s *Store) forget(cards []Card) {
 	for _, card := range cards {
-		if card.Picture != "" {
-			_ = os.Remove(filepath.Join(s.Dir, filepath.Base(card.Picture)))
+		for _, file := range card.files() {
+			_ = os.Remove(filepath.Join(s.Dir, filepath.Base(file)))
 		}
 	}
 }

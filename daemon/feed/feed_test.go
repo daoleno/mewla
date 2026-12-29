@@ -821,3 +821,44 @@ func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
 		}
 	}
 }
+
+// What was looked at before each card had a record of its own was read; from
+// then on a card is read when it was before them, or they did something with it.
+func TestEachCardSaysWhetherItWasRead(t *testing.T) {
+	r := newRig(t)
+	old := `{"enabled":true,"rounds":[{"id":"r1","made_at":"2030-03-05T06:00:00Z","seen_at":"2030-03-05T07:00:00Z","cards":[{"id":"a","headline":"A","url":"https://a.example/","source":"a.example","published":"2030-03-05"}]},` +
+		`{"id":"r2","made_at":"2030-03-05T11:00:00Z","cards":[{"id":"b","headline":"B","url":"https://b.example/","source":"b.example","published":"2030-03-05"},{"id":"c","headline":"C","url":"https://c.example/","source":"c.example","published":"2030-03-05"},{"id":"d","headline":"D","url":"https://d.example/","source":"d.example","published":"2030-03-05"}]}]}`
+	if err := os.MkdirAll(r.Store.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.Store.path(), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		view, err := r.View()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out string
+		for _, round := range view.Rounds {
+			for _, card := range round.Cards {
+				if card.Read {
+					out += card.ID
+				}
+			}
+		}
+		return out
+	}
+	if got := read(); got != "a" {
+		t.Errorf("before: %q", got)
+	}
+	_ = r.Store.Seen("r2", noon)
+	if got := read(); got != "a" {
+		t.Errorf("a round looked at is not all of it read: %q", got)
+	}
+	_ = r.Store.Read([]string{"b", "gone"}, noon)
+	_ = r.Store.Did("d", DidOpen, noon)
+	if got := read(); got != "bda" {
+		t.Errorf("then: %q", got)
+	}
+}

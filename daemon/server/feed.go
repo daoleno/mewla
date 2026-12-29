@@ -16,6 +16,7 @@ type Feed interface {
 	Set(on bool) error
 	Again() error
 	Seen(round string) error
+	Read(cards []string) error
 	Did(card, what string) error
 	Say(text, instead string) error
 	// Discuss frames a message about a card for Brain, with the card's headline.
@@ -35,14 +36,15 @@ const (
 )
 
 type feedRequest struct {
-	// Action is "set" (Enabled), "again" (a round now), "seen" (Round), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
-	Action  string `json:"action"`
-	Enabled *bool  `json:"enabled,omitempty"`
-	Round   string `json:"round,omitempty"`
-	Card    string `json:"card,omitempty"`
-	Did     string `json:"did,omitempty"`
-	Text    string `json:"text,omitempty"`
-	At      string `json:"at,omitempty"`
+	// Action is "set" (Enabled), "again" (a round now), "seen" (Round), "read" (Cards), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
+	Action  string   `json:"action"`
+	Enabled *bool    `json:"enabled,omitempty"`
+	Round   string   `json:"round,omitempty"`
+	Cards   []string `json:"cards,omitempty"`
+	Card    string   `json:"card,omitempty"`
+	Did     string   `json:"did,omitempty"`
+	Text    string   `json:"text,omitempty"`
+	At      string   `json:"at,omitempty"`
 }
 
 // handleFeed is the person's feed (daemon/feed): GET reads it, POST does one
@@ -79,8 +81,8 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "feed unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	// Each but these two is something the person did: the app tells a round seen by itself.
-	if request.Action != "" && request.Action != "seen" && s.personHook != nil {
+	// Each but these is something the person did: the app tells a round seen and cards read by itself.
+	if request.Action != "" && request.Action != "seen" && request.Action != "read" && s.personHook != nil {
 		s.personHook()
 	}
 	var err error
@@ -100,6 +102,8 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		err = s.feed.Again()
 	case "seen":
 		err = s.feed.Seen(request.Round)
+	case "read":
+		err = s.feed.Read(request.Cards)
 	case "card":
 		err = s.feed.Did(request.Card, request.Did)
 	case "say":
@@ -110,7 +114,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
 	}
-	if err == nil && (request.Action == "seen" || request.Action == "card") {
+	if err == nil && (request.Action == "seen" || request.Action == "read" || request.Action == "card") {
 		// The app shows it already: the whole stream again would be hundreds of kilobytes for a tap.
 		s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{"ok": true})
 		return

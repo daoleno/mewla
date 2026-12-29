@@ -52,12 +52,11 @@ func TestOnlyAPictureThatShowsSomethingIsKept(t *testing.T) {
 		}
 		return out.Bytes()
 	}
-	store := &Store{Dir: t.TempDir()}
-	if file, width, height, ok := store.keepPicture("fc-1", draw(1600, 800, true)); !ok || width != 2*height || !strings.HasPrefix(file, "fc-1.") {
-		t.Errorf("%q %dx%d %v", file, width, height, ok)
+	if fit, _ := fitPicture(draw(1600, 800, true), pictureLeast, pictureEdge); fit.width != 2*fit.height || fit.kind == "" {
+		t.Errorf("%dx%d", fit.width, fit.height)
 	}
 	for name, raw := range map[string][]byte{"an avatar": draw(200, 200, true), "a logo on a ground": draw(1200, 630, false), "no picture": []byte("<html>"), "none": nil} {
-		if _, _, _, ok := store.keepPicture("fc-2", raw); ok {
+		if _, ok := fitPicture(raw, pictureLeast, pictureEdge); ok {
 			t.Errorf("%s was kept", name)
 		}
 	}
