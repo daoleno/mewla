@@ -177,6 +177,7 @@ type Service struct {
 	// nothing (person_message.go).
 	personHold func(sessionID string) string
 	settle     settler
+	kinds      kindRetry
 	progress   progressJudge
 	// watchJudgeDay reports Watch's last 24 hours for the context; nil
 	// without Watch.
@@ -801,7 +802,7 @@ func (s *Service) bootedAt() time.Time {
 }
 
 func NewService(store *Store, watcher Watcher, execs *work.ExecutorConfig) *Service {
-	return &Service{
+	service := &Service{
 		store:              store,
 		watcher:            watcher,
 		execs:              execs,
@@ -810,6 +811,11 @@ func NewService(store *Store, watcher Watcher, execs *work.ExecutorConfig) *Serv
 		grantWake:          make(chan struct{}, 1),
 		afterGrace:         func(run func()) { time.AfterFunc(reactionGrace, run) },
 	}
+	if store != nil {
+		service.settle.restore(store.loadJudgeRetry(closureJudge))
+		service.kinds.retry = store.loadJudgeRetry(kindsJudge)
+	}
+	return service
 }
 
 // RunLifecycleScheduler owns durable retry and claim-expiry timing for the
@@ -1390,6 +1396,9 @@ func (s *Service) setHostExecutor(executorID string, explicit bool) (Snapshot, e
 		return Snapshot{}, err
 	}
 	s.noteHostChosen()
+	if explicit {
+		s.retryJudgesNow()
+	}
 	// The new Host's first activation carries the conversation (see
 	// hostBootstrapPrompt), so there is no second send to wait for or lose.
 	return s.EnsureHostSnapshot()
@@ -3228,6 +3237,9 @@ func (s *Service) AdmitHostUserInput(prepared BrainInputAdmission) error {
 	if err != nil {
 		s.dispatchMu.Unlock()
 		return err
+	}
+	if personAdmission(accepted) {
+		s.retryJudgesNow()
 	}
 	if _, dispatchErr := s.reconcileHostLaneLocked(); dispatchErr != nil {
 		// Acceptance is already durable; the lane re-drive is background work

@@ -1,10 +1,12 @@
 package brain
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,15 +40,23 @@ import (
 // with something that is not a verdict) simply stays visible and is judged
 // again later. A failed judgment is not a decision. Only a Host agent that has
 // no judge at all (ErrNoJudge) keeps AGENTS.md's promise without one.
+//
+// A failed call may have been paid for, and nobody may be there, so each one
+// waits longer than the last (ten minutes, doubling, at most idleRetryMax),
+// counted twice: for all Works, because they share the route, and
+// for the Work that failed, so one that can never be judged does not keep the
+// others from being asked. A success, a change to the Work, the person writing
+// to Brain, choosing another agent or the provider answering again ends the wait
+// (retryJudgesNow). The counts are kept over restarts (judge_retry.go).
 const (
 	// settleDebounce keeps a Work Brain just created or just answered from
 	// being judged before its next step starts. It is plumbing, not a decision.
 	settleDebounce = 3 * time.Minute
 	// judgeTimeout bounds one model call.
 	judgeTimeout = 90 * time.Second
-	// judgeRetryAfter is how long one failed model call stands for every
-	// Work before the judge is asked again.
-	judgeRetryAfter = 10 * time.Minute
+	// judgeRetryAfter is the shortest time between a failed model call and
+	// the next one.
+	judgeRetryAfter = progressRetryAfter
 	// keptRejudgeAfter is the longest a keep verdict stands without a new
 	// judgment. It never closes the Work by itself.
 	keptRejudgeAfter = 24 * time.Hour
@@ -79,10 +89,36 @@ type WorkJudge interface {
 type settler struct {
 	mu      sync.Mutex
 	running bool
-	// unavailableUntil and cause are the newest judge failure, which stands
-	// for every Work until the retry.
-	unavailableUntil time.Time
+	// cause is the newest judge failure, at failedAt; it stands for every
+	// Work until unavailableUntil. retry is the failed model calls.
 	cause            error
+	failedAt         time.Time
+	unavailableUntil time.Time
+	retry            judgeRetry
+}
+
+// restore takes up the failed calls kept before a restart.
+func (t *settler) restore(retry judgeRetry) {
+	t.retry = retry
+	if retry.Failures > 0 {
+		t.failedAt, t.unavailableUntil = retry.At, retry.At.Add(retry.wait())
+	}
+}
+
+// retryJudgesNow ends the waits that failed model calls left: the person did
+// something, or the provider answers again. The closure judge still lets
+// judgeRetryAfter pass since its last failed call.
+func (s *Service) retryJudgesNow() {
+	s.settle.mu.Lock()
+	if s.settle.retry.Failures > 0 || len(s.settle.retry.Works) > 0 {
+		s.settle.retry = judgeRetry{}
+		s.store.saveJudgeRetry(closureJudge, s.settle.retry)
+	}
+	if soonest := s.settle.failedAt.Add(judgeRetryAfter); soonest.Before(s.settle.unavailableUntil) {
+		s.settle.unavailableUntil = soonest
+	}
+	s.settle.mu.Unlock()
+	s.kinds.reset(s.store)
 }
 
 // HostExecutor is the agent Brain's Host runs on.
@@ -130,6 +166,15 @@ func (s *Service) screenOpenOn(item Work) bool {
 	return false
 }
 
+// quietSince is when a Work last changed: Brain's handling of its result
+// ending, else its lifecycle state.
+func quietSince(st *lifecycle.State) time.Time {
+	if review := st.Review; review != nil && review.Handler != nil && review.Handler.EndedAt != nil {
+		return *review.Handler.EndedAt
+	}
+	return st.UpdatedAt
+}
+
 // settleCandidate is the fact check: nothing live remains on the Work.
 func settleCandidate(item Work, st *lifecycle.State, now time.Time) bool {
 	if st == nil || st.Status.Terminal() || item.Status == WorkDone || item.Status == WorkCancelled {
@@ -138,15 +183,13 @@ func settleCandidate(item Work, st *lifecycle.State, now time.Time) bool {
 	if st.Attempt != nil || st.Wake != nil || strings.TrimSpace(item.Question) != "" || st.ActiveAdmission() != nil {
 		return false
 	}
-	quiet := st.UpdatedAt
 	if review := st.Review; review != nil {
 		handler := review.Handler
 		if handler == nil || handler.DeliveredAt == nil || handler.EndedAt == nil {
 			return false // undelivered, claimed, or Brain is reading it now
 		}
-		quiet = *handler.EndedAt
 	}
-	return now.Sub(quiet) >= settleDebounce
+	return now.Sub(quietSince(st)) >= settleDebounce
 }
 
 // settleWorkLocked runs at the start of each Host lane pass. It releases
@@ -207,7 +250,7 @@ func (s *Service) settleCandidates() ([]settleItem, error) {
 		if settleCandidate(item, st, now) && !s.screenOpenOn(item) && !s.keptStillHolds(item, st, now) && !s.personMessageUnanswered(item, now) {
 			// settleCandidate admits an open review only once Brain's handling
 			// of it ended: Brain has read that result.
-			candidate := settleItem{work: item, revision: st.Revision, readResult: st.Review != nil}
+			candidate := settleItem{work: item, revision: st.Revision, changed: quietSince(st), readResult: st.Review != nil}
 			if st.Review != nil {
 				candidate.namedWaitSince = s.store.namedWaitSince(item.ID, st.Review.OpenedAt)
 			}
@@ -219,7 +262,8 @@ func (s *Service) settleCandidates() ([]settleItem, error) {
 
 type settleItem struct {
 	work     Work
-	revision uint64 // lifecycle revision the judgment answers
+	revision uint64    // lifecycle revision the judgment answers
+	changed  time.Time // quietSince
 	// readResult: Brain's handling of a delivered result ended and nothing is
 	// pending, which is what AGENTS.md promises closes the Work.
 	readResult bool
@@ -275,25 +319,38 @@ func mentionsWork(body string, item Work) bool {
 	return len([]rune(title)) >= 6 && strings.Contains(body, title)
 }
 
+// failureKey names the Work as it stands: once it changes, earlier failures
+// are not about it.
+func (c settleItem) failureKey() string { return fmt.Sprintf("%s@%d", c.work.ID, c.revision) }
+
 func (s *Service) judgeCandidates(candidates []settleItem) {
 	defer func() {
 		s.settle.mu.Lock()
 		s.settle.running = false
 		s.settle.mu.Unlock()
 	}()
+	// Those that failed least go first.
+	s.settle.mu.Lock()
+	slices.SortStableFunc(candidates, func(a, b settleItem) int {
+		return cmp.Compare(s.settle.retry.Works[a.failureKey()].Count, s.settle.retry.Works[b.failureKey()].Count)
+	})
+	s.settle.mu.Unlock()
 	for _, candidate := range candidates {
 		s.judgeOne(candidate)
 	}
 }
 
 func (s *Service) judgeOne(candidate settleItem) {
-	item := candidate.work
+	item, key, now := candidate.work, candidate.failureKey(), s.nowUTC()
 	s.settle.mu.Lock()
-	unavailableUntil, cause := s.settle.unavailableUntil, s.settle.cause
+	// One failure stands for every Work until the retry: the same route would
+	// refuse each of them again. A Work that changed since is asked as soon as
+	// judgeRetryAfter has passed.
+	soonest := s.settle.failedAt.Add(judgeRetryAfter)
+	stands := now.Before(s.settle.unavailableUntil) && (now.Before(soonest) || !candidate.changed.After(s.settle.failedAt))
+	waiting, cause := s.settle.retry.Works.waitingUpTo(key, now, idleRetryMax), s.settle.cause
 	s.settle.mu.Unlock()
-	if s.nowUTC().Before(unavailableUntil) {
-		// One failure stands for every Work until the retry: the same route
-		// would refuse each of them again.
+	if stands || waiting {
 		s.settleWithoutJudge(candidate, cause)
 		return
 	}
@@ -302,13 +359,31 @@ func (s *Service) judgeOne(candidate settleItem) {
 	defer cancel()
 	verdict, err := s.judge.Judge(ctx, s.settleBrief(item))
 	if err != nil {
-		logger.Warn("closure judge could not answer", applog.Work(item.ID), "retry_in", judgeRetryAfter, applog.Err(err))
+		wait := judgeRetryAfter
 		s.settle.mu.Lock()
-		s.settle.unavailableUntil, s.settle.cause = s.nowUTC().Add(judgeRetryAfter), err
+		s.settle.failedAt, s.settle.cause = s.nowUTC(), err
+		// A Host agent with no judge made no call: nothing to hold back.
+		if !errors.Is(err, ErrNoJudge) {
+			retry := &s.settle.retry
+			retry.Failures, retry.At = retry.Failures+1, s.settle.failedAt
+			retry.Works = retry.Works.note(key, retry.At)
+			wait = retry.wait()
+			s.store.saveJudgeRetry(closureJudge, *retry)
+		}
+		s.settle.unavailableUntil = s.settle.failedAt.Add(wait)
 		s.settle.mu.Unlock()
+		logger.Warn("closure judge could not answer", applog.Work(item.ID), "retry_in", wait, applog.Err(err))
 		s.settleWithoutJudge(candidate, err)
 		return
 	}
+	s.settle.mu.Lock()
+	s.settle.unavailableUntil, s.settle.cause = time.Time{}, nil
+	if _, failed := s.settle.retry.Works[key]; failed || s.settle.retry.Failures > 0 {
+		s.settle.retry.Failures = 0
+		delete(s.settle.retry.Works, key)
+		s.store.saveJudgeRetry(closureJudge, s.settle.retry)
+	}
+	s.settle.mu.Unlock()
 	reason := strings.TrimSpace(verdict.Reason)
 	if reason == "" {
 		reason = "Judged by the runtime."
@@ -334,7 +409,7 @@ func (s *Service) judgeOne(candidate settleItem) {
 // question or prompt left, is accepted. A judge that exists but failed (the
 // provider refused or rate limited it, it timed out or was killed, its reply
 // was not a verdict) decides nothing: every Work stays as it is, shows in
-// Brain's stale list, and is judged again after judgeRetryAfter. A provider
+// Brain's stale list, and is judged again after the wait. A provider
 // outage therefore never closes Work or reclaims its Sessions.
 func (s *Service) settleWithoutJudge(candidate settleItem, cause error) {
 	if !errors.Is(cause, ErrNoJudge) {

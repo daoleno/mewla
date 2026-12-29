@@ -1019,7 +1019,14 @@ no-owner list, and the stale sweep and the closure judge skip it.
 **When the judge cannot answer** (the route refuses it, it is killed, rate
 limited or times out, or its reply is not a verdict), nothing is decided: every
 Work stays as it is, shows in the stale list below, and is judged again after
-the retry. A failed judgment is not a verdict, and before 11-21 this fallback
+a wait that grows with each failure in a row: ten minutes, doubling, at most a
+week, both for all Works (they share the route) and for the Work that failed, so
+one that can never be judged does not hold up the others. A Work that changes
+is asked again after ten minutes. A success, a message of yours to Brain,
+choosing Brain's agent or the provider answering again ends the wait; a restart
+of the daemon does not. The judge that sorts Works by kind for Stats waits the
+same way, and a Work it gave no kind is not asked about again until its title
+or brief changes. A failed judgment is not a verdict, and before 11-21 this fallback
 closed every Work whose result Brain "read" during a provider outage, and
 reclaimed their Sessions. Only a Host agent with no judge at all (the headless
 judge runs Claude Code; a codex or pi Host has none) keeps AGENTS.md's promise

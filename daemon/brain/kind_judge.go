@@ -2,12 +2,14 @@ package brain
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -17,6 +19,12 @@ import (
 // 12-06). The model reads each Work's title and brief once and names one kind;
 // the person may correct it (SetWorkShown with ShownKind), and a kind the
 // person set is never written again. No keyword table decides it.
+//
+// A Work the model gave no kind is not asked about again until the question
+// changes (its title or brief): no answer is an answer. A call that failed
+// waits longer each time in a row (ten minutes, doubling, at most
+// idleRetryMax, kept over restarts), until one succeeds, the person writes to
+// Brain or chooses its agent, or the provider answers again.
 
 // WorkKinds are the kinds a Work can be, in the order Stats lists them when
 // they tie.
@@ -76,12 +84,41 @@ func (s *Service) RunKindJudge(ctx context.Context) {
 	}
 }
 
+// kindRetry holds the kind judge back after failed calls. Every batch takes
+// the same route, so one count stands for all.
+type kindRetry struct {
+	mu    sync.Mutex
+	retry judgeRetry
+}
+
+func (r *kindRetry) waiting(now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.retry.Failures > 0 && now.Sub(r.retry.At) < r.retry.wait()
+}
+
+func (r *kindRetry) failed(store *Store, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.retry.Failures, r.retry.At = r.retry.Failures+1, now
+	store.saveJudgeRetry(kindsJudge, r.retry)
+}
+
+func (r *kindRetry) reset(store *Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.retry.Failures > 0 {
+		r.retry = judgeRetry{}
+		store.saveJudgeRetry(kindsJudge, r.retry)
+	}
+}
+
 // judgeKinds names the kind of one batch of Works and reports how many.
 func (s *Service) judgeKinds(ctx context.Context) (int, error) {
 	s.progress.mu.Lock()
 	ask := s.progress.ask
 	s.progress.mu.Unlock()
-	if ask == nil {
+	if ask == nil || s.kinds.waiting(s.nowUTC()) {
 		return 0, nil
 	}
 	items, err := s.store.ListWork()
@@ -95,19 +132,32 @@ func (s *Service) judgeKinds(ctx context.Context) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, kindJudgeTimeout)
 	defer cancel()
 	raw, _, err := ask(ctx, kindInstructions, kindBrief(batch), kindSchema)
+	var kinds map[string]string
+	if err == nil {
+		kinds, err = parseKinds(raw, batch)
+	}
+	if err == nil {
+		unanswered := map[string]string{}
+		for _, item := range batch {
+			if kinds[item.ID] == "" {
+				unanswered[item.ID] = kindQuestion(item)
+			}
+		}
+		// An answer that cannot be saved would be asked for again, so it
+		// waits like a failed call.
+		err = s.store.applyWorkKinds(kinds, unanswered)
+	}
 	if err != nil {
+		s.kinds.failed(s.store, s.nowUTC())
 		return 0, err
 	}
-	kinds, err := parseKinds(raw, batch)
-	if err != nil {
-		return 0, err
-	}
-	return len(kinds), s.store.applyWorkKinds(kinds)
+	s.kinds.reset(s.store)
+	return len(kinds), nil
 }
 
 // worksWithoutKind lists the Works the judge has yet to name, newest first:
 // those changed within kindJudgeSince that neither the judge nor the person
-// gave a kind.
+// gave a kind, and that were not already asked about as they read now.
 func worksWithoutKind(items []Work, now time.Time, limit int) []Work {
 	var out []Work
 	for _, item := range items {
@@ -115,6 +165,9 @@ func worksWithoutKind(items []Work, now time.Time, limit int) []Work {
 			continue
 		}
 		if now.Sub(item.UpdatedAt) > kindJudgeSince {
+			continue
+		}
+		if item.Shown != nil && item.Shown.KindAsked != "" && item.Shown.KindAsked == kindQuestion(item) {
 			continue
 		}
 		out = append(out, item)
@@ -130,17 +183,28 @@ func kindBrief(items []Work) string {
 	var b strings.Builder
 	b.WriteString("Works:\n")
 	for _, item := range items {
-		title := item.Title
-		if item.Shown != nil && item.Shown.Title != "" {
-			title = item.Shown.Title
-		}
-		brief := strings.Join(strings.Fields(PersonBrief(item.Objective)), " ")
-		if runes := []rune(brief); len(runes) > kindBriefRunes {
-			brief = string(runes[:kindBriefRunes]) + "…"
-		}
-		fmt.Fprintf(&b, "- id %s: %s — %s\n", item.ID, strings.TrimSpace(title), brief)
+		fmt.Fprintf(&b, "- id %s: %s\n", item.ID, kindText(item))
 	}
 	return b.String()
+}
+
+// kindText is what the judge reads of one Work.
+func kindText(item Work) string {
+	title := item.Title
+	if item.Shown != nil && item.Shown.Title != "" {
+		title = item.Shown.Title
+	}
+	brief := strings.Join(strings.Fields(PersonBrief(item.Objective)), " ")
+	if runes := []rune(brief); len(runes) > kindBriefRunes {
+		brief = string(runes[:kindBriefRunes]) + "…"
+	}
+	return strings.TrimSpace(title) + " — " + brief
+}
+
+// kindQuestion names the question asked about a Work (WorkShown.KindAsked).
+func kindQuestion(item Work) string {
+	sum := sha256.Sum256([]byte(kindText(item)))
+	return fmt.Sprintf("%x", sum[:8])
 }
 
 // parseKinds reads the judge's answer, keeping a known kind for each id it
@@ -154,6 +218,9 @@ func parseKinds(raw json.RawMessage, asked []Work) (map[string]string, error) {
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		return nil, fmt.Errorf("kind judge answer: %w", err)
+	}
+	if answer.Kinds == nil {
+		return nil, errors.New("kind judge answer has no kinds")
 	}
 	wanted := map[string]bool{}
 	for _, item := range asked {
@@ -169,11 +236,11 @@ func parseKinds(raw json.RawMessage, asked []Work) (map[string]string, error) {
 	return out, nil
 }
 
-// applyWorkKinds writes the judge's kinds in one write, leaving a kind the
-// person set alone. Kind is presentation state, read by Stats at its next
-// refresh: nothing is broadcast.
-func (s *Store) applyWorkKinds(kinds map[string]string) error {
-	if len(kinds) == 0 {
+// applyWorkKinds writes the judge's kinds, and the questions it gave no kind
+// for, in one write, leaving a kind the person set alone. Kind is presentation
+// state, read by Stats at its next refresh: nothing is broadcast.
+func (s *Store) applyWorkKinds(kinds, unanswered map[string]string) error {
+	if len(kinds) == 0 && len(unanswered) == 0 {
 		return nil
 	}
 	s.mu.Lock()
@@ -183,22 +250,32 @@ func (s *Store) applyWorkKinds(kinds map[string]string) error {
 		return err
 	}
 	changed := false
-	for id, kind := range kinds {
+	write := func(id string, set func(*WorkShown)) {
 		index := workIndex(database.BrainWork, id)
 		if index < 0 {
-			continue
+			return
 		}
 		item := &database.BrainWork[index]
 		shown := WorkShown{}
 		if item.Shown != nil {
 			shown = *cloneWorkShown(item.Shown)
 		}
-		if slices.Contains(shown.ByPerson, string(ShownKind)) || shown.Kind == kind {
-			continue
+		if slices.Contains(shown.ByPerson, string(ShownKind)) {
+			return
 		}
-		shown.Kind = kind
+		kind, asked := shown.Kind, shown.KindAsked
+		set(&shown)
+		if shown.Kind == kind && shown.KindAsked == asked {
+			return
+		}
 		item.Shown = &shown
 		changed = true
+	}
+	for id, kind := range kinds {
+		write(id, func(shown *WorkShown) { shown.Kind, shown.KindAsked = kind, "" })
+	}
+	for id, question := range unanswered {
+		write(id, func(shown *WorkShown) { shown.KindAsked = question })
 	}
 	if !changed {
 		return nil

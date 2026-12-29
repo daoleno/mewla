@@ -158,6 +158,8 @@ func (s *Service) SelectHostExecutor(executorID string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	s.noteHostChosen()
+	// Another agent is another route for the closure and kind judges.
+	s.retryJudgesNow()
 	return s.ProjectionSnapshot()
 }
 

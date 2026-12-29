@@ -282,7 +282,7 @@ func (s *Service) retryUnread(items []Work) {
 	p.mu.Lock()
 	var due []string
 	for workID, failure := range p.unread {
-		if now.Sub(failure.at) >= unreadRetryWait(failure.count) {
+		if now.Sub(failure.At) >= unreadRetryWait(failure.Count) {
 			due = append(due, workID)
 		}
 	}
