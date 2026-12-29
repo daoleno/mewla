@@ -28,6 +28,11 @@ export interface SocketLike {
 export interface LinkTunnels {
   start(key: string, host: string, port: number, pin: string, mode: "measure" | "on-demand"): Promise<{ port: number; rttMs: number }>;
   stop(key: string): Promise<void>;
+  /**
+   * The pin of whoever answers TLS 1.3 at host:port, empty when what answers takes none; rejects when nothing answers.
+   * Proves nothing by itself (core/link/addressPin.ts). Absent where the host has no such call.
+   */
+  peek?(host: string, port: number): Promise<string>;
   /** What a tunnel saw, for a pairing that did not finish; empty where there is nothing to say. */
   events(key: string): Promise<string[]>;
 }

@@ -15,7 +15,7 @@ import {
   pairingNetworkError,
   PairingUnreachableError,
 } from "./pairing";
-import { pairingAddressTunnel, pinnedAddress } from "./link/addressPin";
+import { pairingAddressTunnel, pinnedAddress, shownKeyAt } from "./link/addressPin";
 import { addressPin, normalizeServerURL, type ServerTransportKind, type StoredServerInput } from "./storedServerContract";
 
 /** Whether an opened link is a pairing code, also one that expired: it goes to pairing, which says why. */
@@ -213,7 +213,9 @@ export async function pairWith(payload: ConnectionImportPayload, onProgress?: (m
   const pin = codeAddressPin(payload);
   let tunnel: Awaited<ReturnType<typeof pairingAddressTunnel>> | null = null;
   try {
-    tunnel = pin ? await pairingAddressTunnel(payload.url, pin) : null;
+    const key = pin || (await shownKeyAt(payload.url));
+    // A key only shown carries this request where it works; the first connection proves it or goes without.
+    tunnel = key ? await pairingAddressTunnel(payload.url, key).catch((error) => { if (pin) throw error; return null; }) : null;
   } catch (error) {
     throw pairingNetworkError(payload.url, error);
   }

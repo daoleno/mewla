@@ -1,4 +1,6 @@
-import { normalizeDaemonId, normalizePublicKeyHex } from "../deviceAuthContract";
+import { buildAuthorizationHeader } from "../auth";
+import { newChallenge, PROBE_CHALLENGE_PURPOSE, proofAnswers } from "../daemonProof";
+import { deviceBinding, normalizeDaemonId, normalizePublicKeyHex } from "../deviceAuthContract";
 import { platform } from "../platform";
 import { verifyTransportKeySignature } from "../protocolCrypto";
 import { addressPin, plainAddress, type StoredServer } from "../storedServerContract";
@@ -8,7 +10,8 @@ import { verifiedRoutePin } from "./routeUpgrade";
  * A computer paired at a plain address (`mewla --lan`: http:// on a home network or Tailscale), reached encrypted: its
  * port takes TLS with its transport key beside plain HTTP (daemon/server/tls_listener.go), so an app that knows that
  * key goes through a tunnel pinned to it, as on Mewla Relay, and no certificate authority is asked. The app learns the
- * key from the pairing code, or over a connection it already has, signed with the daemon key it pinned at pairing.
+ * key from the pairing code, by asking the address itself (`askAddressKey`, Android), or over a connection it already
+ * has, signed with the daemon key it pinned at pairing.
  * Once a pairing holds the key nothing goes to its address in plain any more: whoever is in between could otherwise
  * ask for that. A browser carries no tunnel and goes on as before.
  */
@@ -18,12 +21,92 @@ export interface PinnedAddress {
   pin: string;
 }
 
+type AddressServer = Pick<StoredServer, "url" | "transportKind" | "transportPin"> & Partial<Pick<StoredServer, "id">>;
+
 /** Where a tunnel reaches `server`, when it is paired at a plain address, its key is known and this host carries tunnels. */
-export function pinnedAddress(server: Pick<StoredServer, "url" | "transportKind" | "transportPin">): PinnedAddress | null {
-  const pin = addressPin(server);
+export function pinnedAddress(server: AddressServer): PinnedAddress | null {
+  const pin = addressPin(server) || provenHere(server);
   if (!pin || !platform().linkTunnels) return null;
   const { host, port } = plainAddress(server.url)!;
   return { host, port, pin };
+}
+
+/**
+ * What asking each computer's address for its key came to this run (`askAddressKey`): the key it proved, or none (a
+ * proxy, a mewla from before 0.5.0). An address that did not answer is not in it, and is asked again.
+ */
+const asked = new Map<string, { url: string; pin: string }>();
+const asking = new Map<string, { url: string; done: Promise<string> }>();
+let onAsked: ((serverId: string, url: string, pin: string) => void) | null = null;
+
+/** Hears each address's answer once: the app keeps the key on the pairing (ui/session.ts). */
+export function onAddressAsked(listener: typeof onAsked): void {
+  onAsked = listener;
+}
+
+function provenHere(server: AddressServer): string {
+  const answer = server.id === undefined ? undefined : asked.get(server.id);
+  return answer?.url === server.url && server.transportKind !== "link" ? answer.pin : "";
+}
+
+/** Whether how `server` is reached is known: false only for a plain address this host can ask for its key and has not yet. */
+export function addressSettled(server: StoredServer): boolean {
+  if (server.transportKind === "link" || !platform().linkTunnels?.peek || !plainAddress(server.url) || addressPin(server)) return true;
+  return asked.get(server.id)?.url === server.url;
+}
+
+/**
+ * Asks a plain address for the computer's transport key before anything else goes there, so that a pairing from before
+ * this, or a computer that has not updated (since 0.5.0), is encrypted from its first connection on. The key whoever
+ * answers TLS there shows is no one's until proved: the app asks through a tunnel pinned to it, with a header bound to
+ * it. The computer takes such a header only when the key is its own, and signs this app's challenge; a host in the
+ * middle has another key, and what it hands on is refused.
+ */
+export async function askAddressKey(server: StoredServer): Promise<void> {
+  if (addressSettled(server)) return;
+  let flight = asking.get(server.id);
+  if (flight?.url !== server.url) {
+    const started = { url: server.url, done: provedKeyAt(server) };
+    flight = started;
+    asking.set(server.id, started);
+    const settle = () => asking.get(server.id) === started && asking.delete(server.id);
+    started.done.then((pin) => {
+      if (settle()) {
+        asked.set(server.id, { url: server.url, pin });
+        onAsked?.(server.id, server.url, pin);
+      }
+    }, settle);
+  }
+  await flight!.done;
+  // Let go while it was asked (a new network): the answer wanted is the next one's.
+  if (!addressSettled(server)) return askAddressKey(server);
+}
+
+async function provedKeyAt(server: StoredServer): Promise<string> {
+  const { host, port } = plainAddress(server.url)!;
+  let pin: string;
+  try {
+    pin = await platform().linkTunnels!.peek!(host, port);
+  } catch (error) {
+    // A host without the call (an older one under a newer app): the computer tells its key over the connection.
+    if (!(error instanceof Error) || !error.message.includes("could not be reached")) return "";
+    throw error;
+  }
+  if (!/^[0-9a-f]{64}$/.test(pin)) return "";
+  const tunnel = await openTunnel(server.url, { host, port, pin });
+  try {
+    const challengeHex = newChallenge();
+    const binding = deviceBinding({ transportPin: pin });
+    const authorization = await buildAuthorizationHeader({ daemonId: server.daemonId, purpose: "mewla-probe", nonceHex: challengeHex, binding });
+    const response = await platform().fetch(`http://127.0.0.1:${tunnel.port}/auth-check`, { method: "GET", headers: { Authorization: authorization } });
+    // Refused: a mewla from before bound headers, or one that no longer knows this phone. Anything else is no answer.
+    if (response.status === 401) return "";
+    if (!response.ok) throw new Error(`${host} answered ${response.status}.`);
+    const { proof } = (await response.json()) as { proof?: unknown };
+    return (await proofAnswers({ purpose: PROBE_CHALLENGE_PURPOSE, challengeHex, daemonId: server.daemonId, daemonPublicKey: server.daemonPublicKey, proof })) ? pin : "";
+  } finally {
+    await stop(tunnel.key);
+  }
 }
 
 interface AddressTunnel {
@@ -88,7 +171,17 @@ export async function closeAddressTunnel(serverId: string): Promise<void> {
 
 /** The app is back in front or on a new network: a tunnel still being opened from before is not waited on. */
 export function addressTunnelAfresh(serverId: string): void {
+  asking.delete(serverId);
   opening.delete(serverId);
+}
+
+/**
+ * The key shown at a code's plain address, for the pairing request alone: not proved to be the computer's, but the
+ * request is no longer readable on the way. Empty where there is none to use.
+ */
+export async function shownKeyAt(url: string): Promise<string> {
+  const at = plainAddress(url);
+  return at ? await (platform().linkTunnels?.peek?.(at.host, at.port).catch(() => "") ?? "") : "";
 }
 
 /** A tunnel for one pairing, at an address and key from its code; `close` it when the pairing ends. */
@@ -160,7 +253,7 @@ function signedTransportKey(server: StoredServer, frame: Record<string, unknown>
  * where tunnels don't work, the pairing goes on as it is.
  */
 export async function provenAddressPin(server: StoredServer, frame: Record<string, unknown>): Promise<string | null> {
-  if (server.transportKind === "link" || server.transportPin || !plainAddress(server.url) || !platform().linkTunnels) return null;
+  if (server.transportKind === "link" || pinnedAddress(server) || !plainAddress(server.url) || !platform().linkTunnels) return null;
   const pin = frame.type === "transport_key" ? signedTransportKey(server, frame) : frame.type === "link_route" ? verifiedRoutePin(server, frame) : null;
   if (!pin) return null;
   try {
@@ -175,5 +268,8 @@ export async function provenAddressPin(server: StoredServer, frame: Record<strin
 export function resetAddressTunnelsForTests(): void {
   open.clear();
   opening.clear();
+  asked.clear();
+  asking.clear();
+  onAsked = null;
   serial = 0;
 }

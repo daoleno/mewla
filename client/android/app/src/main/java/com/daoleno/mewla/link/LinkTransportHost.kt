@@ -36,6 +36,8 @@ import javax.net.ssl.X509TrustManager
  *   pinned handshake and reports its time, and that connection carries the first local one
  *   (`PinnedProxy.spare`); `on-demand` only listens. The same key with the same endpoint returns
  *   the running tunnel. A failed start says which step failed (`dialFailure`).
+ * - `link.peek {host, port}` → `{pin}`: the pin of whoever answers TLS 1.3 there, empty when what answers takes none.
+ *   It proves nothing by itself and sends nothing: core/link/addressPin.ts has the computer prove the key is its own.
  * - `link.stop {key}`, `link.stopAll`.
  * - `link.events {key}` → `[]`: blocking sockets raise their failure to the caller directly.
  */
@@ -51,6 +53,16 @@ class LinkTransportHost(nsh: NshView) {
       calls.execute {
         val result = runCatching { start(input) }
         main.post { result.fold({ reply.resolve(it) }, { reply.reject(it.message ?: "Mewla Relay could not start.") }) }
+      }
+    }
+    nsh.handle("link.peek") { data, reply ->
+      val input = data as? Map<*, *>
+      val host = input?.get("host") as? String ?: ""
+      val port = (input?.get("port") as? Number)?.toInt() ?: 0
+      if (host.isBlank() || port !in 1..65535) return@handle reply.reject("The address is invalid.")
+      calls.execute {
+        val result = runCatching { peekPin(host, port) }
+        main.post { result.fold({ reply.resolve(mapOf("pin" to it)) }, { reply.reject("$host could not be reached.") }) }
       }
     }
     nsh.handle("link.stop") { data, reply ->
@@ -223,24 +235,7 @@ internal class PinnedProxy(
     }
   }
 
-  private fun createRemoteSocket(): SSLSocket {
-    val plain = Socket()
-    try {
-      plain.tcpNoDelay = true
-      plain.keepAlive = true
-      plain.connect(InetSocketAddress(host, port), 5_000)
-      val socket = sslContext.socketFactory.createSocket(plain, pinnedServerName(host), port, true) as SSLSocket
-      socket.enabledProtocols = arrayOf("TLSv1.3")
-      val parameters = socket.sslParameters
-      parameters.serverNames = listOf(SNIHostName(pinnedServerName(host)))
-      socket.sslParameters = parameters
-      socket.soTimeout = 15_000
-      return socket
-    } catch (error: Throwable) {
-      closeQuietly(plain)
-      throw error
-    }
-  }
+  private fun createRemoteSocket(): SSLSocket = dialTLS(sslContext, host, port, 15_000)
 
   override fun close() {
     if (!running.getAndSet(false) && !::listener.isInitialized) {
@@ -253,6 +248,51 @@ internal class PinnedProxy(
     openSockets.forEach(::closeQuietly)
     openSockets.clear()
     worker.shutdownNow()
+  }
+}
+
+/** The pin of the certificate [host] answers TLS 1.3 with; empty when it takes the connection and no TLS. Throws when nothing answers. */
+internal fun peekPin(host: String, port: Int): String {
+  var seen = ""
+  val trust = object : X509TrustManager {
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException("Client certificates are unsupported.")
+    // Looked at, never trusted: the handshake ends here and nothing is sent.
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+      val leaf = chain.firstOrNull() ?: throw CertificateException("no certificate")
+      seen = MessageDigest.getInstance("SHA-256").digest(leaf.publicKey.encoded).joinToString("") { "%02x".format(it) }
+      throw CertificateException("only looked at")
+    }
+  }
+  val context = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf(trust), SecureRandom()) }
+  val socket = dialTLS(context, host, port, 5_000)
+  try {
+    socket.startHandshake()
+  } catch (_: IOException) {
+    // The look itself, or no TLS there: `seen` says which.
+  } finally {
+    closeQuietly(socket)
+  }
+  return seen
+}
+
+/** A TCP connection to host:port, ready for a TLS 1.3 handshake under the server name the computer's certificate answers. */
+private fun dialTLS(context: SSLContext, host: String, port: Int, handshakeMs: Int): SSLSocket {
+  val plain = Socket()
+  try {
+    plain.tcpNoDelay = true
+    plain.keepAlive = true
+    plain.connect(InetSocketAddress(host, port), 5_000)
+    val socket = context.socketFactory.createSocket(plain, pinnedServerName(host), port, true) as SSLSocket
+    socket.enabledProtocols = arrayOf("TLSv1.3")
+    val parameters = socket.sslParameters
+    parameters.serverNames = listOf(SNIHostName(pinnedServerName(host)))
+    socket.sslParameters = parameters
+    socket.soTimeout = handshakeMs
+    return socket
+  } catch (error: Throwable) {
+    closeQuietly(plain)
+    throw error
   }
 }
 

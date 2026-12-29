@@ -1,7 +1,7 @@
 import { bytesToHex } from "../auth";
 import { platform, type LinkTunnels } from "../platform";
 import type { StoredServer, StoredTransportCandidate } from "../storedServerContract";
-import { addressTunnelAfresh, addressTunnelURL, addressURLNow, closeAddressTunnel, pinnedAddress, resetAddressTunnelsForTests } from "./addressPin";
+import { addressSettled, addressTunnelAfresh, addressTunnelURL, addressURLNow, askAddressKey, closeAddressTunnel, pinnedAddress, resetAddressTunnelsForTests, secureAddressURL } from "./addressPin";
 import { directAddressesFor, forgetLearnedDirectAddressesForTests, verifyHealthChallenge, type DirectAddress, type DirectKind } from "./directAddresses";
 
 /**
@@ -141,6 +141,7 @@ export function subscribeTransportPath(listener: () => void): () => void {
 
 /** The URL to reach a computer at now: its own address, or a pinned tunnel's loopback port. */
 export async function resolveStoredServerURL(server: StoredServer): Promise<string> {
+  await askAddressKey(server);
   const address = pinnedAddress(server);
   if (address) return addressTunnelURL(server, address);
   if (server.transportKind !== "link") return server.url;
@@ -185,6 +186,10 @@ export async function resolveStoredServerURL(server: StoredServer): Promise<stri
 export function serverURLNow(server: StoredServer): string {
   const address = pinnedAddress(server);
   if (address) return addressURLNow(server, address);
+  if (!addressSettled(server)) {
+    void askAddressKey(server).catch(() => undefined);
+    return secureAddressURL(server.url);
+  }
   if (server.transportKind !== "link") return server.url;
   const entry = paths.get(server.id);
   const selection = entry ? currentSelection(entry) : undefined;

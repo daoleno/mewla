@@ -11,7 +11,7 @@ import { mergeStoredServer, normalizeStoredServers, plainAddress, type StoredSer
 import { getServers, saveServer, updateServer } from "../servers";
 import { FakeSocket, installMemoryPlatform } from "../testing/memoryPlatform";
 import { Transport, transportTiming } from "../transport";
-import { provenAddressPin, secureAddressURL, transportKeyBinding } from "./addressPin";
+import { addressSettled, onAddressAsked, provenAddressPin, secureAddressURL, transportKeyBinding } from "./addressPin";
 import { invalidateStoredServerTransport, pathsAfresh, resetLinkTransportForTests, resolveStoredServerURL, serverURLNow, transportFailed } from "./pinnedTransport";
 import { linkRouteBinding } from "./routeUpgrade";
 
@@ -176,6 +176,7 @@ describe("a pairing that holds the key", () => {
     let land = () => {};
     host.state.hold = new Promise((resolve) => (land = resolve));
     const before = resolveStoredServerURL(server);
+    await Bun.sleep(0);
     await invalidateStoredServerTransport(server);
     land();
     await expect(before).rejects.toThrow("could not be reached");
@@ -331,6 +332,84 @@ function boundTo(socket: FakeSocket): string {
   const binding = /v2:[^:]*:[^:]*:[^:]*:[^:]*:([^:]*):/.exec(text)?.[1];
   return binding ? Buffer.from(binding, "base64url").toString("utf8") : "";
 }
+
+describe("the phone asks a plain address for its key before anything else goes there", () => {
+  /** The computer behind the address: its own key, and what it says to a header bound to `boundTo`. */
+  function computer(shown: string | Error, own = PIN) {
+    const host = fakeTunnels();
+    const asked: string[] = [];
+    let peeks = 0;
+    let pinOf = "";
+    const linkTunnels: LinkTunnels = {
+      ...host.tunnels,
+      start: (key, at, port, pin, mode) => { pinOf = pin; return host.tunnels.start(key, at, port, pin, mode); },
+      peek: async () => { peeks++; if (shown instanceof Error) throw shown; return shown; },
+    };
+    const install = () => installMemoryPlatform({
+      os: "android",
+      linkTunnels,
+      fetch: async (url, init) => {
+        asked.push(String(url));
+        if (String(url).endsWith("/pair")) return pairAnswer(init);
+        const [, , , , nonce, binding] = new Headers(init?.headers).get("Authorization")!.replace(/^\S+\s+/, "").split(":");
+        // daemon/server requestBinding: only its own key, over TLS with that key.
+        if (Buffer.from(binding ?? "", "base64url").toString() !== `pin:${own}`) return new Response("binding", { status: 401 });
+        const purpose = "mewla-probe-challenge";
+        const timestamp = new Date().toISOString();
+        return answerJSON({ proof: { purpose, timestamp, nonce, signature: bytesToHex(nacl.sign.detached(buildServerAssertionPayload(purpose, DAEMON_ID, timestamp, nonce), keys.secretKey)) } });
+      },
+    });
+    install();
+    return { host, asked, pinUsed: () => pinOf, peeks: () => peeks };
+  }
+
+  test("a computer that has not updated is encrypted from its first connection on, and the pairing keeps the key", async () => {
+    const { host, asked, peeks } = computer(PIN);
+    const heard: string[] = [];
+    onAddressAsked((id, url, pin) => heard.push(`${id} ${url} ${pin}`));
+    expect(addressSettled(desk())).toBe(false);
+    expect(serverURLNow(desk())).toBe("wss://192.168.1.20:9876/ws");
+    expect(await Promise.all([resolveStoredServerURL(desk()), resolveStoredServerURL(desk())])).toEqual(["ws://127.0.0.1:4101/ws", "ws://127.0.0.1:4101/ws"]);
+    expect(asked).toEqual(["http://127.0.0.1:4100/auth-check"]);
+    expect(peeks()).toBe(1);
+    expect(heard).toEqual([`srv ${DESK} ${PIN}`]);
+    expect(addressSettled(desk())).toBe(true);
+    expect(host.open.size).toBe(1);
+  });
+
+  test("a key the computer does not call its own (someone in the middle) is not taken", async () => {
+    const { host, pinUsed } = computer("5".repeat(64));
+    expect(await resolveStoredServerURL(desk())).toBe(DESK);
+    expect(pinUsed()).toBe("5".repeat(64));
+    expect(host.open.size).toBe(0);
+  });
+
+  test("a proxy that takes no TLS, or a host without the question, goes on in plain, asked once", async () => {
+    for (const shown of ["", new Error("no handler for link.peek")]) {
+      resetLinkTransportForTests();
+      const { asked, peeks } = computer(shown);
+      expect(await resolveStoredServerURL(desk())).toBe(DESK);
+      expect(await resolveStoredServerURL(desk())).toBe(DESK);
+      expect([asked.length, peeks()]).toEqual([0, 1]);
+    }
+  });
+
+  test("a computer that does not answer is not tried in plain, and is asked again", async () => {
+    const { peeks } = computer(new Error("192.168.1.20 could not be reached."));
+    await expect(resolveStoredServerURL(desk())).rejects.toThrow("192.168.1.20 could not be reached.");
+    await expect(resolveStoredServerURL(desk())).rejects.toThrow("192.168.1.20 could not be reached.");
+    expect(peeks()).toBe(2);
+    expect(addressSettled(desk())).toBe(false);
+  });
+
+  test("a code that names no key pairs through the key the address shows, unproved and not kept", async () => {
+    const { asked, host } = computer(PIN);
+    const paired = await pairWith(readPairingLink(code(null))!);
+    expect(asked).toEqual(["http://127.0.0.1:4100/pair"]);
+    expect(paired.transportPin).toBeUndefined();
+    expect(host.open.size).toBe(0);
+  });
+});
 
 describe("a pairing code that names the key", () => {
   test("pairs through the tunnel from the first request on, and keeps the key", async () => {
