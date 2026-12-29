@@ -1,20 +1,24 @@
-import { effect, lifecycle, platform, untracked } from "nsh";
+import { effect, lifecycle, platform, untracked, type MouseEvent } from "nsh";
 import { connection, current, currentTransport } from "./session";
 
 /**
- * Tells the current computer that the person is there, by what only a person does: a touch, or the app opened on a
- * phone. What it makes for them by itself (the Feed's rounds) rests until then. A connection, or an app that runs or
- * was started again by its own update, says nothing, so none of those is told.
+ * Tells the current computer that the person is there, by what only a person does: the app opened on a phone, a browser's
+ * page come back to, the mouse moved over the app, the Feed or the quick chat opened. What it makes for them by itself (the
+ * Feed's rounds) rests until then. A connection, or an app that runs or was started again by its own update, says nothing,
+ * so none of those is told.
+ *
+ * No view listens for touches here: one that does takes the long press from the text under it, and with it the selection.
  */
 const EVERY_MS = 60_000;
-/** A touch with no connection is told once there is one, unless they are long gone by then. */
+/** What they did with no connection is told once there is one, unless they are long gone by then. */
 const STILL_MS = 10 * 60_000;
+const phone = platform.os === "ios" || platform.os === "android";
 
 const told = new Map<string, number>();
-let touched = 0;
+let did = 0;
 
 export function personHere(): void {
-  touched = Date.now();
+  did = Date.now();
   tell();
 }
 
@@ -23,7 +27,8 @@ function tell(): void {
   const transport = currentTransport();
   if (!server || transport?.state !== "connected") return;
   const now = Date.now();
-  if (now - touched > STILL_MS || touched <= (told.get(server.id) ?? 0) || now - (told.get(server.id) ?? 0) < EVERY_MS) return;
+  const last = told.get(server.id) ?? 0;
+  if (now - did > STILL_MS || did <= last || now - last < EVERY_MS) return;
   try {
     transport.send({ type: "person_here" });
     told.set(server.id, now);
@@ -32,10 +37,20 @@ function tell(): void {
   }
 }
 
+let mouse: { x: number; y: number } | null = null;
+/** The app's own root hears it. A mouse that only lies where the window opened, or a key held, moves nothing. */
+export const mouseMoved = phone ? undefined : ({ position }: MouseEvent): void => {
+  const moved = mouse && Math.abs(position.x - mouse.x) + Math.abs(position.y - mouse.y) > 2;
+  if (moved || !mouse) mouse = { x: position.x, y: position.y };
+  if (moved) personHere();
+};
+
 export function followPerson(): void {
-  const phone = platform.os === "ios" || platform.os === "android";
+  let away = phone;
   effect(() => {
-    if (phone && lifecycle() === "active") personHere();
+    const state = lifecycle();
+    if (state === "active" && away && (phone || platform.os === "web")) personHere();
+    away = phone || (state === "background") || (away && state !== "active");
   });
   effect(() => {
     if (connection() === "connected") tell();
