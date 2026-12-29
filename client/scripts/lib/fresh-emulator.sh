@@ -15,13 +15,20 @@ if emulator_was=$(emulator_pid) && [[ -n "$emulator_was" ]]; then
   emulator_args=("${emulator_args[@]:1}")
 fi
 
+# A phone that stalls would hold an adb call for ever; the caller's are given up after half a minute (an install after three).
+adb() {
+  local limit="${ADB_SECONDS:-30}"
+  [[ "$1" != install ]] || limit=180
+  timeout "$limit" adb "$@"
+}
+
 # adb's own account of the device from here on, in $OUT/adb-state.txt: a link that dropped and came back is seen too.
 watching=""
 rm -f "$OUT/adb-state.txt" # an earlier script's
 watch_device() {
   unwatch_device
   : > "$OUT/adb-state.txt"
-  adb track-devices > "$OUT/adb-state.txt" 2> /dev/null &
+  command adb track-devices > "$OUT/adb-state.txt" 2> /dev/null &
   watching=$!
 }
 unwatch_device() { [[ -z "$watching" ]] || { kill "$watching" && wait "$watching"; } 2> /dev/null || true; watching=""; }
