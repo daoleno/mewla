@@ -19,6 +19,34 @@ describe("the assist gesture", () => {
     await app.waitFor("text:Write the plan", { timeout: 10_000 });
     await app.host.send("assist.open", null);
     await app.waitUntil(() => !app.shows("text:Write the plan") && app.value("id:composer") === "half a thought", { timeout: 10_000 });
-    expect(app.shows("id:composer")).toBe(true);
+    // The message box has the keyboard: a key lands in it with no tap before.
+    await app.waitUntil(async () => {
+      await app.keyboard.press("x");
+      return app.value("id:composer") !== "half a thought";
+    }, { timeout: 5_000 });
+  }, 30_000);
+
+  test("with Brain unable to start, the keyboard does not come up by itself once Brain is back later", async () => {
+    const down = { ...brain, host_problem: { code: "not_ready", executor: "claude", detail: "Pick a theme", installed_executors: ["claude"] } };
+    const app = await open(APP, { host: phoneHost({ brain }, {}), storage: paired, platform: "android" });
+    await app.waitFor("id:composer", { timeout: 15_000 });
+    const typed = async () => {
+      await app.keyboard.press("k");
+      return app.value("id:composer");
+    };
+    const back = async (after: number) => {
+      await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: down });
+      await app.waitFor("text:Brain can't start");
+      await app.host.send("assist.open", null);
+      await new Promise((resolve) => setTimeout(resolve, after));
+      await app.host.send("app.daemonPush", { type: "brain_snapshot", brain });
+      await app.waitUntil(() => !app.texts().includes("Brain can't start"));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    await back(5_500);
+    expect(await typed()).toBe("");
+    // Back in a moment, it does.
+    await back(300);
+    expect(await typed()).toBe("k");
   }, 30_000);
 });

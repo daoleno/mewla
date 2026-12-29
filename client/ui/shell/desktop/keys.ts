@@ -29,6 +29,14 @@ export function registerComposer(composer: ComposerHandle): () => void {
 
 /** Brain's message box is to take the keyboard once it is there and open: the app may only be starting. */
 export const typingWanted = signal(false);
+/** With Brain out of reach for longer than this the wish is over: the keyboard does not come up by itself later. */
+const TYPING_WAITS_MS = 5_000;
+let typingOver: ReturnType<typeof setTimeout> | undefined;
+export function wantTyping(): void {
+  clearTimeout(typingOver);
+  typingWanted.set(true);
+  typingOver = setTimeout(() => typingWanted.set(false), TYPING_WAITS_MS);
+}
 
 /** `/`: the message box of the chat on screen, if there is one. */
 export function focusComposer(): void {

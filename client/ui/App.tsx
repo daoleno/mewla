@@ -17,7 +17,7 @@ import { isPairingLink } from "../core/pairFlow";
 import { openNotificationLink, startNotifications } from "./push/push";
 import { startShareIn } from "./more/files/shareIn";
 import { goHome } from "./shell/nav";
-import { typingWanted } from "./shell/desktop/keys";
+import { wantTyping } from "./shell/desktop/keys";
 import { tray } from "./tray/state";
 import { startAppUpdate } from "./update/update";
 import { startMac } from "./mac/mac";
@@ -119,7 +119,7 @@ export function startApp(): void {
     openedForSomething();
     openBrainThread(null);
     goHome();
-    typingWanted.set(true);
+    wantTyping();
   }));
   if (platform.os === "macos") UrlScheme.on("open", ({ url }) => void started.then(() => openLink(url)));
 }
