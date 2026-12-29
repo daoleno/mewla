@@ -181,6 +181,11 @@ func TestACardMustHoldOnItsOwnPage(t *testing.T) {
 	}
 }
 
+func (r *rig) write2(t *testing.T, u *unfinished, finds ...Find) error {
+	r.write.asked = ""
+	return r.Maker.write(t.Context(), u, finds, false, state{}, noon)
+}
+
 func TestTwoThingsOfOnePageAreOneFindOnlyWhenOfOneDay(t *testing.T) {
 	for _, other := range []string{"2030-03-05", "2030-02-25"} {
 		r := newRig(t)
@@ -204,9 +209,6 @@ func TestTwoThingsOfOnePageAreOneFindOnlyWhenOfOneDay(t *testing.T) {
 			return answer, usage, err
 		}
 		round := r.make(t)
-		if !strings.Contains(r.write.asked, "half price until May") || !strings.Contains(r.write.asked, "Kettle 4 is out") {
-			t.Errorf("%s: %s", other, r.write.asked)
-		}
 		var days []string
 		for _, card := range round.Cards {
 			days = append(days, card.Published)
@@ -214,6 +216,11 @@ func TestTwoThingsOfOnePageAreOneFindOnlyWhenOfOneDay(t *testing.T) {
 		slices.Sort(days)
 		if want := slices.Compact([]string{other, "2030-03-05"}); !slices.Equal(days, want) {
 			t.Errorf("%s: %v", other, days)
+		}
+		// Found at once, they go to the writer as one.
+		u := &unfinished{}
+		if err := r.write2(t, u, Find{Headline: "Kettle 4 is out", URL: url, Published: "2030-03-05"}, Find{Headline: "Half price until May", URL: url, Published: other}); err != nil || len(u.Cards) != len(days) || !strings.Contains(r.write.asked, "alf price until May") {
+			t.Errorf("%s: %v %+v", other, err, u.Cards)
 		}
 	}
 }
@@ -340,7 +347,7 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	}
 	// A saved card outlives the days the feed goes back; one that is not goes.
 	for day := range daysKept + 3 {
-		if err := r.Store.Keep(Round{ID: "later", MadeAt: noon.AddDate(0, 0, day+1), Cards: []Card{{ID: "fc-x"}}}); err != nil {
+		if err := r.Store.Keep(Round{ID: fmt.Sprint(day), MadeAt: noon.AddDate(0, 0, day+1), Cards: []Card{{ID: "fc-x"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -382,72 +389,124 @@ func (r *rig) many(n int) {
 	}
 }
 
-func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
+func TestARoundTakesTwelveTopicsInSearchesOfThree(t *testing.T) {
 	r := newRig(t)
 	r.many(topicsRound + 2)
-	if err := r.Set(true); err != nil {
+	round := r.make(t)
+	if r.find.calls != topicsRound/topicsEach || len(round.Cards) != r.find.calls || round.Cost.USD != float64(r.find.calls) || len(round.Lines) != topicsRound || strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+1)) {
+		t.Fatalf("%d searches, %+v", r.find.calls, round)
+	}
+	// What it had no room for the next one they ask for begins with, for some days, each by itself.
+	if err := r.Store.Keep(round); err != nil {
 		t.Fatal(err)
 	}
-	look := func() { t.Helper(); r.look(t.Context(), func() []time.Time { return nil }, time.UTC) }
-	look()
-	kept, _ := r.Store.now()
-	first := kept.Rounds[0]
-	if r.find.calls != topicsRound/topicsEach || len(first.Cards) != r.find.calls || first.Cards[0].Why != "" || first.Cost.USD != float64(r.find.calls) || strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+1)) {
-		t.Fatalf("%d searches, %+v", r.find.calls, first)
-	}
-	if err := r.More(first.ID); err != nil {
-		t.Fatal(err)
-	}
-	r.Now = func() time.Time { return noon.Add(time.Minute) }
-	look()
-	kept, _ = r.Store.now()
-	if len(kept.Rounds) != 2 || r.read.calls != 1 || r.hold.calls != 1 || !strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+2)) || kept.Rounds[1].Follows != first.ID {
-		t.Fatalf("read %d times, rounds %+v", r.read.calls, kept.Rounds)
-	}
-	// Nobody asks twice for what follows the same round, nor in vain.
-	if err := r.More(first.ID); err != nil {
-		t.Fatal(err)
-	}
-	look()
-	if kept, _ = r.Store.now(); len(kept.Rounds) != 2 {
-		t.Fatalf("%d rounds", len(kept.Rounds))
-	}
-	// The topics are used up: the next round reads the person again; so does one after they said something.
-	if err := r.More(kept.Rounds[1].ID); err != nil {
-		t.Fatal(err)
-	}
-	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
-	look()
-	if err := r.Store.Say("Less of topic one", ""); err != nil {
-		t.Fatal(err)
-	}
-	kept, _ = r.Store.now()
-	if err := r.More(kept.Rounds[2].ID); err != nil {
-		t.Fatal(err)
-	}
-	r.Now = func() time.Time { return noon.Add(3 * time.Minute) }
-	if look(); r.read.calls != 3 {
-		t.Errorf("read %d times", r.read.calls)
-	}
-	if err := r.More("none"); !errors.Is(err, ErrNotFound) {
-		t.Error(err)
-	}
-	_ = r.Set(false)
-	if err := r.More(first.ID); !errors.Is(err, ErrOff) {
-		t.Error(err)
+	r.read.answer = strings.ReplaceAll(r.read.answer, `"topic":"Topic 1"`, `"topic":"Something else"`)
+	for _, days := range []int{1, 9} {
+		r.find.asked, r.read.asked = "", ""
+		r.Now = func() time.Time { return noon.AddDate(0, 0, days) }
+		_ = r.Store.Ask()
+		again := r.make(t)
+		kept := days == 1
+		if strings.Contains(r.read.asked, "looked for already, so not to be given again\n- Topic 13\n- Topic 14\n") != kept || (strings.Count(r.find.asked, "1. Topic 13\n") == 1 && strings.Count(r.find.asked, "1. Topic 14\n") == 1) != kept || len(again.Lines) != topicsRound {
+			t.Errorf("after %d days: %+v\n%s\n%s", days, again.Lines, r.read.asked, r.find.asked)
+		}
+		if err := r.Store.Keep(again); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-func TestAnEmptyEndIsNotAskedForOverAndOver(t *testing.T) {
+// The person waits after a pull: each card is in the feed as soon as it is
+// written, beginning with the pages they follow, which need no new reading.
+func TestCardsOfARoundTheyAskForComeAsTheyAreReady(t *testing.T) {
+	r := newRig(t)
+	r.many(topicsEach + 1)
+	r.read.answer = strings.Replace(r.read.answer, `"topic":"Topic 2","because":"b"`, `"topic":"Topic 2","because":"b","page":"https://paper.example/front"`, 1)
+	_ = r.Set(true)
+	r.look(t.Context(), nobodyWrote, time.UTC)
+	if err := r.Again(); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(time.Minute) }
+	read := make(chan struct{})
+	reader := r.Read
+	r.Read = func(ctx context.Context, a, b, c string) (json.RawMessage, watch.Usage, error) {
+		<-read // it takes long
+		return reader(ctx, a, b, c)
+	}
+	var seen []int
+	r.Changed = func() {
+		view, err := r.View()
+		if err != nil || len(view.Rounds) < 2 {
+			return
+		}
+		top := view.Rounds[0]
+		if len(seen) == 0 {
+			// They look at the first card and leave; what comes after that is new again.
+			if !view.Making || top.Seen || !strings.Contains(r.find.asked, "1. Topic 2") {
+				t.Errorf("the first card: %+v", view)
+			}
+			_ = r.Store.Seen(top.ID, noon)
+			_ = r.Store.Did(top.Cards[0].ID, DidSave, noon)
+			r.find.asked = ""
+			close(read)
+		}
+		seen = append(seen, len(top.Cards))
+	}
+	r.look(t.Context(), nobodyWrote, time.UTC)
+	kept, _ := r.Store.now()
+	last := kept.Rounds[1]
+	if len(kept.Rounds) != 2 || !slices.IsSorted(seen) || seen[0] != 1 || len(last.Cards) < 2 || last.Open || last.SeenAt != nil || last.Cards[0].SavedAt == nil {
+		t.Fatalf("%v %+v", seen, last)
+	}
+	if strings.Contains(r.find.asked, "Topic 2") || !strings.Contains(r.write.asked, "In this round already") {
+		t.Error("a page is looked at twice, or the writer is not told what the round has")
+	}
+}
+
+func TestWhatCameOfARoundThatFailsStays(t *testing.T) {
 	r := newRig(t)
 	_ = r.Set(true)
-	_ = r.Store.Keep(Round{ID: "a", MadeAt: noon, Cards: []Card{{ID: "fc-a"}}})
-	_ = r.Store.Keep(Round{ID: "b", MadeAt: noon, Follows: "a"})
-	for after, want := range map[time.Duration]bool{time.Minute: false, emptyWait: true} {
-		if asked, err := r.Store.AskMore("a", noon.Add(after)); err != nil || asked != want {
-			t.Errorf("after %v: %v %v", after, asked, err)
+	_ = r.Store.change(func(kept *state) error {
+		kept.Ahead = &plan{Guide: brain.FeedGuide, Lines: []Line{{Topic: "Kettles", Page: "https://paper.example/front"}}}
+		return nil
+	})
+	done := make(chan struct{})
+	r.Changed = func() {
+		if view, _ := r.View(); len(view.Rounds) > 0 && view.Making {
+			close(done)
+			r.Changed = nil
 		}
-		_ = r.Store.change(func(kept *state) error { kept.Asked = false; return nil })
+	}
+	r.Read = func(context.Context, string, string, string) (json.RawMessage, watch.Usage, error) {
+		<-done
+		return nil, watch.Usage{}, errors.New("cut off")
+	}
+	r.look(t.Context(), nobodyWrote, time.UTC)
+	if view, _ := r.View(); len(view.Rounds) != 1 || view.Trouble != "" || view.Making {
+		t.Errorf("%+v", view)
+	}
+	// A name that is private by now does not go out with an old topic.
+	if lines := r.stillPublic([]Line{{Topic: "Kettles"}}); len(lines) != 1 {
+		t.Error(lines)
+	}
+	r.Names = func() Names { return Names{Private: func(string, []string) []string { return []string{"x"} }} }
+	if lines := r.stillPublic([]Line{{Topic: "Kettles"}}); len(lines) != 0 {
+		t.Error(lines)
+	}
+}
+
+func TestNothingFoundIsSaidForAWhile(t *testing.T) {
+	r := newRig(t)
+	r.find.answer = `{"finds":[]}`
+	_ = r.Set(true)
+	r.look(t.Context(), nobodyWrote, time.UTC)
+	if view, _ := r.View(); !view.Empty || len(view.Rounds) != 0 {
+		t.Errorf("%+v", view)
+	}
+	r.Now = func() time.Time { return noon.Add(emptySaid) }
+	if view, _ := r.View(); view.Empty {
+		t.Error("still said")
 	}
 }
 
@@ -736,35 +795,8 @@ func TestWhatIsNoNewsNeedsNoDay(t *testing.T) {
 
 func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
 	for zone, want := range map[*time.Location]string{time.UTC: "Their clock: UTC.", time.Local: "Their clock: UTC" + noon.In(time.Local).Format("-07:00") + "."} {
-		if got := readerPrompt(Input{}, state{}, "x", noon.In(zone)); !strings.Contains(got, want) {
+		if got := readerPrompt(Input{}, state{}, "x", nil, noon.In(zone)); !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
 		}
-	}
-}
-
-// The person asks for something new: what the last reading left over is the
-// least of what it chose, and of them as they were then.
-func TestARoundOnTopReadsThePersonAnew(t *testing.T) {
-	r := newRig(t)
-	r.many(topicsRound + 2)
-	_ = r.Set(true)
-	look := func() { r.look(t.Context(), func() []time.Time { return nil }, time.UTC) }
-	look()
-	if err := r.Again(); err != nil {
-		t.Fatal(err)
-	}
-	r.Now = func() time.Time { return noon.Add(time.Minute) }
-	look()
-	kept, _ := r.Store.now()
-	if len(kept.Rounds) != 2 || r.read.calls != 2 || kept.Rounds[1].Follows != "" || len(kept.Rounds[1].Lines) != topicsRound || kept.Rounds[1].Lines[0].Topic != "Topic 1" {
-		t.Errorf("read %d times, %+v", r.read.calls, kept.Rounds)
-	}
-	// What is left is still there for going on from it, without another reading.
-	if err := r.More(kept.Rounds[1].ID); err != nil {
-		t.Fatal(err)
-	}
-	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
-	if look(); r.read.calls != 2 {
-		t.Errorf("read %d times", r.read.calls)
 	}
 }

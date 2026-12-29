@@ -16,7 +16,6 @@ export async function getFeed(server: StoredServer): Promise<Feed | null> {
 export type FeedAction =
   | { action: "set"; enabled: boolean }
   | { action: "again" }
-  | { action: "more"; round: string }
   | { action: "seen"; round: string }
   | { action: "card"; card: string; did: "open" | "save" | "unsave" | "less" | "more" }
   /** `at`: the wish these words stand for from now on. */

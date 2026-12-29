@@ -22,10 +22,7 @@ const (
 	// failedWait is how long after a round that failed another is tried, once
 	// a day: a round that fails may have cost as much as one that does not.
 	failedWait = time.Hour
-	// emptyWait is how long after a round that found nothing the next goes on
-	// from the same place.
-	emptyWait = time.Hour
-	roundTime = 15 * time.Minute
+	roundTime  = 15 * time.Minute
 )
 
 // dayOfFeed is the day a moment belongs to, as its midnight.
@@ -60,7 +57,8 @@ func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Dura
 	return starts[len(starts)/2]
 }
 
-// due says whether a round is to be made now: one that was asked for, or the
+// due says whether a round is to be made now: one that was asked for or is half
+// made, or the
 // day's own, before the person usually starts and not while they have not
 // looked at the last one.
 func (s state) due(now time.Time, zone *time.Location, usual func() time.Duration) bool {
@@ -80,6 +78,9 @@ func (s state) due(now time.Time, zone *time.Location, usual func() time.Duratio
 			// Made because they read, or because they have it made: that says
 			// nothing of today's.
 			continue
+		}
+		if last.Open {
+			return true
 		}
 		if last.SeenAt == nil || !dayOfFeed(last.MadeAt, zone).Before(today) {
 			return false
@@ -121,20 +122,25 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 	}
 	ctx, done := m.begin(ctx)
 	defer done()
-	round, err := m.Make(ctx, zone)
+	round, err := m.make(ctx, zone, func(round Round) {
+		if err := m.Store.Show(round); err != nil {
+			logger.Error("the feed cannot be kept", applog.Err(err))
+		}
+		m.changed()
+	})
 	if !m.Store.Enabled() {
-		// Switched off meanwhile: what was made of it goes too.
-		m.Store.forget(round.Cards)
+		// Switched off meanwhile: it is not gone on with.
 		m.giveUp()
 		return
 	}
+	if errors.Is(err, context.Canceled) {
+		// The daemon stops: the next one goes on from the steps that are done.
+		return
+	}
 	if err != nil {
-		m.Store.forget(round.Cards)
-		if errors.Is(err, context.Canceled) {
-			// The daemon stops: the next one goes on from the steps that are done.
-			return
-		}
-		logger.Warn("the feed's round failed", applog.Err(err), "usd", round.Cost.USD, "seconds", round.Cost.Seconds)
+		logger.Warn("the feed's round failed", applog.Err(err), "cards", len(round.Cards), "usd", round.Cost.USD, "seconds", round.Cost.Seconds)
+	}
+	if err != nil && len(round.Cards) == 0 {
 		if err := m.Store.failed(err, m.now()); err != nil {
 			logger.Error("the feed cannot be kept", applog.Err(err))
 		}
@@ -146,7 +152,7 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 			small++
 		}
 	}
-	logger.Info("the feed made a round", "cards", len(round.Cards), "small", small, "follows", round.Follows, "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
+	logger.Info("the feed made a round", "cards", len(round.Cards), "small", small, "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
 		"input", round.Cost.Input, "cache_write", round.Cost.CacheWrite, "cache_read", round.Cost.CacheRead, "output", round.Cost.Output,
 		"usd", round.Cost.USD, "seconds", round.Cost.Seconds)
 	if err := m.Store.Keep(round); err != nil {
@@ -206,21 +212,6 @@ func (m *Maker) Set(on bool) error {
 	}
 	m.nudge()
 	return nil
-}
-
-// More has the round made that goes on from after, whose end the person nears.
-func (m *Maker) More(after string) error {
-	if !m.Store.Enabled() {
-		return ErrOff
-	}
-	if m.Making() {
-		return nil
-	}
-	asked, err := m.Store.AskMore(after, m.now())
-	if asked {
-		m.nudge()
-	}
-	return err
 }
 
 // Again has a round made now, on top, seen or not.

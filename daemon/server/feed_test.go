@@ -25,7 +25,6 @@ type fakeFeed struct {
 func (f *fakeFeed) View() (feed.View, error)    { return f.view, nil }
 func (f *fakeFeed) Set(on bool) error           { f.view.Enabled = on; return nil }
 func (f *fakeFeed) Again() error                { return feed.ErrOff }
-func (f *fakeFeed) More(string) error           { return nil }
 func (f *fakeFeed) Seen(round string) error     { f.did = append(f.did, "seen "+round); return nil }
 func (f *fakeFeed) Did(card, what string) error { f.did = append(f.did, what+" "+card); return nil }
 func (f *fakeFeed) Say(text, instead string) error {

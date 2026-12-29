@@ -620,7 +620,9 @@ and only one of them can use the web.
 - **What is kept:** the cards under `<state>/feed` on your computer, only for
   your user, with what they cost. Each new round drops cards older than 30 days,
   but for the ones you saved, and the topics and reasons of rounds older than 7
-  days. With the feed off no round comes, so what is there stays. The app and
+  days. The topics that start from a site you follow, and up to three a
+  round had no room for, are kept from one reading to the next: a round you
+  ask for begins with them. With the feed off no round comes, so what is there stays. The app and
   Brain get the cards, never the topics that were held back.
 - **A round cut short:** its topics and finds are kept beside the cards, so that
   Mewla goes on with it after a restart and does not pay for a step twice. They
@@ -628,8 +630,8 @@ and only one of them can use the web.
   the next round drops them and starts anew.
 - **What Share sends:** the headline and the link. Why the card is there for
   you stays.
-- **When it runs:** once by itself before you usually start, then only as you
-  near the end of the stream or ask for more.
+- **When it runs:** once by itself before you usually start, then only when you
+  ask for more.
 - **Off means off:** no round starts, and one that is running stops.
 
 ## Friends (Labs)

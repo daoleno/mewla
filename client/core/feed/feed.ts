@@ -20,8 +20,8 @@ export type FeedCard = {
   less: boolean;
 };
 
-/** What was made at once. `more`: how many things of the result it is `from` have no card. `follows`: the round it goes on from, made because the person neared that one's end. */
-export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; from: FeedFrom | null; more: number; cards: FeedCard[] };
+/** What was made at once. `more`: how many things of the result it is `from` have no card. */
+export type FeedRound = { id: string; madeAt: string; seen: boolean; from: FeedFrom | null; more: number; cards: FeedCard[] };
 /** The run of a Calendar item whose result a round is. */
 export type FeedFrom = { item: string; run: string; title: string };
 /** What the person said about the feed here; `at` names it. */
@@ -30,8 +30,8 @@ export type FeedSaid = { at: string; text: string };
 /** What the feed took in dollars, at the prices the agents report: the last round, and the last 30 days. `more`: a step had no price. */
 export type FeedCost = { last: number; days30: number; more: boolean };
 
-/** The feed as the computer has it, in the order it is read. `after`: the round the one being made goes on from; empty: it comes on top. */
-export type Feed = { enabled: boolean; making: boolean; after: string; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
+/** The feed as the computer has it, in the order it is read. `empty`: the last look, just now, found nothing new. */
+export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => Boolean(one) && typeof one === "object") : []);
@@ -58,13 +58,12 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
   return {
     enabled: answer?.enabled === true,
     making: answer?.making === true,
-    after: str(answer?.after),
+    empty: answer?.empty === true,
     trouble: str(answer?.trouble),
     rounds: list(answer?.rounds).map((round) => ({
       id: str(round.id),
       madeAt: str(round.made_at),
       seen: round.seen === true,
-      follows: str(round.follows),
       from: readFrom(round.from),
       more: typeof round.more === "number" && round.more > 0 ? Math.floor(round.more) : 0,
       cards: list(round.cards).map((card) => ({
@@ -96,8 +95,8 @@ export function feedSourceLine(card: Pick<FeedCard, "source" | "published"> & { 
   return [card.from, card.source, when].filter(Boolean).join(" · ");
 }
 
-/** Something new is there: a round on top that the person has not looked at. What was made while they read is not news of its own. */
-export const feedNew = (feed: Feed | null): boolean => Boolean(feed?.enabled && feed.rounds.some((round) => !round.seen && !round.follows));
+/** Something new is there: a round the person has not looked at, or not since more of it came. */
+export const feedNew = (feed: Feed | null): boolean => Boolean(feed?.enabled && feed.rounds.some((round) => !round.seen));
 
 /** A card in the stream: its picture large over its words, its words alone, or a line of its own. */
 export type FeedForm = "picture" | "words" | "small";
@@ -112,53 +111,36 @@ export type FeedRow =
   | { kind: "card"; id: string; round: string; card: FeedCard }
   /** The end of a scheduled action's cards: what of its result has none. */
   | { kind: "more"; id: string; count: number; from: FeedFrom }
-  | { kind: "making"; id: string };
+  /** What the computer is about, over it all. */
+  | { kind: "line"; id: string; line: FeedLine };
 
-/** The rounds as rows: a line where the day changes, the cards, and the cat at work where the next round will stand. */
-export function feedRows(feed: Feed, options: { saved?: boolean; dayOf: (at: string) => string }): FeedRow[] {
+/** The line on top: it looks for new things, it found none, or why it could not. */
+export type FeedLine = { state: "looking" | "nothing" | "trouble"; text: string };
+export function feedLine(feed: Feed | null, asking = false): FeedLine | null {
+  if (!feed?.enabled) return null;
+  if (asking || feed.making) return { state: "looking", text: "Looking…" };
+  // Without a card the page says the rest in its middle.
+  if (!feed.rounds.length) return null;
+  if (feed.trouble) return { state: "trouble", text: feed.trouble };
+  return feed.empty ? { state: "nothing", text: "Nothing new" } : null;
+}
+
+/** The rounds as rows: what the computer is about, a line where the day changes, and the cards but those that wait. */
+export function feedRows(feed: Feed, options: { saved?: boolean; dayOf: (at: string) => string; line?: FeedLine | null; waiting?: ReadonlySet<string> }): FeedRow[] {
   const rows: FeedRow[] = [];
   let day = "";
-  const making = (): void => void rows.push({ kind: "making", id: "making" });
-  if (feed.making && !feed.after && !options.saved) making();
+  if (options.line && !options.saved) rows.push({ kind: "line", id: "line", line: options.line });
   for (const round of feed.rounds) {
-    const cards = options.saved ? round.cards.filter((card) => card.saved && !card.less) : round.cards;
+    const cards = round.cards.filter((card) => (options.saved ? card.saved && !card.less : !options.waiting?.has(card.id)));
     const at = options.dayOf(round.madeAt);
     if (cards.length && at !== day) {
       day = at;
-      rows.push({ kind: "day", id: `day:${round.id}`, at: round.madeAt });
+      rows.push({ kind: "day", id: `day:${at}`, at: round.madeAt });
     }
     for (const card of cards) rows.push({ kind: "card", id: card.id, round: round.id, card });
     if (round.from && round.more && cards.length && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, count: round.more, from: round.from });
-    if (feed.making && feed.after === round.id && !options.saved) making();
   }
   return rows;
-}
-
-/** How much of what is new may be left when the next is made, so that it is there in time: making it takes a minute or two. */
-const LEFT = 0.4;
-const LEFT_LEAST = 3;
-
-/**
- * The round to go on from, when the person has come near the end of the newest ones: the last of those that belong
- * together at the top. Further down are earlier days, which ask for nothing.
- */
-export function feedNearEnd(feed: Feed | null, visible: ReadonlySet<string>): string | null {
-  if (!feed?.enabled || feed.making || !feed.rounds.length) return null;
-  const top = [feed.rounds[0]!];
-  for (const round of feed.rounds.slice(1)) {
-    // What the person has made for them ends nothing: the feed's own is under it.
-    if (top.every((one) => one.from)) {
-      top.push(round);
-      continue;
-    }
-    if (!round.follows || !top.some((one) => one.id === round.follows)) break;
-    top.push(round);
-  }
-  const cards = top.flatMap((round) => round.cards);
-  const at = cards.findLastIndex((card) => visible.has(card.id));
-  if (at < 0) return null;
-  const last = top.at(-1)!;
-  return cards.length - 1 - at <= Math.max(LEFT_LEAST, last.cards.length * LEFT) ? last.id : null;
 }
 
 /** What the person and Brain said about a card, for its place in the stream: their words, and Brain's until their next. */

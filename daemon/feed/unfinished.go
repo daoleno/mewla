@@ -31,15 +31,17 @@ type unfinished struct {
 	// Out is how many questions were put and have not come back.
 	Out int `json:"out,omitempty"`
 	// Read is the reading until it is checked for private things; Plan the
-	// topics that may go, this round's first; Held those that may not.
+	// topics that may go; Held those that may not.
 	Read *reading `json:"read,omitempty"`
 	Plan *plan    `json:"plan,omitempty"`
 	Held []Held   `json:"held,omitempty"`
 	// Searches are the round's topics by the search they go in.
-	Searches []search `json:"searches,omitempty"`
-	// Written are the cards' words, once Wrote.
-	Written []written `json:"written,omitempty"`
-	Wrote   bool      `json:"wrote,omitempty"`
+	Searches []*search `json:"searches,omitempty"`
+	// Cards are those made so far. Told are the headlines of the finds the
+	// writer had, by page and day; Dropped are those that got no card.
+	Cards   []Card            `json:"cards,omitempty"`
+	Told    map[string]string `json:"told,omitempty"`
+	Dropped []Drop            `json:"dropped,omitempty"`
 	// From is the result this is made of, nil on a round of the feed's own;
 	// Taken is it taken apart, and Failed says that it is for the chat.
 	From   *From  `json:"from,omitempty"`
@@ -53,6 +55,11 @@ type unfinished struct {
 
 // search is one search of a round and the check of what it found.
 type search struct {
+	// Lines are its topics, Rules those of the reading they are from, Language
+	// the one its cards are written in.
+	Lines    []Line   `json:"lines"`
+	Rules    []string `json:"rules,omitempty"`
+	Language string   `json:"language,omitempty"`
 	// Found: it looked, and Finds are what it brought; Checked: they are what
 	// held of it, and Dropped the rest; Sourced: those told at second hand
 	// went to their first source where it could be read.
@@ -63,15 +70,6 @@ type search struct {
 	Dropped []Drop `json:"dropped,omitempty"`
 	// Failed is why it did not finish, while the round goes on without it.
 	Failed string `json:"failed,omitempty"`
-
-	err error
-}
-
-// written is one card's words as the writer gives them.
-type written struct {
-	Find     int    `json:"find"`
-	Headline string `json:"headline"`
-	Why      string `json:"why"`
 }
 
 // done has a step's outcome noted and kept.
@@ -171,7 +169,15 @@ func (s *Store) drop(path string, at time.Time) error {
 		return nil
 	}
 	kept.stopped()
-	if err := s.change(func(all *state) error { all.lose(kept.Cost, at); return nil }); err != nil {
+	if err := s.change(func(all *state) error {
+		// What of it is in the feed already stays, with what it all cost.
+		if here := slices.IndexFunc(all.Rounds, func(round Round) bool { return round.ID == kept.ID }); here >= 0 {
+			all.Rounds[here].Open, all.Rounds[here].Cost = false, kept.Cost
+		} else {
+			all.lose(kept.Cost, at)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	return os.Remove(path)
@@ -187,7 +193,7 @@ func (s *state) lose(cost Cost, at time.Time) {
 // resume is the round to make: the unfinished one while it is of use, else a new one.
 func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, error) {
 	u := m.Store.readUnfinished()
-	if u != nil && slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == u.ID }) {
+	if u != nil && slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == u.ID && !round.Open }) {
 		// It was finished and kept; only this was left behind.
 		_ = os.Remove(m.Store.unfinishedPath())
 		u = nil
@@ -200,10 +206,12 @@ func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, er
 	}
 	if u != nil {
 		u.stopped()
+		// Before v0.5.41 a search did not say what it looks for: those are made anew.
+		u.Searches = slices.DeleteFunc(u.Searches, func(s *search) bool { return len(s.Lines) == 0 })
 	} else {
 		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Guide: guide}
 	}
-	if u.Guide != guide && !slices.ContainsFunc(u.Searches, func(s search) bool { return s.Found }) {
+	if u.Guide != guide && !slices.ContainsFunc(u.Searches, func(s *search) bool { return s.Found }) {
 		// The topics were chosen with another feed.md, and
 		// nothing was looked for yet: they are chosen again.
 		u.Guide, u.Read, u.Plan, u.Held, u.Searches = guide, nil, nil, nil, nil

@@ -291,9 +291,13 @@ below. Brain's cat then lies on the message box instead of in the header, and
   paper, the maker's own post. What is only told at second hand stands last.
 - A site you like to read, such as Hacker News, is read as it is that day when `feed.md` or Brain's notes name it, and a
   card can say in a few words what its discussion is about.
-- The first round is there about when you usually start. The next is made as you
-  near the end, or when you pull the stream down; nothing is made while you
-  don't read. A round with little worth showing is short.
+- A round is there about when you usually start, and another when you pull the
+  stream down; reading on makes none, and neither does a day on which you
+  didn't look at the last. A round with little worth showing is short.
+- Pulled down, a line on top says that it is looking, and the cards come one by
+  one as each is ready. If you read further down meanwhile, they wait behind
+  **New** at the top. You can leave: it goes on, and the cat has the paper
+  afterwards. The line also says when nothing was found, or why it failed.
 - A round uses your agent's plan or key. **Feed cost** under the switch has the
   last round and the last 30 days at the agent's list prices, with the steps
   that failed; a plus means that it was more: a step ran on an agent that gives

@@ -1,6 +1,6 @@
 import { cleanup, effect, openUrl, signal, Storage, untracked } from "nsh";
 import { actOnFeed, getFeed, type FeedAction } from "../../core/feed/api";
-import { feedCard, withCard, withSeen, type Feed, type FeedCard } from "../../core/feed/feed";
+import { feedCard, withCard, withSeen, type Feed, type FeedCard, type FeedRound } from "../../core/feed/feed";
 import { failureText } from "../../core/more/daemon";
 import type { StoredServer } from "../../core/storedServerContract";
 import { canShareAddress, copyAddress, shareAddress } from "../enrollment/address";
@@ -126,20 +126,10 @@ export const toggleFeed = () => (untracked(nav.routes).at(-1)?.name === "feed" ?
 
 /** A round now, on top: the person pulled the stream down. */
 export const askAgain = () => act({ action: "again" });
-/** The round that goes on from `round`: they near its end. Told once; the computer asks nothing twice either. */
-const asked = new Set<string>();
-export function askMore(round: string): void {
-  const key = `${owner}|${round}`;
-  const server = daemon()?.server;
-  if (asked.has(key) || !server) return;
-  asked.add(key);
-  void actOnFeed(server, { action: "more", round }).then((now) => now && take(server, now), () => asked.delete(key));
-}
-
-/** Rounds told as seen, so one that stays on screen tells once. */
+/** Rounds told as seen, so one that stays on screen tells once, and again when more of it came. */
 const told = new Set<string>();
-export function sawRound(round: string): void {
-  const key = `${owner}|${round}`;
+export function sawRound({ id: round, cards }: FeedRound): void {
+  const key = `${owner}|${round}|${cards.length}`;
   if (told.has(key)) return;
   told.add(key);
   const server = daemon()?.server;

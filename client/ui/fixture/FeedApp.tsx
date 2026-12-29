@@ -1,6 +1,6 @@
 // Brain's chat and the Feed on the cat over its message box (scripts/shots/feed.js with --entry, Feed.test.tsx, and a phone's
 // browser): invented cards, and a computer that keeps what the app does with them and makes rounds when asked. `params`:
-// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `digest` (a scheduled action whose result is on top, unread), `ask` (Brain asks), `takes` (ms a round takes). Never bundled:
+// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `digest` (a scheduled action whose result is on top, unread), `ask` (Brain asks), `takes` (ms from one card of a round to the next), `finds` "nothing" | "trouble" (what a look comes to). Never bundled:
 // App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host } from "nsh";
@@ -13,7 +13,7 @@ import { brainAboutWork } from "../work/AboutWork";
 import { choosePet } from "../pets/pets";
 import { scenario } from "./scenario";
 
-const params = host.params as { feed?: string; rounds?: string; seen?: boolean; digest?: boolean; ask?: boolean; takes?: number };
+const params = host.params as { feed?: string; rounds?: string; seen?: boolean; digest?: boolean; ask?: boolean; takes?: number; finds?: string };
 const base = scenario();
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const day = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
@@ -29,10 +29,9 @@ const TODAY = [
   card("fc-4", "A free map of public ovens for bread", "", "loaf.example.org", day(4), "/state/feed/1.jpg"),
   card("fc-5", "How to read a lens by its reflections", "You compared two old lenses on Sunday. Five photographs show what each coating does to a candle.", "glass.example.net", day(8)),
 ];
-const FRESH = [card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "sky.example.com", day(0), "/state/feed/2.jpg")];
-const MORE = [
-  card("fc-6", "A quiet hour at the harbour museum", "On the way of your April trip. The first hour on Tuesdays is free.", "harbour.example.org", day(11)),
-  card("fc-7", "The shelf bracket that needs one screw", "", "workshop.example.com", day(12)),
+const FRESH = [
+  card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "sky.example.com", day(0), "/state/feed/2.jpg"),
+  card("fc-8", "A lamp that follows the moon", "It dims as the moon wanes. The maker shows how the ring of glass is cut.", "light.example.com", day(1)),
 ];
 const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9))];
 const DIGEST = [
@@ -40,11 +39,11 @@ const DIGEST = [
   card("fc-d2", "Why old maps put the south on top", "", "maps.example.org", day(2)),
 ];
 const planned = { id: "digest", title: "Makers’ digest", kind: "scheduled_action", status: "scheduled", timezone: "UTC", recurrence: "daily", summary: "The day’s best from a site for makers", action_instruction: "Read the front page and choose.", source_thread_id: "t", results: "feed", due_at: at(-600), next_at: at(-600), skipped_at: at(840), created_at: at(9000), updated_at: at(840), revision: 3, runs: [{ id: "run-1", status: "completed", results: "feed", scheduled_for: at(60 * 38), started_at: at(60 * 38), finished_at: at(60 * 38 - 5), result_preview: "Two things from the front page" }] };
-type Round = { id: string; made_at: string; follows?: string; from?: object; seen?: boolean; cards: Record<string, unknown>[] };
+type Round = { id: string; made_at: string; from?: object; seen?: boolean; cards: Record<string, unknown>[] };
 let feed = {
   enabled: params.feed !== "off",
   making: false,
-  after: "",
+  empty: false,
   trouble: "",
   rounds: (params.rounds === "none" ? [] : [
     ...(params.digest ? [{ id: "r-d", made_at: at(60), seen: false, from: { item: "digest", run: "run-1", title: planned.title }, more: 4, cards: DIGEST }] : []),
@@ -57,15 +56,20 @@ let feed = {
     { at: at(60 * 50), text: "More about trains, less about phones" },
   ],
 };
-/** The computer makes a round, on top or after another, in a second, or in what it `takes`. */
-function make(round: Round): void {
-  feed = { ...feed, making: true, after: round.follows ?? "" };
-  daemon.push({ type: "feed_changed" });
-  setTimeout(() => {
-    const at = round.follows ? feed.rounds.findIndex((one) => one.id === round.follows) + 1 : 0;
-    feed = { ...feed, making: false, after: "", rounds: [...feed.rounds.slice(0, at), round, ...feed.rounds.slice(at)] };
+/** The computer looks: its cards come one by one, or it finds nothing, or it fails. */
+function look(step = params.takes ?? 1000): void {
+  const tell = (now: Partial<typeof feed>) => {
+    feed = { ...feed, ...now };
     daemon.push({ type: "feed_changed" });
-  }, params.takes ?? 1000);
+  };
+  tell({ making: true, empty: false, trouble: "" });
+  if (params.finds) {
+    setTimeout(() => tell({ making: false, ...(params.finds === "nothing" ? { empty: true } : { trouble: "The feed’s agent did not answer." }) }), step);
+    return;
+  }
+  const before = feed.rounds;
+  const made_at = new Date().toISOString();
+  FRESH.forEach((_, i) => setTimeout(() => tell({ making: i + 1 < FRESH.length, rounds: [{ id: "r3", made_at, seen: false, cards: FRESH.slice(0, i + 1) }, ...before] }), step * (i + 1)));
 }
 const daemon = new FakeDaemon({
   ...base,
@@ -95,6 +99,8 @@ const view = () => (feed.enabled ? feed : { enabled: false, rounds: [] });
 const real = platform();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let refuse = "";
+/** The computer looks by itself, a card each so many ms. */
+host.on<number>("feed.look", (step) => look(step));
 host.on<string>("feed.refuse", (words) => void (refuse = words));
 /** The computer made another day's cards, or changed them. */
 host.on<typeof feed>("feed.now", (now) => {
@@ -115,8 +121,7 @@ installPlatform({
     if (refuse) return json({ ok: false, error: refuse, ...view() });
     if (asked.action === "set") feed = { ...feed, enabled: asked.enabled === true };
     if (asked.action === "seen") feed = { ...feed, rounds: feed.rounds.map((round) => (round.id === asked.round ? { ...round, seen: true } : round)) };
-    if (asked.action === "again" && !feed.rounds.some((round) => round.id === "r3")) make({ id: "r3", made_at: new Date().toISOString(), cards: FRESH });
-    if (asked.action === "more" && asked.round === "r2") make({ id: "r2-2", made_at: at(1), follows: asked.round, cards: MORE });
+    if (asked.action === "again" && !feed.making && !feed.rounds.some((round) => round.id === "r3")) look();
     if (asked.action === "say") feed = { ...feed, said: [...feed.said.filter((said) => said.at !== asked.at), { at: new Date().toISOString(), text: asked.text! }] };
     if (asked.action === "unsay") feed = { ...feed, said: feed.said.filter((said) => said.at !== asked.at) };
     const change = { save: { saved: true }, unsave: { saved: false }, less: { less: true }, more: { less: false } }[asked.did ?? ""];

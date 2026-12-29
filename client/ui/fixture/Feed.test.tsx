@@ -17,6 +17,8 @@ const openFeed = async (app: Scene) => {
   await app.waitFor("id:feed-list", { timeout: 5_000 });
   await app.wait(500);
 };
+/** The stream pulled down at its start. */
+const pull = (app: Scene) => app.drag("id:feed-list", { y: 320 });
 
 describe("the cat on the message box", () => {
   test("a tap opens the Feed; what is new the cat has fetched and sleeps on, seen once", async () => {
@@ -332,42 +334,81 @@ describe("the Feed", () => {
     expect(app.shows("label:Saved")).toBe(true);
   });
 
-  test("near its end the computer is asked once for more, which stands before the earlier days", async () => {
+  test("the end of the stream is quiet: nothing is asked of the computer there", async () => {
     const app = await scene();
     await openFeed(app);
-    await app.scroll("id:feed-list", 900);
-    await app.wait(1800);
-    await app.scroll("id:feed-list", 500);
-    await app.waitFor("A quiet hour at the harbour museum", { timeout: 5_000 });
-    const more = asked(app).filter((one) => one.action === "more").map((one) => one.round);
-    expect(more[0]).toBe("r2");
-    expect(new Set(more).size).toBe(more.length);
-    // Made while they read: no news of its own.
-    await app.press("id:page-back");
-    await app.wait(400);
-    expect(fetched(app)).toBe(false);
+    for (let i = 0; i < 3; i++) await app.scroll("id:feed-list", 350);
+    await app.wait(500);
+    expect(app.shows("Three ways to keep basil through winter")).toBe(true);
+    expect(asked(app)).toEqual([{ action: "seen", round: "r2" }]);
+    expect([app.shows("id:feed-line"), app.shows("id:feed-new")]).toEqual([false, false]);
   });
 
-  test("one scroll asks for one round; the next is asked for when the person goes on", async () => {
-    const app = await scene({ takes: 2500 });
+  test("asked to look, one line on top says so and the cards come in one by one", async () => {
+    const app = await scene({ takes: 1500 });
     await openFeed(app);
-    const more = () => asked(app).filter((one) => one.action === "more").map((one) => one.round);
-    // Over before the round it asks for is there.
-    await app.scroll("id:feed-list", 1000);
-    expect(app.shows("id:feed-making")).toBe(true);
-    await app.wait(3000);
-    expect(app.shows("id:feed-making")).toBe(false);
-    expect(more()).toEqual(["r2"]);
-    await app.scroll("id:feed-list", 200);
+    await pull(app);
+    await app.waitFor("id:feed-line", { timeout: 2_000 });
+    expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
+    await app.waitFor("A pocket star map", { timeout: 5_000 });
+    expect([app.shows("id:feed-line"), app.shows("A lamp that follows the moon")]).toEqual([true, false]);
+    await app.waitFor("A lamp that follows the moon", { timeout: 5_000 });
+    await app.wait(300);
+    expect(app.shows("id:feed-line")).toBe(false);
+    // Told once more, for the card that came after the first look at the round.
+    expect(asked(app).filter((one) => one.action === "seen").map((one) => one.round)).toEqual(["r2", "r3", "r3"]);
+  });
+
+  test("what comes while they read further down waits behind New, and moves nothing", async () => {
+    const app = await scene({ takes: 1500 });
+    await openFeed(app);
+    const start = app.layout("id:feed-card-fc-1")!.y;
+    await pull(app);
+    await app.waitFor("id:feed-line", { timeout: 2_000 });
+    await app.scroll("id:feed-list", 500);
+    await app.wait(100);
+    const y = () => app.layout("id:feed-card-fc-3")!.y;
+    const reading = y();
+    await app.waitFor("id:feed-new", { timeout: 5_000 });
+    await app.wait(2_000);
+    expect(Math.abs(y() - reading)).toBeLessThan(1);
+    expect(asked(app).some((one) => one.round === "r3")).toBe(false);
+    await app.press("id:feed-new");
+    await app.waitFor("A pocket star map", { timeout: 5_000 });
     await app.wait(500);
-    expect(more()).toEqual(["r2", "r2-2"]);
+    expect([app.shows("id:feed-new"), app.shows("A lamp that follows the moon"), asked(app).some((one) => one.round === "r3")]).toEqual([false, true, true]);
+    // All the way up: the first card stands where the first one stood.
+    expect(Math.abs(app.layout("id:feed-card-fc-9")!.y - start)).toBeLessThan(1);
+  });
+
+  test("left while it looks, it goes on, and the cat has it afterwards", async () => {
+    const app = await scene({ takes: 800 });
+    await openFeed(app);
+    await pull(app);
+    await app.waitFor("id:feed-line", { timeout: 2_000 });
+    await app.press("id:page-back");
+    await app.waitFor("label:Feed, something new", { timeout: 5_000 });
+  });
+
+  test("a look that found nothing, or failed, says so in the line", async () => {
+    const none = await scene({ finds: "nothing" });
+    await openFeed(none);
+    await pull(none);
+    await none.waitFor("Nothing new", { timeout: 5_000 });
+    const fails = await scene({ finds: "trouble" });
+    await openFeed(fails);
+    await pull(fails);
+    await fails.waitFor("The feed’s agent did not answer.", { timeout: 5_000 });
+    await fails.press("id:feed-line-again");
+    await fails.wait(300);
+    expect(asked(fails).filter((one) => one.action === "again").length).toBe(2);
   });
 
   test("nothing yet offers a look now, and what it finds comes by itself", async () => {
     const app = await scene({ rounds: "none" });
     await openFeed(app);
     await app.press("id:feed-none-action");
-    await app.waitFor("id:feed-making", { timeout: 5_000 });
+    await app.waitFor("id:feed-line", { timeout: 5_000 });
     await app.waitFor("A pocket star map", { timeout: 5_000 });
   });
 

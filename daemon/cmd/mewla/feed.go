@@ -331,7 +331,7 @@ const feedUsage = `Usage: mewla feed <command>
 
 A stream of things out in the world that matter to the person, made on this
 computer by Brain's own agent while Settings, Labs, Feed is on: a round before
-they usually start, the next as they near its end.
+they usually start, and one when they pull it down.
 
 feed.md in Brain's workspace decides what it brings and how its cards are
 written. Change that file when they say what they want of it; the next round
@@ -455,8 +455,8 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 	out := fs.String("out", "", "directory for the rounds (created)")
 	inputFile := fs.String("input", "", "what the reader is given, as JSON (feed.Input)")
 	language := fs.String("language", "", "language of the cards (default: the one the person writes in)")
-	rounds := fs.Int("rounds", 1, "how many rounds, each going on from the one before")
-	daily := fs.Bool("daily", false, "each round as on the morning of the day after the one before, not going on from it: what comes back")
+	rounds := fs.Int("rounds", 1, "how many rounds, each asked for after the one before")
+	daily := fs.Bool("daily", false, "each round as on the morning of the day after the one before, not asked for: what comes back")
 	resultFile := fs.String("result", "", "instead of a round: the cards of this result of a scheduled action, a text whose first line is the task")
 	linesOnly := fs.Bool("lines", false, "stop before the web: only what would be looked for and what is held back")
 	if err := fs.Parse(args); err != nil {
@@ -527,7 +527,7 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 		if *daily {
 			continue
 		}
-		if _, err := store.AskMore(round.ID, time.Now()); err != nil {
+		if err := store.Ask(); err != nil {
 			return err
 		}
 	}
