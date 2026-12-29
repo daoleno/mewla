@@ -29,5 +29,9 @@ class ChannelHosts(activity: MainActivity, nsh: NshView) {
   companion object {
     /** The phone's data is in the GitHub APK alone: nothing is ever connected here, and nothing asks. */
     fun dataAsked(context: android.content.Context) {}
+
+    /** Nothing here ends the app, so nothing has to know. */
+    @Suppress("UNUSED_PARAMETER")
+    fun handlingPush(service: android.app.Service, push: () -> Unit) = push()
   }
 }
