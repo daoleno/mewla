@@ -3,7 +3,8 @@ package com.daoleno.mewla.phone.adb
 
 import java.math.BigInteger
 
-internal class EdPoint private constructor(
+/** Curve arithmetic: the device key signs with it here, and Phone use (client/android/phone) pairs with Wireless debugging. */
+class EdPoint private constructor(
     private val x: BigInteger,
     private val y: BigInteger,
     private val z: BigInteger,

@@ -12,7 +12,8 @@ and redistribution details.
 This product includes software derived from Mika (https://github.com/wangzan101/mika),
 Copyright 2026 wangzan101, licensed under the Apache License, Version 2.0: the Wireless
 debugging pairing and connection code in
-client/android/phone/src/main/java/com/daoleno/mewla/phone/adb/, with its comments
+client/android/phone/src/main/java/com/daoleno/mewla/phone/adb/ and
+client/android/phonelink/src/main/java/com/daoleno/mewla/phone/adb/, with its comments
 translated, its identifiers renamed and its Android parts adapted. Each such file says so.
 
 The mewla daemon binaries statically link the following, each under the MIT

@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 
 /**
  * Where the phone is, when asked and at no other time. "All the time" is a step of its own in Android's settings, so
- * Connect asks only for while Mewla is open and the kind's sheet leads there. Mirrors daemon/phonedata/records.go.
+ * Connect asks only for while Mewla is open and the kind's sheet leads there. The Play build has no such step. Mirrors daemon/phonedata/records.go.
  */
 class LocationKind : DataKind {
     override val name = "location"
@@ -32,20 +32,21 @@ class LocationKind : DataKind {
             has(context, Manifest.permission.ACCESS_COARSE_LOCATION) -> listOf("approximate")
             else -> emptyList()
         }
-        return Access("ready", allowed, background = Build.VERSION.SDK_INT < 29 || has(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        val always = declares(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        return Access("ready", allowed, background = always && (Build.VERSION.SDK_INT < 29 || has(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)), onlyOpen = !always)
     }
 
     override suspend fun ask(activity: ComponentActivity) = activity.askFor(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) { access(activity).allowed.isNotEmpty() }
 
     override suspend fun giveBack(context: Context) =
-        returnPermissions(context, listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        returnPermissions(context, listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION).filter { declares(context, it) })
 
     override suspend fun look(context: Context): JSONObject = JSONObject()
 
     /** "background": Android leads to its page with "Allow all the time"; refused twice, only the app's settings are left. */
     override fun open(activity: ComponentActivity, page: String, app: String?) {
-        if (page != "background" || Build.VERSION.SDK_INT < 29) return appSettings(activity)
         val all = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        if (page != "background" || Build.VERSION.SDK_INT < 29 || !declares(activity, all)) return appSettings(activity)
         MainScope().launch { activity.askFor(arrayOf(all)) { has(activity, all) } }
     }
 

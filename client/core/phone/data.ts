@@ -21,6 +21,8 @@ export interface PhoneKind {
   allowed: string[];
   /** Also with Mewla closed. */
   background: boolean;
+  /** This build cannot be allowed that: there is no page of the system's that leads there. */
+  onlyOpen?: true;
 }
 
 /** Who shares a kind with the phone, and which apps could. */
@@ -117,6 +119,7 @@ export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
       state: text(k.state) as PhoneKind["state"],
       allowed: Array.isArray(k.allowed) ? k.allowed.filter((part) => typeof part === "string") : [],
       background: k.background === true,
+      ...(k.only_open === true ? { onlyOpen: true as const } : {}),
     }));
 }
 

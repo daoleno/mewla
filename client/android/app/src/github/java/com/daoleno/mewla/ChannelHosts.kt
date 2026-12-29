@@ -5,9 +5,9 @@ import android.content.res.Configuration
 import com.longbridge.nsh.NshView
 
 /**
- * What only the GitHub APK has, behind `nsh.handle` / `nsh.send`: Phone use (`phone.*`), the
- * phone's data (`phoneData.*`) and the in-app update (`update.*`). The Play build's ChannelHosts (src/play) registers nothing, so the app sees those
- * calls fail and hides the features. MainActivity forwards the lifecycle it needs.
+ * What only the GitHub APK has, behind `nsh.handle` / `nsh.send`: Phone use (`phone.*`) and its own
+ * in-app update (`update.*`), and the phone's data (`phoneData.*`) with every kind. The Play build's ChannelHosts (src/play) has no `phone.*`, so
+ * the app sees that call fail and hides the feature. MainActivity forwards the lifecycle it needs.
  */
 class ChannelHosts(private val activity: MainActivity, private val nsh: NshView) {
   val channel = "github"

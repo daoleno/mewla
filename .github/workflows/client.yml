@@ -82,7 +82,12 @@ jobs:
       # The host's JVM rules (share, live, terminal input, pairing links, the update download) and the phone's data's: plain JUnit, no device.
       - name: Android host unit tests
         working-directory: client/android
-        run: ./gradlew --no-daemon --console=plain testPreviewDebugUnitTest :phonedata:testDebugUnitTest -Pmewla.abis=arm64-v8a
+        run: ./gradlew --no-daemon --console=plain testPreviewDebugUnitTest :phonelink:testDebugUnitTest :phonedata:testDebugUnitTest -Pmewla.abis=arm64-v8a
+      # The Play build has fewer kinds of the phone's data and none of Phone use: it compiles, and asks for nothing Google has not approved.
+      - name: The Play build compiles, and its manifest keeps the Play contract
+        run: |
+          (cd client/android && ./gradlew --no-daemon --console=plain :app:compileProductionReleaseKotlin :app:processProductionReleaseMainManifest -Pmewla.channel=play -Pmewla.abis=arm64-v8a)
+          python3 scripts/verify-aab-play.py --manifest "$(find client/android/app/build/intermediates/merged_manifest/productionRelease -name AndroidManifest.xml | head -1)"
       - name: Every pet image the app names is in the APK
         run: python3 client/scripts/check-pet-assets.py android "$(ls client/android/app/build/outputs/apk/preview/release/*.apk | head -1)"
       - name: Shred the keystore

@@ -47,9 +47,9 @@ interface DataKind {
 
 /**
  * [state]: ready, update (the system's part has to be updated first) or unsupported. [allowed]: the parts of the kind
- * the system lets Mewla read. [background]: also with Mewla closed.
+ * the system lets Mewla read. [background]: also with Mewla closed. [onlyOpen]: this build cannot be allowed that.
  */
-data class Access(val state: String, val allowed: List<String> = emptyList(), val background: Boolean = false)
+data class Access(val state: String, val allowed: List<String> = emptyList(), val background: Boolean = false, val onlyOpen: Boolean = false)
 
 private val calls = AtomicInteger()
 

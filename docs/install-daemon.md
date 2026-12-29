@@ -269,7 +269,7 @@ downloads the APK, checks it against the signed release manifest, and opens
 Android's installer for you to confirm. The first time, allow Mewla to install
 apps (**Allow app installs → Continue**).
 
-The Play build leaves out [Phone use](phone.md) and
+The Play build leaves out [Phone use](phone.md) and some kinds of
 [phone data](extensions.md#phone). To get them, install the APK of the same or a
 newer version over the Play build: both carry the same signature, so your pairing
 and drafts stay. Then turn off Play's own updates for Mewla, or Play may put its

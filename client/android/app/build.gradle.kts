@@ -25,7 +25,8 @@ val nshHome = providers.environmentVariable("NSH_HOME").orElse("${System.getProp
 val nshCli = providers.environmentVariable("NSH").orElse("$nshHome/bin/nsh").get()
 // The release keystore is the one the Expo app is signed with (CI secrets only); without it, debug.
 val releaseKeystore = providers.environmentVariable("MEWLA_ANDROID_KEYSTORE").orNull?.takeIf { it.isNotBlank() }
-// Where the APK goes: "github" (the sideloaded APK: Phone use, self-update) or "play" (the store build: neither).
+// Where the APK goes: "github" (the sideloaded APK: Phone use, self-update) or "play" (the store build: neither, and only the
+// kinds of the phone's data that need no approval of Google's: phonedata/build.gradle.kts).
 // The Expo app chose this with MEWLA_ANDROID_DISTRIBUTION; -Pmewla.channel=play builds the store variant.
 val channel = providers.gradleProperty("mewla.channel").orNull ?: "github"
 if (channel !in setOf("github", "play")) throw GradleException("mewla.channel must be github or play, not $channel")
@@ -276,9 +277,10 @@ dependencies {
   implementation("com.google.mlkit:barcode-scanning:17.3.0")
   implementation("com.google.firebase:firebase-messaging:25.0.1")
   implementation("androidx.lifecycle:lifecycle-common:2.9.4")
+  implementation(project(":phonelink"))
+  implementation(project(":phonedata"))
   if (channel == "github") {
     implementation(project(":phone"))
-    implementation(project(":phonedata"))
     implementation(project(":appupdate"))
   }
   // Play's In-App Updates (the Play build's update.*, src/play/.../update/UpdateHost.kt): Play downloads, the person restarts.

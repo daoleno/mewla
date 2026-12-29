@@ -430,10 +430,12 @@ On the computer: `mewla connections add --integration weread`.
 its [notifications, files and apps](#phone-notifications-files-and-apps),
 [what else it can do](#phone-everything-else), your [health](#phone-health) and your [photos](#phone-photos).
 
-Phone data needs Android and the APK from
-[mewla.ai](https://mewla.ai/get/android/). The Google Play version does not have
-it yet, so its Extensions list no Phone; nor does the iPhone app. The APK installs
-over the Google Play version, and your pairing and chats stay
+Phone data needs Android. The APK from
+[mewla.ai](https://mewla.ai/get/android/) has every kind. The Google Play version
+has no SMS, call log, health, photos or files, and reads your location only while
+Mewla is open; one whose Extensions list no Phone is older and has no kind at all.
+The iPhone app has none either. The APK installs over the Google Play version, and
+your pairing and chats stay
 ([how, and what Play does then](install-daemon.md#android)).
 [Settings](connect-and-pair.md) and `mewla devices list` show which version a
 paired phone has.
@@ -490,7 +492,8 @@ says, once for every kind, where the data goes.
   texts, on Mewla's permission page. Both can also hand an app empty contacts,
   messages and calls. An agent says so when it finds nothing.
 - **Location** works while Mewla is open. For questions with Mewla closed, tap
-  **Location**, then **With Mewla closed**, and choose **Allow all the time**.
+  **Location**, then **With Mewla closed**, and choose **Allow all the time** (not
+  in the Google Play version).
   Mewla keeps no history of where you were.
 - An event that repeats changes in all its repeats; its time can only be changed
   in your calendar app.

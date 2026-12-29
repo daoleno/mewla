@@ -66,35 +66,62 @@ class PlayManifestTests(unittest.TestCase):
         ]))
         self.assertEqual(len(errors), 2)
 
-    def test_rejects_health_permissions_and_the_phone_data_module(self):
-        errors = self.check(manifest(["android.permission.health.READ_STEPS", "android.permission.health.READ_HEALTH_DATA_HISTORY"]))
-        self.assertEqual(len(errors), 2)
-        alias = manifest().replace("</application>", '<activity-alias android:name="com.daoleno.mewla.phonedata.HealthPermissionUsage"/></application>')
-        self.assertEqual(len(self.check(alias)), 1)
+    def of_manifest(self, name):
+        root = ET.parse(self.ANDROID / "phonedata/src" / name / "AndroidManifest.xml").getroot()
+        ns = verify_aab.ANDROID_NS
+        permissions = {el.get(f"{ns}name") for el in root.findall("uses-permission")}
+        components = {el.get(f"{ns}name") for tag in ("service", "receiver", "provider", "activity", "activity-alias") for el in root.iter(tag)}
+        return permissions, components
 
-    def test_rejects_the_photo_library(self):
-        for name in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "READ_EXTERNAL_STORAGE"):
-            self.assertEqual(len(self.check(manifest([f"android.permission.{name}"]))), 1, name)
+    def test_the_kinds_play_has_pass_and_every_other_is_refused(self):
+        for name, kind in verify_aab.PHONE_KINDS.items():
+            for permission in kind.permissions:
+                self.assertEqual(len(self.check(manifest([permission]))), 0 if name in verify_aab.PLAY_KINDS else 1, permission)
+            for component in kind.components:
+                xml = manifest().replace("</application>", f'<service android:name="{component}"/></application>')
+                self.assertEqual(len(self.check(xml)), 0 if name in verify_aab.PLAY_KINDS else 1, component)
+        self.assertEqual(set(verify_aab.PHONE_KINDS) - set(verify_aab.PLAY_KINDS), {"sms", "call_log", "health", "photos", "files", "location_closed"})
+        # A health data type no kind names yet is refused as well.
+        self.assertEqual(len(self.check(manifest(["android.permission.health.READ_WEIGHT"]))), 1)
 
-    def test_every_permission_of_the_phone_data_module_is_refused(self):
-        module = (self.ANDROID / "phonedata/src/main/AndroidManifest.xml").read_text()
-        asked = set(re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', module)) - {"android.permission.WAKE_LOCK", "android.permission.CAMERA"}
-        self.assertIn("android.permission.READ_SMS", asked)
-        for name in sorted(asked):
-            self.assertEqual(len(self.check(manifest([name]))), 1, name)
+    def test_the_list_of_kinds_is_what_the_phone_data_module_asks_for(self):
+        shared, components = self.of_manifest("main")
+        self.assertEqual(shared - {"android.permission.WAKE_LOCK"}, verify_aab.play_kinds("permissions"))
+        self.assertEqual(components, verify_aab.play_kinds("components") | set(verify_aab.PHONE_DATA_COMPONENTS))
+        github, components = self.of_manifest("github")
+        self.assertEqual(github, set(verify_aab.withheld("permissions")))
+        self.assertEqual(components, set(verify_aab.withheld("components")))
 
-    def test_rejects_a_reader_of_other_apps_notifications(self):
+    def test_the_code_of_a_kind_play_does_not_have_is_in_the_github_channels_sources(self):
+        sources = self.ANDROID / "phonedata/src"
+        for name in verify_aab.withheld("code"):
+            path = pathlib.Path("java", *name.split(".")).with_suffix(".kt")
+            self.assertTrue((sources / "github" / path).is_file(), name)
+            self.assertFalse((sources / "main" / path).exists(), name)
+
+    def test_the_code_of_a_kind_play_does_not_have_is_refused(self):
+        data = b"Lcom/daoleno/mewla/phonedata/PhoneData;"
+        self.assertEqual(verify_aab.check_code(bundle({"base/dex/classes.dex": data})), [])
+        self.assertEqual(len(verify_aab.check_code(bundle({"base/dex/classes.dex": data, "base/dex/classes2.dex": b"Lcom/daoleno/mewla/phonedata/SmsKind;"}))), 1)
+        # Renamed or missing classes would pass unseen.
+        self.assertEqual(len(verify_aab.check_code(bundle({"base/dex/classes.dex": b"La/b;"}))), 1)
+        self.assertEqual(len(verify_aab.check_code(bundle({}))), 1)
+
+    def test_rejects_another_reader_of_other_apps_notifications(self):
         service = '<service android:name="ai.mewla.Listener" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"/></application>'
         self.assertEqual(len(self.check(manifest().replace("</application>", service))), 1)
 
-    def test_phone_data_permissions_are_only_in_the_github_channels_module(self):
+    def test_phone_data_permissions_are_only_in_its_module(self):
         names = ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION", "_CONTACTS", "_SMS", "_CALL_LOG", "_CALENDAR", "_LOCATION\"", "MANAGE_EXTERNAL_STORAGE", "PACKAGE_USAGE_STATS", "QUERY_ALL_PACKAGES", "NOTIFICATION_LISTENER")
         holders = {p.relative_to(self.ANDROID).parts[0] for p in self.ANDROID.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in names)}
         self.assertEqual(holders, {"phonedata"})
+
+    def test_phone_use_and_the_apks_own_update_are_linked_on_the_github_channel_alone(self):
         gradle = (self.ANDROID / "app/build.gradle.kts").read_text()
         github = gradle[gradle.index('if (channel == "github") {'):]
-        self.assertIn(':phonedata"', github[:github.index("}")])
-        self.assertEqual(gradle.count(':phonedata"'), 1)
+        for module in (':phone"', ':appupdate"'):
+            self.assertIn(module, github[:github.index("}")])
+            self.assertEqual(gradle.count(module), 1)
 
     def test_rejects_restricted_alarm_and_full_screen_permissions_and_allows_schedule_exact_alarm(self):
         errors = self.check(manifest([
