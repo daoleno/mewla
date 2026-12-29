@@ -544,7 +544,8 @@ jobs:
   # release's own Linux daemon by its link, the pipeline a scanned code takes too, and the first message typed into
   # Brain gets Brain's reply on the screen, from a real Codex Brain host whose model is a stand-in on loopback), then a
   # few short flows; the other shards replay the rest of the phone lane's flows (client/scripts/flows/), `rest` taking
-  # every flow no other shard names so a new flow file is never left out. One shard red: nothing is published. The
+  # every flow no other shard names so a new flow file is never left out. A shard that loses its emulator (not the app)
+  # goes on once on a fresh one (client/scripts/lib/fresh-emulator.sh). One shard red: nothing is published. The
   # upgrade from the previous release's APK runs on main's schedule (upgrade.yml); the previous release's own update
   # reader is run on this release's manifest in `stage` (scripts/old-updater-reaches.sh).
   android-launch:
