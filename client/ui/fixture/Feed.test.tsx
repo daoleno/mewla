@@ -446,7 +446,10 @@ describe("the Feed", () => {
 
   test("what comes while they read further down waits behind New, and moves nothing", async () => {
     const app = await scene({ takes: 1500 });
+    // The computer has not taken in yet that the round on top was looked at, as a slow one: the page still watches that round.
+    await app.host.send("feed.refuse", "Busy.");
     await openFeed(app);
+    await app.host.send("feed.refuse", "");
     const start = app.layout("id:feed-card-fc-1")!.y;
     await pull(app);
     await app.waitFor("id:feed-line", { timeout: 2_000 });
