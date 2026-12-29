@@ -32,6 +32,9 @@ type WorkShown struct {
 	// Kind is what sort of work it is (WorkKinds), for Stats: the kind judge
 	// writes it once (kind_judge.go); the person may correct it.
 	Kind string `json:"kind,omitempty"`
+	// KindAsked is the question the kind judge got no kind for (kindQuestion):
+	// it is not asked again while the Work reads the same.
+	KindAsked string `json:"kind_asked,omitempty"`
 	// Ask is the Work's open question, short, for one row (craft plan 12-06:
 	// "14-day or 7-day trial?" for a whole paragraph). AskOf is the question it
 	// shortens: a list shows Ask only while the Work still asks that.
@@ -226,7 +229,7 @@ func (s *WorkShown) view() *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(s)
-	out.Asked, out.AskedRead, out.SoFar, out.Steps, out.Format, out.MergedInto = nil, 0, nil, nil, 0, ""
+	out.Asked, out.AskedRead, out.SoFar, out.Steps, out.Format, out.MergedInto, out.KindAsked = nil, 0, nil, nil, 0, "", ""
 	return out
 }
 
@@ -236,7 +239,7 @@ func (w Work) shownDetail(now time.Time) *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(w.Shown)
-	out.Asked, out.AskedRead = slices.Clone(w.askedWords(now)), 0
+	out.Asked, out.AskedRead, out.KindAsked = slices.Clone(w.askedWords(now)), 0, ""
 	// Notes written before the language rule stay unseen rather than shown in another language.
 	for i := range out.Steps {
 		out.Steps[i].Note = stepNote(out.Steps[i].Text, out.Steps[i].Note)
@@ -531,7 +534,7 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 			shown.ChangedAt = now
 		} else if field == ShownKind {
 			// Handed back: the kind judge names it again.
-			shown.Kind = ""
+			shown.Kind, shown.KindAsked = "", ""
 		}
 		item.Shown = &shown
 		out = *cloneWorkShown(&shown)

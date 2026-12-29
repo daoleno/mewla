@@ -158,6 +158,9 @@ func (s *Service) ProviderAvailabilityChanged() {
 	if s == nil || s.store == nil {
 		return
 	}
+	if len(s.ProviderOutages()) == 0 {
+		s.retryJudgesNow()
+	}
 	if _, err := s.ReconcileHostLane(); err != nil {
 		logger.Warn("Host lane reconcile after a provider availability change failed", applog.Err(err))
 	}

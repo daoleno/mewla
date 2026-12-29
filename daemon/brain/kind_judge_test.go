@@ -34,7 +34,7 @@ func TestThePersonsKindSticksAndCanBeHandedBack(t *testing.T) {
 	if _, err := f.store.SetWorkShown(f.workID, ShownKind, "Research", f.now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.applyWorkKinds(map[string]string{f.workID: "build"}); err != nil {
+	if err := f.store.applyWorkKinds(map[string]string{f.workID: "build"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if kind := f.work(t).Shown.Kind; kind != "research" {

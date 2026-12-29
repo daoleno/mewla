@@ -1308,12 +1308,13 @@ func mentionAround(text string, d WorkDeliverable) string {
 // judgeFailure is one key's failed judgments in a row and when the last one
 // failed.
 type judgeFailure struct {
-	at    time.Time
-	count int
+	At    time.Time `json:"at"`
+	Count int       `json:"count"`
 }
 
-// judgeFailures holds the judgments that failed, by Work or claim. It lives
-// in memory: a restart tries each once more.
+// judgeFailures holds the judgments that failed, by Work or claim. The
+// progress and acceptance judges hold it in memory, so a restart tries each
+// once more; the closure judge's is kept (judge_retry.go).
 type judgeFailures map[string]judgeFailure
 
 // note records a failed judgment of key at now.
@@ -1322,22 +1323,31 @@ func (f judgeFailures) note(key string, now time.Time) judgeFailures {
 		f = judgeFailures{}
 	}
 	failure := f[key]
-	f[key] = judgeFailure{at: now, count: failure.count + 1}
+	f[key] = judgeFailure{At: now, Count: failure.Count + 1}
 	return f
 }
 
 // waiting says key failed and its retry is not due at now.
 func (f judgeFailures) waiting(key string, now time.Time) bool {
+	return f.waitingUpTo(key, now, progressRetryMax)
+}
+
+// waitingUpTo is waiting for a judge whose longest wait is longest.
+func (f judgeFailures) waitingUpTo(key string, now time.Time, longest time.Duration) bool {
 	failure, ok := f[key]
-	return ok && now.Sub(failure.at) < progressRetryWait(failure.count)
+	return ok && now.Sub(failure.At) < retryWait(failure.Count, longest)
 }
 
 // progressRetryWait is the wait after failures failed judgments in a row:
 // progressRetryAfter, doubling, at most progressRetryMax.
 func progressRetryWait(failures int) time.Duration {
+	return retryWait(failures, progressRetryMax)
+}
+
+func retryWait(failures int, longest time.Duration) time.Duration {
 	wait := progressRetryAfter
-	for i := 1; i < failures && wait < progressRetryMax; i++ {
+	for i := 1; i < failures && wait < longest; i++ {
 		wait *= 2
 	}
-	return min(wait, progressRetryMax)
+	return min(wait, longest)
 }
