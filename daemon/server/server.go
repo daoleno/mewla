@@ -177,6 +177,7 @@ type Server struct {
 	// pushes sends what pusher is asked off the event loop, in order (push_sender.go); nil until Run.
 	pushes         *pushSender
 	deviceHook     func(timeZone, locale string)
+	personHook     func()
 	notifications  notificationRecorder
 	appStates      map[*websocket.Conn]string
 	doneNotified   map[string]bool        // Work ID -> its done push already went out this run
@@ -1650,6 +1651,11 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		s.handleNotificationResponse(raw)
 	case "app_state":
 		s.handleAppState(conn, raw)
+	case "person_here":
+		// They touched the app, or opened it on a phone: what waits for them may go on.
+		if s.personHook != nil {
+			s.personHook()
+		}
 	case "codex_conversation_subscribe":
 		s.handleCodexConversationSubscribe(conn, raw)
 	case "codex_conversation_unsubscribe":

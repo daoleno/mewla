@@ -1740,7 +1740,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	theFeed := startFeed(ctx, stateDir, func() *friends.Scrubber { return names.Scrubber("") }, brainService, brainStore, brainRoot, calendarStore, watchCollector.Zone, srv.FeedChanged)
 	srv.SetFeed(theFeed)
 	controlHandler.feed = &theFeed
-	calendarScheduler.Unread(theFeed.Unread)
+	calendarScheduler.FeedWaits(theFeed.Waits)
+	srv.SetPersonHook(theFeed.Here)
 	runtimeOwners := []runtimeOwner{
 		{
 			name: "Brain lifecycle scheduler",

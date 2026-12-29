@@ -79,6 +79,10 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "feed unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Each but these two is something the person did: the app tells a round seen by itself.
+	if request.Action != "" && request.Action != "seen" && s.personHook != nil {
+		s.personHook()
+	}
 	var err error
 	switch request.Action {
 	case "":

@@ -21,6 +21,9 @@ import (
 // time-of-day and language features follow the person and not the computer.
 func (s *Server) SetDeviceHook(hook func(timeZone, locale string)) { s.deviceHook = hook }
 
+// SetPersonHook hears each time the person touches an app or opens it on a phone.
+func (s *Server) SetPersonHook(hook func()) { s.personHook = hook }
+
 func (s *Server) SetComputers(manager *computers.Manager) {
 	s.computers = manager
 	s.shareSessions(manager)

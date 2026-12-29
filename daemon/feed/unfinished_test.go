@@ -59,6 +59,7 @@ func TestARestartGoesOnFromTheStepsPaidFor(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			p.left, p.stop = every, stop
 			maker := r.restarted(p)
+			maker.Here()
 			maker.look(ctx, nobodyWrote, time.UTC)
 			stop()
 			kept, _ := r.Store.now()

@@ -27,8 +27,8 @@ export type FeedFrom = { item: string; run: string; title: string };
 /** What the person said about the feed here; `at` names it. */
 export type FeedSaid = { at: string; text: string };
 
-/** What the feed took in dollars, at the prices the agents report: the last round, and the last 30 days. `more`: a step had no price. */
-export type FeedCost = { last: number; days30: number; more: boolean };
+/** What the feed took in dollars, at the prices the agents report: the last round, the last 7 days and the last 30. `more`: a step had no price. */
+export type FeedCost = { last: number; days7: number; days30: number; more: boolean };
 
 /** The feed as the computer has it, in the order it is read. `empty`: the last look, just now, found nothing new. */
 export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
@@ -40,13 +40,16 @@ const usd = (value: unknown): number => (typeof value === "number" && Number.isF
 
 function readCost(value: unknown): FeedCost | null {
   const cost = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-  return cost && { last: usd(cost.last_usd), days30: usd(cost.days30_usd), more: cost.more === true };
+  return cost && { last: usd(cost.last_usd), days7: usd(cost.days7_usd), days30: usd(cost.days30_usd), more: cost.more === true };
 }
 
-/** "Last round $0.47 · 30 days $12.30"; a plus when it was more than that. */
+/** What it spends by itself, at the agents' list prices: measured 12-29 and 12-30 on invented people's notes (docs/sessions.md). */
+export const FEED_SPENDS = "On your own AI account: about $0.70 each morning, $0.40 before 12:00 and 18:00. Rests while you are away.";
+
+/** "Last $0.47 · Week $6.10 · Month $12.30"; a plus when it was more than that. */
 export function feedCostLine(cost: FeedCost): string {
   const money = (value: number) => `${formatUSD(value)}${cost.more ? "+" : ""}`;
-  return `Last round ${money(cost.last)} · 30 days ${money(cost.days30)}`;
+  return `Last ${money(cost.last)} · Week ${money(cost.days7)} · Month ${money(cost.days30)}`;
 }
 
 function readFrom(value: unknown): FeedFrom | null {

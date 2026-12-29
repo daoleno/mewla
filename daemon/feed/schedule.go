@@ -23,7 +23,21 @@ const (
 	// a day: a round that fails may have cost as much as one that does not.
 	failedWait = time.Hour
 	roundTime  = 15 * time.Minute
+
+	// A small round is begun smallLead before its hour, or up to smallLate after
+	// that when the computer slept, the round before unseen or just read; not
+	// within smallApart of another, nor smallSeen after they first saw it.
+	smallLead  = 20 * time.Minute
+	smallLate  = 3 * time.Hour
+	smallApart = 90 * time.Minute
+	smallSeen  = 30 * time.Minute
+
+	// hereKept is how old what is kept of their being there may grow.
+	hereKept = 10 * time.Minute
 )
+
+// smallHours are the hours of the person's day a small round is ready before.
+var smallHours = []int{12, 18}
 
 // dayOfFeed is the day a moment belongs to, as its midnight.
 func dayOfFeed(at time.Time, zone *time.Location) time.Time {
@@ -57,21 +71,22 @@ func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Dura
 	return starts[len(starts)/2]
 }
 
-// due says whether a round is to be made now: one that was asked for or is half
-// made, or the
-// day's own, before the person usually starts and not while they have not
-// looked at the last one.
-func (s state) due(now time.Time, zone *time.Location, usual func() time.Duration) bool {
-	if !s.Enabled {
-		return false
+// due says whether a round is to be made now, and whether it is a small one:
+// one that was asked for or is half made, the day's own before the person
+// usually starts, or one of the two small ones after it. Whatever kind it is,
+// after the last making of cards there is none until the person was there again:
+// somebody who is away pays for nothing.
+func (s state) due(now time.Time, zone *time.Location, usual func() time.Duration) (yes, small bool) {
+	if !s.Enabled || s.Alone {
+		return false, false
 	}
 	if s.Asked {
-		return true
+		return true, false
 	}
 	today := dayOfFeed(now, zone)
 	failedToday := s.FailedAt != nil && !dayOfFeed(*s.FailedAt, zone).Before(today)
 	if failedToday && (s.Failures > 1 || now.Sub(*s.FailedAt) < failedWait) {
-		return false
+		return false, false
 	}
 	for _, last := range slices.Backward(s.Rounds) {
 		if last.Follows != "" || last.From != nil {
@@ -80,14 +95,96 @@ func (s state) due(now time.Time, zone *time.Location, usual func() time.Duratio
 			continue
 		}
 		if last.Open {
-			return true
+			return true, last.Small
 		}
-		if last.SeenAt == nil || !dayOfFeed(last.MadeAt, zone).Before(today) {
-			return false
+		if last.SeenAt == nil {
+			return false, false
+		}
+		day := dayOfFeed(last.MadeAt, zone)
+		if !day.Before(today) {
+			return last.smallNext(now, today), true
+		}
+		if day.Before(today.AddDate(0, 0, -1)) {
+			return true, false // they were away, and are back
 		}
 		break
 	}
-	return !now.Before(today.Add(max(usual()-lead, dayBegins)))
+	return !now.Before(today.Add(max(usual()-lead, dayBegins))), false
+}
+
+// smallNext says whether a small round follows this one of today now.
+func (r Round) smallNext(now, today time.Time) bool {
+	for _, hour := range smallHours {
+		from := time.Date(today.Year(), today.Month(), today.Day(), hour, 0, 0, 0, today.Location()).Add(-smallLead)
+		if !now.Before(from) && now.Before(from.Add(smallLate)) && r.MadeAt.Before(from.Add(-smallApart)) && now.Sub(*r.SeenAt) >= smallSeen {
+			return true
+		}
+	}
+	return false
+}
+
+// Here notes that the person is there: they touched the app, opened it on a
+// phone or wrote. That a daemon runs or an app is connected says nothing.
+func (m *Maker) Here() {
+	now := m.now()
+	m.mu.Lock()
+	m.here = now
+	m.mu.Unlock()
+	kept, err := m.Store.now()
+	if err != nil || !kept.Enabled || !kept.Alone && kept.Here != nil && now.Sub(*kept.Here) < hereKept {
+		return
+	}
+	if err := m.Store.change(func(kept *state) error { kept.Here, kept.Alone = &now, false; return nil }); err != nil {
+		logger.Error("the feed cannot be kept", applog.Err(err))
+	}
+	if kept.Alone {
+		m.nudge()
+	}
+}
+
+// Seen notes that a round was looked at. Who sees the last one has the next made
+// when it is due.
+func (m *Maker) Seen(round string) error {
+	err := m.Store.Seen(round, m.now())
+	m.nudge()
+	return err
+}
+
+// AwaySince says whether the person was not there since at, as far as the feed
+// is on and knows.
+func (m *Maker) AwaySince(at time.Time) bool {
+	kept, err := m.Store.now()
+	if err != nil || !kept.Enabled {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.here.After(at) && (kept.Here == nil || !kept.Here.After(at))
+}
+
+// back notes that they wrote since the last making of cards: what they write
+// reaches their agent in more ways than through the app.
+func (m *Maker) back(kept state, wrote func() []time.Time) {
+	if kept.Tried == nil {
+		// From before v0.5.41: the last round or failure stands for it.
+		at := kept.FailedAt
+		for _, round := range kept.Rounds {
+			if at == nil || round.MadeAt.After(*at) {
+				at = &round.MadeAt
+			}
+		}
+		if at == nil {
+			return
+		}
+		alone := !kept.Asked && (kept.Here == nil || kept.Here.Before(*at))
+		if err := m.Store.change(func(kept *state) error { kept.Tried, kept.Alone = at, alone; return nil }); err != nil {
+			return
+		}
+		kept.Tried, kept.Alone = at, alone
+	}
+	if kept.Alone && slices.ContainsFunc(wrote(), func(at time.Time) bool { return at.After(*kept.Tried) }) {
+		m.Here()
+	}
 }
 
 // Run makes rounds as they fall due, until ctx ends. wrote are the times the
@@ -112,17 +209,21 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		logger.Error("the feed cannot be read", applog.Err(err))
 		return
 	}
+	if kept.Enabled {
+		m.back(kept, wrote)
+	}
 	m.takeResults(ctx, kept, zone)
 	if kept, err = m.Store.now(); err != nil {
 		return
 	}
 	now := m.now()
-	if !kept.due(now, zone, func() time.Duration { return UsualStart(wrote(), zone, now) }) {
+	yes, small := kept.due(now, zone, func() time.Duration { return UsualStart(wrote(), zone, now) })
+	if !yes {
 		return
 	}
 	ctx, done := m.begin(ctx)
 	defer done()
-	round, err := m.make(ctx, zone, func(round Round) {
+	round, err := m.make(ctx, zone, small, func(round Round) {
 		if err := m.Store.Show(round); err != nil {
 			logger.Error("the feed cannot be kept", applog.Err(err))
 		}
@@ -146,13 +247,7 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		}
 		return
 	}
-	small := 0
-	for _, card := range round.Cards {
-		if card.Why == "" {
-			small++
-		}
-	}
-	logger.Info("the feed made a round", "cards", len(round.Cards), "small", small, "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
+	logger.Info("the feed made a round", "small", small, "cards", len(round.Cards), "topics", len(round.Lines), "held", len(round.Held), "dropped", len(round.Dropped),
 		"input", round.Cost.Input, "cache_write", round.Cost.CacheWrite, "cache_read", round.Cost.CacheRead, "output", round.Cost.Output,
 		"usd", round.Cost.USD, "seconds", round.Cost.Seconds)
 	if err := m.Store.Keep(round); err != nil {
@@ -166,6 +261,12 @@ func (m *Maker) begin(ctx context.Context) (making context.Context, done func())
 	m.mu.Lock()
 	m.stop = cancel
 	m.mu.Unlock()
+	now := m.now()
+	if err := m.Store.change(func(kept *state) error { kept.Tried, kept.Alone = &now, true; return nil }); err != nil {
+		// What cannot be noted would be made again and again.
+		logger.Error("the feed cannot be kept", applog.Err(err))
+		cancel()
+	}
 	m.changed()
 	return making, func() {
 		cancel()

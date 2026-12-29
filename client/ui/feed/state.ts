@@ -6,6 +6,7 @@ import type { StoredServer } from "../../core/storedServerContract";
 import { canShareAddress, copyAddress, shareAddress } from "../enrollment/address";
 import { connected, daemon } from "../more/daemon";
 import { current } from "../session";
+import { personHere } from "../person";
 import { nav } from "../shell/nav";
 
 /**
@@ -119,6 +120,7 @@ export function chooseFeed(on: boolean): void {
 /** Its page, over the one shown; at `card` when a message about one opened it. */
 export function openFeed(card = ""): void {
   if (!untracked(feedOn) || untracked(nav.routes).at(-1)?.name === "feed") return;
+  personHere();
   nav.push({ name: "feed", ...(card ? { card } : {}) });
 }
 /** Its key: to it, and back to where the person was. */

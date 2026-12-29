@@ -24,6 +24,7 @@ import { startMac } from "./mac/mac";
 import { followAppDaily } from "./more/settings/usage";
 import { followComicsSwitch } from "./chat/comic/state";
 import { followFeed } from "./feed/state";
+import { followPerson, personHere } from "./person";
 import { followCardsSwitch } from "./chat/genui/state";
 import { thisMacChosen } from "./mac/local";
 import { reopenKeptPlace } from "./shell/place";
@@ -65,6 +66,7 @@ export function startApp(): void {
   followCardsSwitch();
   followComicsSwitch();
   followFeed();
+  followPerson();
 
   // Android's navigation bar draws its buttons for the app's appearance, also when it changes while the app runs
   // (Settings › Appearance, or the system's when it follows it); NSH sets only the status bar. iOS has no such bar.
@@ -159,7 +161,7 @@ function LinkPairingNote() {
 
 mount(() => (
   // The ink every text takes unless it says its own (NSH draws a bare Text black, unreadable in Dark).
-  <View class="flex-1 bg-background text-foreground">
+  <View class="flex-1 bg-background text-foreground" onTouchStartCapture={personHere}>
     {/* The app is not under the connected step: on Android the step vanished behind the app while it still
         held (after the notification prompt, after a Settings pairing), most likely the app's native views. */}
     <If when={ready()}><If when={current() && !justPaired()}><Shell /></If></If>

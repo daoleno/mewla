@@ -18,10 +18,10 @@ describe("the feed", () => {
     expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", rounds: [], said: [], cost: null });
   });
 
-  test("what it cost is the last round's and the last 30 days', with a plus when a step had no price", () => {
+  test("what it cost is the last round's, the last 7 days' and the last 30's, with a plus when a step had no price", () => {
     const line = (cost: object) => feedCostLine(readFeed({ enabled: true, cost }).cost!);
-    expect(line({ last_usd: 0.468, days30_usd: 12.3 })).toBe("Last round $0.47 · 30 days $12.30");
-    expect(line({ last_usd: 0.2, days30_usd: 1234.5, more: true })).toBe("Last round $0.20+ · 30 days $1,234.50+");
+    expect(line({ last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 })).toBe("Last $0.47 · Week $6.10 · Month $12.30");
+    expect(line({ last_usd: 0.2, days7_usd: 40, days30_usd: 1234.5, more: true })).toBe("Last $0.20+ · Week $40.00+ · Month $1,234.50+");
     expect(readFeed({ enabled: true, cost: null }).cost).toBeNull();
   });
 

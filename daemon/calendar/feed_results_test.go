@@ -83,7 +83,7 @@ func TestAnActionWaitsUntilItsLastResultWasLookedAt(t *testing.T) {
 	unread := true
 	scheduler := NewScheduler(store, &calRunner{})
 	scheduler.now = store.now
-	scheduler.Unread(func(string) bool { return unread })
+	scheduler.FeedWaits(func(Item) bool { return unread })
 	due := now
 	item, err := store.Create(Item{Title: "Digest", Kind: KindScheduledAction, DueAt: &due, Timezone: "UTC", Recurrence: RecurrenceDaily, ActionInstruction: "Read", SourceThreadID: "thread", Results: ResultsFeed})
 	if err != nil {
