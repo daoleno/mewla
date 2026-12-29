@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.37",
+      "date": "2026-12-29",
+      "highlights": [],
+      "fixes": [
+        "On your home network, Mewla's connection to your computer is now encrypted.",
+        "Connecting your phone's data no longer fails when Android had closed Mewla with its question open."
+      ]
+    },
+    {
       "version": "0.5.36",
       "date": "2026-12-29",
       "highlights": [],

@@ -99,6 +99,10 @@ export async function buildUploadHeaders(server: StoredServer, asset: UploadDocu
   };
 }
 
+/** How long an upload waits for a way to its computer, and how long between two tries (tests shorten them). */
+export const uploadTiming = { reachMs: 15_000, againMs: 500 };
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 let uploadSequence = 0;
 
 export function createAttachmentUploadOperation(
@@ -134,9 +138,20 @@ export function createAttachmentUploadOperation(
       headers,
     });
   };
-  // Waited for, not taken as it is now: a file picked while the camera or the picker was in front comes back as the
-  // connection does, whose tunnel closed with the one that dropped.
-  const uploadURL = async () => buildUploadUrl(await resolveStoredServerURL(server))!;
+  // Waited for, not taken as it is now: a file picked while the camera or the picker was in front comes back before the
+  // connection does. Its tunnel closed with the connection, and Android, which hands the file over before the app counts
+  // as in front, may still refuse it the network: a computer not reached is asked again, as the connection does.
+  const deadline = Date.now() + uploadTiming.reachMs;
+  const uploadURL = async (): Promise<string> => {
+    for (;;) {
+      try {
+        return buildUploadUrl(await resolveStoredServerURL(server))!;
+      } catch (error) {
+        if (cancelRequested || Date.now() >= deadline) throw error;
+      }
+      await sleep(uploadTiming.againMs);
+    }
+  };
 
   const result = (async (): Promise<UploadedAttachment> => {
     try {
@@ -150,7 +165,9 @@ export function createAttachmentUploadOperation(
       });
       startedAt = options.now?.() ?? Date.now();
       const answer = await send(url).catch(async (error: unknown) => {
-        // Its tunnel was closed under it, for a new one: once more through that. Any other failure is the person's to see.
+        // Its tunnel was closed under it, for a new one: once more through that (a moment later: the app may hear of the
+        // drop after the upload does). Any other failure is the person's to see.
+        await sleep(uploadTiming.againMs);
         const next = cancelRequested ? url : await uploadURL();
         if (next === url) throw error;
         return send(next);

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import nacl from "../vendor/nacl";
 import { resetDaemonProofsForTests } from "../daemonProof";
 import { buildServerAssertionPayload } from "../deviceAuthContract";
-import { createAttachmentUploadOperation, type UploadHost } from "../files/uploads";
+import { createAttachmentUploadOperation, uploadTiming, type UploadHost } from "../files/uploads";
 import { alreadyPairedWith, pairingProblem, pairingTarget, pairWith, readPairingLink } from "../pairFlow";
 import { phoneLinkTarget } from "../phone/link";
 import type { LinkTunnels } from "../platform";
@@ -484,6 +484,10 @@ describe("the computer's address changed by hand", () => {
 });
 
 describe("a file sent to an encrypted address", () => {
+  const timing = { ...uploadTiming };
+  beforeEach(() => Object.assign(uploadTiming, { reachMs: 60, againMs: 2 }));
+  afterEach(() => Object.assign(uploadTiming, timing));
+
   const photo = { uri: "content://camera/IMG_1", name: "IMG_1.jpg", mimeType: "image/jpeg", size: 9 };
   /** The host's upload: `answer` settles each one, by the URL it was asked for. */
   function uploads(answer: (url: string, count: number) => Promise<void>) {
@@ -511,6 +515,26 @@ describe("a file sent to an encrypted address", () => {
     const sent = uploads(async () => {});
     expect((await createAttachmentUploadOperation(photo, server, sent.host).result).path).toBe("/state/uploads/IMG_1.jpg");
     expect(sent.urls).toEqual(["http://127.0.0.1:4101/upload"]);
+  });
+
+  // v0.5.36's release run: Android hands the photo over a moment before it lets the app back on the network.
+  test("asks again while the computer is not reached yet, and says so when it stays away", async () => {
+    const h = fakeTunnels();
+    installMemoryPlatform({ linkTunnels: h.tunnels });
+    const server = desk({ transportPin: PIN });
+    h.state.fails = "This phone could not connect to Mewla Relay.";
+    const sent = uploads(async () => {});
+    const photoSent = createAttachmentUploadOperation(photo, server, sent.host).result;
+    while (h.state.started.length < 3) await new Promise((resolve) => setTimeout(resolve, 1));
+    expect(sent.urls).toEqual([]);
+    h.state.fails = "";
+    await photoSent;
+    expect(sent.urls).toHaveLength(1);
+
+    await transportFailed(server);
+    h.state.fails = "This phone could not connect to Mewla Relay.";
+    await expect(createAttachmentUploadOperation(photo, server, sent.host).result).rejects.toThrow("192.168.1.20 could not be reached.");
+    expect(sent.urls).toHaveLength(1);
   });
 
   test("goes once more through the new tunnel when the one it went through was closed under it, and only then", async () => {
