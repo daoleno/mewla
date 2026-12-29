@@ -1,9 +1,10 @@
 import { effect, host, lifecycle, platform, signal, untracked } from "nsh";
 import { normalizeDaemonId } from "../../core/deviceAuthContract";
+import { addressSettled } from "../../core/link/addressPin";
 import { serverURLNow } from "../../core/link/pinnedTransport";
 import { KINDS, parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneKind, type PhoneLook } from "../../core/phone/data";
 import { phoneLinkTarget } from "../../core/phone/link";
-import { current, ready, servers, transportPath } from "../session";
+import { addressesAsked, current, ready, servers, transportPath } from "../session";
 
 /**
  * The phone's data for the current computer. Android's GitHub APK only: the host's `phoneData.*`
@@ -74,6 +75,9 @@ export function startPhoneData(): void {
     if (!phoneDataHere() || !ready()) return;
     transportPath();
     const server = current();
+    // At a plain address whose key is still asked for, what the link follows stays as it is: it never starts in plain first.
+    addressesAsked();
+    if (server && !addressSettled(server)) return;
     const follow = {
       target: server ? phoneLinkTarget(server, serverURLNow(server), PHONE_DATA_PATH) : null,
       paired: servers().map((s) => normalizeDaemonId(s.daemonId)).filter((id) => id !== ""),

@@ -11,7 +11,7 @@ daemon use its local control socket, not the network. Most accept `--json`.
 | Command | What it does |
 | --- | --- |
 | `mewla` | Start Mewla on 127.0.0.1:9876 (same as `mewla serve`) |
-| `mewla --lan` | Also listen on Wi-Fi/LAN and Tailscale; plain HTTP, trusted networks only |
+| `mewla --lan` | Also listen on Wi-Fi/LAN and Tailscale; the app encrypts, trusted networks only |
 
 ## Connect a phone or browser
 
@@ -73,7 +73,7 @@ update details: [Install and update](install-daemon.md).
 | `mewla brain live-text on / off / status` | Show replies while they are written (Brain, Codex and Pi Sessions, and Claude Sessions while Interactive cards are on) |
 | `mewla ui --help` / `check <file>` / `build <file>` | Interactive cards: whether they're on, the format, and checking a card ([Sessions](sessions.md#interactive-cards-labs)) |
 | `mewla comic make --text-file <file>` / `--picture <file>` | A comic of a moment, drawn in Brain's chat while Comics is on; `mewla comic --help` says whether it is ([Sessions](sessions.md#comics-labs)) |
-| `mewla feed show` / `say "<words>"` / `wish -why "<from what>" "<words>"` / `again` / `on` / `off` | The Feed: its cards and what you did with them, what you want more or less of, a taste Brain learned, a round now, its switch in Labs ([Sessions](sessions.md#feed-labs)) |
+| `mewla feed show` / `again` / `on` / `off` | The Feed: its cards and what you did with them, a round now, its switch in Labs ([Sessions](sessions.md#feed-labs)) |
 | `mewla brain work list [-all] [-id <work>]` | Work items; `-id` shows one |
 | `mewla memory search "<phrase>" [--from user] [--since 30d]` | What you said or decided in Brain chat |
 | `mewla memory show <id> [--around 3]` | A found message with the messages around it |
@@ -196,7 +196,7 @@ An address is released when its Session ends unless kept. See
 
 | Flag | What it does |
 | --- | --- |
-| `-lan` | Listen on all networks (plain HTTP; trusted networks only) |
+| `-lan` | Listen on all networks (the app encrypts; trusted networks only) |
 | `-addr host:port` | Listen on `host:port` instead of `127.0.0.1:9876` |
 | `-loopback-only` | This computer only: no listeners on Wi-Fi/LAN or Tailscale |
 | `-state-dir dir` | State directory (default `~/.mewla`); pass it to every command that should use it |

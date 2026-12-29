@@ -29,6 +29,7 @@ func workspaceSeeds() []workspaceSeed {
 		{"current.md", defaultCurrentContext},
 		{routingGuideName, defaultRoutingGuide},
 		{"worklog/README.md", defaultWorklogReadme},
+		{FeedGuideName, FeedGuide},
 	}
 	for _, playbook := range seedPlaybooks {
 		seeds = append(seeds, workspaceSeed{playbooksDirName + "/" + playbook.name, playbook.initial})
@@ -76,6 +77,13 @@ func (s *Store) readSeedManifest() seedManifest {
 		manifest.Files = map[string]string{}
 	}
 	return manifest
+}
+
+// SeedWorkspace brings the seeded files in line with their gates now.
+func (s *Store) SeedWorkspace() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seedWorkspaceFiles()
 }
 
 // seedWorkspaceFiles creates every missing or blank seeded file and upgrades

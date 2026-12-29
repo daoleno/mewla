@@ -24,8 +24,8 @@ export type FeedCard = {
 export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; from: FeedFrom | null; more: number; cards: FeedCard[] };
 /** The run of a Calendar item whose result a round is. */
 export type FeedFrom = { item: string; run: string; title: string };
-/** What the person said about the feed, or Brain learned of their taste and `why`; `at` names it. */
-export type FeedSaid = { at: string; text: string; why: string };
+/** What the person said about the feed here; `at` names it. */
+export type FeedSaid = { at: string; text: string };
 
 /** What the feed took in dollars, at the prices the agents report: the last round, and the last 30 days. `more`: a step had no price. */
 export type FeedCost = { last: number; days30: number; more: boolean };
@@ -72,7 +72,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
         picture: str(card.picture), from: readFrom(round.from)?.title ?? "", saved: card.saved === true, less: card.less === true,
       })).filter((card) => card.id && card.headline && card.url),
     })).filter((round) => round.id && round.cards.length > 0),
-    said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text), why: str(said.why) })).filter((said) => said.at && said.text),
+    said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text) })).filter((said) => said.at && said.text),
     cost: readCost(answer?.cost),
   };
 }

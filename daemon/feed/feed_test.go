@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/watch"
 )
 
@@ -45,7 +48,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	page := "Kettle 4 is out. Kettle 4 came out on 5 March 2030 and boils twice as fast. " + strings.Repeat("More about kettles. ", 40)
 	r := &rig{
-		read:  &agent{answer: `{"language":"en","avoid":["celebrity gossip"],"names":["` + secretName + `"],"lines":[{"topic":"New electric kettles","because":"They are choosing one for the ` + secretName + ` office."}]}`},
+		read:  &agent{answer: `{"language":"en","rules":["No celebrity gossip"],"names":["` + secretName + `"],"lines":[{"topic":"New electric kettles","because":"They are choosing one for the ` + secretName + ` office."}]}`},
 		hold:  &agent{answer: `{"lines":[{"line":1,"may_go":true,"why":""},{"line":2,"may_go":true,"why":""}]}`},
 		find:  &agent{answer: `{"finds":[{"topic":1,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","url":"https://kettles.example/4","published":"2030-03-05"}]}`},
 		check: &agent{answer: `{"finds":[{"find":1,"holds":true,"headline":"Kettle 4 is out","facts":"Boils twice as fast.","published":"2030-03-05"}]}`},
@@ -107,7 +110,7 @@ func TestARoundMakesACardAndTheWebStepSeesNothingOfThePerson(t *testing.T) {
 			t.Errorf("%s was told of the person: %s", name, asked)
 		}
 	}
-	if !strings.Contains(r.find.asked, "celebrity gossip") {
+	if !strings.Contains(r.find.asked, "No celebrity gossip") {
 		t.Error("the finder is not told what is not wanted")
 	}
 	if round.Cost.Questions != 5 {
@@ -326,7 +329,7 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	if err := r.Store.Did("fc-none", DidOpen, noon); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
-	if err := r.Store.Say("  Less about kettles ", noon, time.Time{}); err != nil {
+	if err := r.Store.Say("  Less about kettles ", ""); err != nil {
 		t.Fatal(err)
 	}
 	r.make(t)
@@ -361,7 +364,7 @@ func (r *rig) many(n int) {
 		lines = append(lines, fmt.Sprintf(`{"topic":"Topic %d","because":"b"}`, i+1))
 		goes = append(goes, fmt.Sprintf(`{"line":%d,"may_go":true,"why":""}`, i+1))
 	}
-	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[` + strings.Join(lines, ",") + `]}`
+	r.read.answer = `{"language":"en","rules":[],"names":[],"lines":[` + strings.Join(lines, ",") + `]}`
 	r.hold.answer = `{"lines":[` + strings.Join(goes, ",") + `]}`
 	for i := range 4 {
 		holds = append(holds, fmt.Sprintf(`{"find":%d,"headline":"H","why":""}`, i+1))
@@ -415,11 +418,16 @@ func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
 	}
 	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
 	look()
-	if err := r.Store.Say("Less of topic one", noon, time.Time{}); err != nil {
+	if err := r.Store.Say("Less of topic one", ""); err != nil {
 		t.Fatal(err)
 	}
-	if kept, _ = r.Store.now(); r.read.calls != 2 || kept.Next != nil {
-		t.Errorf("read %d times, next %+v", r.read.calls, kept.Next)
+	kept, _ = r.Store.now()
+	if err := r.More(kept.Rounds[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(3 * time.Minute) }
+	if look(); r.read.calls != 3 {
+		t.Errorf("read %d times", r.read.calls)
 	}
 	if err := r.More("none"); !errors.Is(err, ErrNotFound) {
 		t.Error(err)
@@ -537,7 +545,7 @@ func TestADiscussedCardIsMarkedAsOutsideText(t *testing.T) {
 func TestATopicStartsFromThePageThePersonFollows(t *testing.T) {
 	r := newRig(t)
 	const list, own, talk = "https://news.example/best", "https://kettles.example/4", "https://news.example/item?id=7"
-	r.read.answer = `{"language":"en","avoid":[],"names":["` + secretName + `"],"lines":[` +
+	r.read.answer = `{"language":"en","rules":[],"names":["` + secretName + `"],"lines":[` +
 		`{"topic":"The best of Example News","because":"They read it.","page":"` + list + `"},` +
 		`{"topic":"What is new at the office","because":"Theirs.","page":"https://news.example/` + secretName + `"},` +
 		`{"topic":"Kettles","because":"Tea.","page":"https://kettles.example/find?who=me"}]}`
@@ -569,7 +577,7 @@ func TestATopicStartsFromThePageThePersonFollows(t *testing.T) {
 
 func TestAPageThatDoesNotOpenLeavesItsTopicToTheSearch(t *testing.T) {
 	r := newRig(t)
-	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[{"topic":"New electric kettles","because":"Tea.","page":"https://wall.example/new"}]}`
+	r.read.answer = `{"language":"en","rules":[],"names":[],"lines":[{"topic":"New electric kettles","because":"Tea.","page":"https://wall.example/new"}]}`
 	for _, wall := range []map[string]Page{{}, {"https://wall.example/new": {Text: "Reddit \n", Links: "Reddit \n"}}} {
 		r.Store = &Store{Dir: t.TempDir()}
 		for at, page := range wall {
@@ -603,7 +611,7 @@ func TestTheFindersOwnDayIsNoCardsDay(t *testing.T) {
 
 func TestAPagesWordsAreHeldAgainstNamesToo(t *testing.T) {
 	r := newRig(t)
-	r.read.answer = `{"language":"en","avoid":[],"names":[],"lines":[{"topic":"New releases of a tool","because":"x","page":"https://www.code.example/someone/tidepool-app/releases"}]}`
+	r.read.answer = `{"language":"en","rules":[],"names":[],"lines":[{"topic":"New releases of a tool","because":"x","page":"https://www.code.example/someone/tidepool-app/releases"}]}`
 	names, hinted := r.Maker.Names, ""
 	r.Maker.Names = func() Names {
 		n := names()
@@ -616,51 +624,121 @@ func TestAPagesWordsAreHeldAgainstNamesToo(t *testing.T) {
 	}
 }
 
-func TestWhatBrainLearnedStandsApartAndTakenBackStaysAway(t *testing.T) {
+// feed.md decides: the readers at home get it as it is, the one with the web
+// only the rules that were made of it, and those are held against names too.
+func TestTheGuideDecidesAndStaysAtHome(t *testing.T) {
 	r := newRig(t)
 	_ = r.Set(true)
-	say := func(err error) {
+	r.make(t)
+	if !strings.Contains(r.read.asked, "<feed.md>\n# My feed") || !strings.Contains(r.write.asked, "<feed.md>\n# My feed") {
+		t.Error("without a feed.md they get what everybody starts with")
+	}
+	r = newRig(t)
+	if err := os.WriteFile(r.Store.guidePath(), []byte("# 我的信息流\n\nOnly kettles, for "+secretName+". Headlines only.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.read.answer = strings.Replace(r.read.answer, `"No celebrity gossip"`, `"No celebrity gossip","Only what `+secretName+` can use"`, 1)
+	r.make(t)
+	for name, asked := range map[string]string{"read": r.read.asked, "write": r.write.asked} {
+		if !strings.Contains(asked, "Only kettles, for "+secretName) {
+			t.Errorf("%s does not have it: %s", name, asked)
+		}
+	}
+	for name, asked := range map[string]string{"hold": r.hold.asked, "find": r.find.asked, "check": r.check.asked} {
+		if strings.Contains(asked, "Only kettles") || strings.Contains(asked, secretName) {
+			t.Errorf("%s was told of it: %s", name, asked)
+		}
+	}
+	if !strings.Contains(r.find.asked, "# The reader's rules\n- No celebrity gossip\n") {
+		t.Error(r.find.asked)
+	}
+}
+
+func TestWhatIsSaidInTheAppStandsInTheGuide(t *testing.T) {
+	r := newRig(t)
+	_ = r.Set(true)
+	ok := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	say(r.Store.Say("Less sport", noon, time.Time{}))
-	say(r.Store.Wish("More about  kettles", "They asked three times", noon.Add(time.Minute)))
-	say(r.Store.Wish("more about kettles", "Again", noon.Add(2*time.Minute)))
-	if r.Store.Wish("More tea", "", noon) == nil {
-		t.Error("a wish without what it was learned from was kept")
+	guide := func() string { text, err := r.Store.guide(); ok(err); return text }
+	ok(r.Store.Say("Less sport,\n (none) at all", ""))
+	ok(r.Store.Say("More tea", ""))
+	ok(r.Store.Say("More tea", "")) // said twice, it stands there once
+	if want := strings.TrimRight(brain.FeedGuide, "\n") + "\n\n## Said in the app <!-- said -->\n\n- Less sport, (none) at all\n- More tea\n"; guide() != want {
+		t.Errorf("%s", guide())
 	}
-	if view, _ := r.View(); len(view.Said) != 2 || view.Said[1].Text != "More about kettles" || view.Said[1].Why != "They asked three times" {
-		t.Errorf("%+v", view.Said)
+	// The heading may be in their language, stand anywhere, and lines may be
+	// written by hand; the file may be a link to one they keep elsewhere.
+	kept := filepath.Join(t.TempDir(), "mine.md")
+	text := "# Mine\n\n- Films at the weekend\n\n## 在 app 里说的 " + saidMark + "\n- Less sport (all of it)\n-  Films at the weekend\n\n## Mix\n\n- A bit of all\n"
+	ok(os.WriteFile(kept, []byte(text), 0o600))
+	ok(os.Remove(r.Store.guidePath()))
+	ok(os.Symlink(kept, r.Store.guidePath()))
+	view, err := r.View()
+	ok(err)
+	if !slices.Equal(view.Said, []SaidView{{"Less sport (all of it)", "Less sport (all of it)"}, {"Films at the weekend", "Films at the weekend"}}) {
+		t.Errorf("%q", view.Said)
 	}
-	round := r.make(t)
-	say(r.Store.Keep(round))
-	if !strings.Contains(r.read.asked, "What they said about the feed, the latest last\n- 2030-03-06: Less sport\n\n# What their agent learned of their taste, and what from\n- 2030-03-06: More about kettles (They asked three times)") {
-		t.Error(r.read.asked)
+	ok(r.Store.Say("Films on Sundays", view.Said[1].At))
+	ok(r.Store.Say("", view.Said[0].At))
+	ok(r.Store.Say("", view.Said[0].At)) // gone already: nothing else goes
+	raw, _ := os.ReadFile(kept)
+	if want := "# Mine\n\n- Films at the weekend\n\n## 在 app 里说的 " + saidMark + "\n- Films on Sundays\n\n## Mix\n\n- A bit of all\n"; string(raw) != want || guide() != want {
+		t.Errorf("%s", raw)
 	}
-	say(r.Store.Unsay(noon.Add(time.Minute)))
-	if r.Store.Wish("More about kettles", "Once more", noon) == nil {
-		t.Error("learned again what they took back")
+}
+
+// Whose words they were stays plain, and stopped half way it can be done again.
+func TestWhatWasSaidBeforeMovesIntoTheGuideOnce(t *testing.T) {
+	r := newRig(t)
+	before := `{"enabled":true,"heard":3,"said":[{"at":"2030-03-06T14:00:00Z","text":"Kettles","why":"asked twice"},{"at":"2030-03-06T12:00:00Z","text":"Less sport"},{"at":"2030-03-06T13:00:00Z","text":"多一点独立游戏（不要手游）"}],"taken_back":[{"at":"2030-03-05T14:00:00Z","text":"Tea","why":"x"}]}`
+	for range 2 {
+		if err := os.WriteFile(r.Store.path(), []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Store.MoveSaid(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	say(r.Store.Say("More about kettles", noon.Add(time.Hour), time.Time{}))
-	r.make(t)
-	if strings.Contains(r.read.asked, "it is not so") || !strings.Contains(r.read.asked, ": More about kettles\n") {
-		t.Error("said themselves, it is so again: " + r.read.asked)
+	guide, _ := r.Store.guide()
+	if kept, _ := r.Store.now(); len(kept.Said)+len(kept.TakenBack) != 0 ||
+		!strings.HasSuffix(guide, "\n\n## Said in the app "+saidMark+"\n\n- Less sport\n- 多一点独立游戏（不要手游）\n\n## Learned by Brain\n\n- Kettles (asked twice)\n") ||
+		!strings.Contains(guide, "I gave Brain to do.\n- Tea\n\n## Mix") {
+		t.Errorf("%+v\n%s", kept, guide)
 	}
-	// Said another way it is theirs, and the words before it are not "not so".
-	say(r.Store.Wish("The best for makers", "They read it all", noon.Add(2*time.Hour)))
-	say(r.Store.Say("The best for makers, wood only", noon.Add(3*time.Hour), noon.Add(2*time.Hour)))
-	if view, _ := r.View(); len(view.TakenBack) != 0 || len(view.Said) != 3 || view.Said[2] != (Said{At: noon.Add(3 * time.Hour), Text: "The best for makers, wood only"}) {
-		t.Errorf("%+v", view)
+}
+
+// A day is asked of news alone: somebody who wants old poems gets them.
+func TestWhatIsNoNewsNeedsNoDay(t *testing.T) {
+	r := newRig(t)
+	r.pages["https://kettles.example/4"] = Page{Text: r.pages["https://kettles.example/4"].Text}
+	for timeless, cards := range map[string]int{"false": 0, "true": 1} {
+		r.check.answer = `{"finds":[{"find":1,"holds":true,"headline":"A poem on a kettle","facts":"Four lines.","published":"","timeless":` + timeless + `}]}`
+		if round := r.make(t); len(round.Cards) != cards {
+			t.Errorf("timeless %s: %+v %+v", timeless, round.Cards, round.Dropped)
+		} else if cards == 1 {
+			// Shown once, it does not come back.
+			if err := r.Store.Keep(round); err != nil {
+				t.Fatal(err)
+			}
+			r.Now = func() time.Time { return noon.Add(time.Hour) }
+			if round := r.make(t); len(round.Cards) != 0 {
+				t.Errorf("again %+v", round.Cards)
+			}
+		}
+		_ = os.Remove(r.Store.unfinishedPath())
+		_ = os.Remove(r.Store.path())
 	}
-	for i := range saidKept + learnedKept + 5 {
-		say(r.Store.Say(fmt.Sprint("Theirs ", i), noon, time.Time{}))
-		say(r.Store.Wish(fmt.Sprint("Learned ", i), "x", noon))
-	}
-	kept, _ := r.Store.now()
-	if learned := len(kept.learned()); learned != learnedKept || len(kept.Said)-learned != saidKept {
-		t.Errorf("%d learned of %d", learned, len(kept.Said))
+}
+
+func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
+	for zone, want := range map[*time.Location]string{time.UTC: "Their clock: UTC.", time.Local: "Their clock: UTC" + noon.In(time.Local).Format("-07:00") + "."} {
+		if got := readerPrompt(Input{}, state{}, "x", noon.In(zone)); !strings.Contains(got, want) {
+			t.Errorf("no %q in %s", want, got)
+		}
 	}
 }
 

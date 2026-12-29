@@ -885,7 +885,8 @@ do (`daemon/relay/turn.go`, proven by `TestTURNOneCredentialReachesLittle`):
 registered computer (any signed-in `mewla login`). The computer asks only when a
 device it trusts and allows has opened a view; a modified computer could ask
 anyway, which the quotas above bound. Credentials reach the viewer in the
-signed offer; on `mewla --lan` plain HTTP they cross the LAN in cleartext.
+signed offer; on `mewla --lan` they cross the LAN in cleartext only with an app
+that does not know the computer's transport key yet.
 
 **What must ship first.** Nothing breaks without TURN: views go direct when
 ICE finds a path and say "connection lost" when it does not. To deploy (all

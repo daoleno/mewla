@@ -45,6 +45,11 @@ internal class LivePrefs(context: Context) {
     get() = prefs.getString("widget_base_url", "") ?: ""
     set(value) { prefs.edit().putString("widget_base_url", value).apply() }
 
+  /** The computer's transport key at an https address of its own (SHA-256 of its SubjectPublicKeyInfo, hex); empty elsewhere. */
+  var widgetPin: String
+    get() = prefs.getString("widget_pin", "") ?: ""
+    set(value) { prefs.edit().putString("widget_pin", value).apply() }
+
   var widgetTokenSealed: String
     get() = prefs.getString("widget_token", "") ?: ""
     set(value) { prefs.edit().putString("widget_token", value).apply() }
@@ -80,7 +85,7 @@ internal class LivePrefs(context: Context) {
     set(value) { prefs.edit().putBoolean("widget_revoked", value).apply() }
 
   fun clearWidget() {
-    prefs.edit().remove("widget_cache").remove("widget_fetched_at").remove("widget_base_url")
+    prefs.edit().remove("widget_cache").remove("widget_fetched_at").remove("widget_base_url").remove("widget_pin")
       .remove("widget_token").remove("widget_revoked").remove("widget_mode").apply()
   }
 }

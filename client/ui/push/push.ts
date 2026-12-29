@@ -2,7 +2,7 @@ import { effect, host, locale, platform, Storage, lifecycle, untracked } from "n
 import { tray, wantedRequest } from "../tray/state";
 import { openedForSomething } from "../whatsnew/state";
 import { parseLink, pushLink } from "../../core/push/links";
-import { liveAnswerOf, liveAnswerRequestId, widgetBaseUrl, type LiveAnswer } from "../../core/push/live";
+import { liveAnswerOf, liveAnswerRequestId, widgetAddress, type LiveAnswer } from "../../core/push/live";
 import { ensurePermission, expoPushToken, registerPushMessage, type DeviceToken, type PushHost } from "../../core/push/registration";
 import { NotificationReporter } from "../../core/push/report";
 import type { StoredServer } from "../../core/storedServerContract";
@@ -118,22 +118,29 @@ const reporter = new NotificationReporter();
 let provisioning = false;
 
 /** The live notification and widgets catch up with the computer's live state, and the widgets get their own token. */
-async function syncLive(transport: Transport, server: StoredServer): Promise<void> {
+async function syncLive(transport: Transport): Promise<void> {
   if (!(await liveSupported())) return;
   transport.request<{ live?: unknown }>("live_state_get", {}, { reply: "live_state", timeoutMs: 10_000 })
     .then((frame) => frame.live && host.call("live.apply", { state: JSON.stringify(frame.live) }), () => undefined);
-  if (provisioning || (await host.call<string>("live.widgetState").catch(() => "ok")) !== "none") return;
-  const base = widgetBaseUrl(server);
-  if (!base) return void host.call("live.configureWidgetPushed").catch(() => {});
+  if (provisioning) return;
+  if ((await host.call<string>("live.widgetState").catch(() => "ok")) !== "none") return tellWidgetAddress(transport);
+  const at = widgetAddress(transport.server);
+  if (!at) return void host.call("live.configureWidgetPushed").catch(() => {});
   provisioning = true;
   try {
     const frame = await transport.request<{ token?: string }>("widget_token_issue", {}, { reply: "widget_token", timeoutMs: 10_000 });
-    if (frame.token && currentTransport() === transport) await host.call("live.configureWidget", { baseUrl: base, token: String(frame.token) });
+    if (frame.token && currentTransport() === transport) await host.call("live.configureWidget", { ...at, token: String(frame.token) });
   } catch {
     // The next connection asks again.
   } finally {
     provisioning = false;
   }
+}
+
+/** The widgets fetch where the app now reaches the computer: once its transport key is known, only encrypted. */
+function tellWidgetAddress(transport: Transport): void {
+  const at = widgetAddress(transport.server);
+  if (at && currentTransport() === transport) void host.call("live.widgetAddress", at).catch(() => {});
 }
 
 let pendingAnswer: LiveAnswer | null = null;
@@ -279,14 +286,17 @@ export function startNotifications(): void {
       void register(transport, server);
       reporter.flush(server.id, (report) => transport.send({ ...report }));
       sendLiveAnswer(transport);
-      void syncLive(transport, server);
+      void syncLive(transport);
     };
     // Out of sight too (Transport `whileAway`): a notification's answer goes out, and the live notification and
     // widgets keep up, with the app in the background.
     const stops = [
       transport.on("connected", connected, { whileAway: true }),
       // The computer keeps the app's state per socket: a moved connection's new socket is told it again.
-      transport.on("moved", () => sendAppState(transport), { whileAway: true }),
+      transport.on("moved", () => {
+        sendAppState(transport);
+        tellWidgetAddress(transport);
+      }, { whileAway: true }),
       transport.on("live_state", (frame) => {
         if (frame.live) void host.call("live.apply", { state: JSON.stringify(frame.live) }).catch(() => {});
       }, { whileAway: true }),

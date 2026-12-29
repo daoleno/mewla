@@ -764,16 +764,16 @@ describe("Mewla for Mac", () => {
     let screen = "off";
     let state = "shown";
     let armed = false;
-    let asked = false;
-    const { app, given, asks, guides } = await fixPage(() => screen, () => ({ state, dialog: false, settings: true }), () => {
+    let asked = 0;
+    const { app, given, guides } = await fixPage(() => screen, () => ({ state, dialog: false, settings: true }), () => {
       // The first read after the host said shown, answering granted: the person closed the panel while it was out.
-      if (armed && asked && screen === "granted") state = "closed";
+      if (armed) state = "closed";
     }, () => {
-      asked = armed;
+      // The watch's second question: its first may still have a read of its own on the way, which has to say off.
+      if (++asked < 2) return;
+      armed = true;
+      screen = "granted";
     });
-    await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
-    armed = true;
-    screen = "granted";
     // The app's time runs only while the test waits on it: wait for the page's own read to show the grant (the row goes)
     // and for the watch to have read granted with the panel closed under it.
     await app.waitUntil(() => given() || (state === "closed" && app.shows("id:permissions-screen_recording-state")), { timeout: 10_000 });

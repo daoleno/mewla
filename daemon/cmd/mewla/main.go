@@ -1395,25 +1395,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return worker.Name
 	}
 	displayService.SetNames(workerName)
-	// A display (and the browser window on it) Mewla closes, because nobody
-	// used it for an hour or another agent needed it, is told to the person;
-	// the Worker hears it with its next result.
-	screenClosed := func(worker, name, why string) {
-		browserManager.Forget(worker)
-		if why == vdisplay.WhyDone {
-			// The person closed a page left for them: nobody to tell.
-			displayLogger.Info("closed the window left for the person", applog.Session(worker), slog.String("reason", why))
-			return
-		}
-		who := strings.TrimSpace(name)
-		if who == "" {
-			who = "An agent"
-		}
-		displayLogger.Info("closed the display and browser window of an agent", applog.Session(worker), slog.String("agent", who), slog.String("reason", why))
-		if err := pusher.NotifyWorkerNote(worker, "Screen", who+"'s browser window closed: "+why+"."); err != nil && !errors.Is(err, push.ErrNoRegistration) {
-			displayLogger.Warn("could not tell the person the display closed", applog.Err(err), applog.Session(worker))
-		}
-	}
+	// A display (and the browser window on it) Mewla closes because another
+	// agent needed it is told to the person; one nobody used for an hour goes
+	// into the Work's record only.
+	screenClosed := windowClosed{forget: browserManager.Forget, record: brainService.RecordWindowClosed, notify: pusher.NotifyWorkerNote, logger: displayLogger}.tell
 	displayService.SetIdleClose(displayIdleClose(), screenClosed)
 	// When every display is taken, one whose Worker's turn ended may be given to another agent.
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
@@ -3757,7 +3742,7 @@ func runPair(cfg pairConfig, stderr io.Writer) error {
 		return err
 	}
 	phoneAddress := strings.TrimSpace(cfg.endpoint)
-	links, err := buildPairingLinks(entries, phoneAddress, pairingInfo.DaemonPublicKey, pairing)
+	links, err := buildPairingLinks(entries, phoneAddress, pairingInfo.DaemonPublicKey, transportPinFor(stateDir), pairing)
 	if err != nil {
 		return fmt.Errorf("build pairing links: %w", err)
 	}
@@ -3903,7 +3888,7 @@ func parseDaemonConfig(args []string, stderr io.Writer) (daemonConfig, error) {
 
 	cfg := daemonConfig{}
 	fs.StringVar(&cfg.addr, "addr", "127.0.0.1:9876", "listen on host:port")
-	fs.BoolVar(&cfg.lan, "lan", false, "listen on all networks (plain HTTP; trusted networks only)")
+	fs.BoolVar(&cfg.lan, "lan", false, "listen on all networks (the app encrypts; trusted networks only)")
 	fs.BoolVar(&cfg.loopbackOnly, "loopback-only", false, "reachable from this computer only: no TLS listeners on Wi-Fi/LAN or Tailscale addresses (test daemons)")
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon identity and trusted devices")
 	bindRelayConfigFlags(fs, &cfg.linkConfigPath, "Mewla Relay config (default: <state-dir>/relay.json when present)")
@@ -3996,7 +3981,7 @@ Agents and tools
   gc           What a Session holds and what Mewla collected; why, keep, release, restore
 
 Flags
-  -lan                  listen on all networks (plain HTTP; trusted networks only)
+  -lan                  listen on all networks (the app encrypts; trusted networks only)
   -addr host:port       listen on host:port instead of 127.0.0.1:9876
   -loopback-only        reachable from this computer only: no TLS listeners on Wi-Fi/LAN or Tailscale (test daemons)
   -state-dir dir        state directory (default ~/.mewla)
