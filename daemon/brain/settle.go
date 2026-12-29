@@ -106,8 +106,9 @@ func (t *settler) restore(retry judgeRetry) {
 }
 
 // retryJudgesNow ends the waits that failed model calls left: the person did
-// something, or the provider answers again. The closure judge still lets
-// judgeRetryAfter pass since its last failed call.
+// something, or the provider answers again. The closure, progress and
+// acceptance judges still let judgeRetryAfter pass since a failing route's last
+// failed call.
 func (s *Service) retryJudgesNow() {
 	s.settle.mu.Lock()
 	if s.settle.retry.Failures > 0 || len(s.settle.retry.Works) > 0 {
@@ -119,6 +120,14 @@ func (s *Service) retryJudgesNow() {
 	}
 	s.settle.mu.Unlock()
 	s.kinds.reset(s.store)
+	s.progress.mu.Lock()
+	defer s.progress.mu.Unlock()
+	if s.progress.failed.ease() {
+		s.store.saveJudgeRetry(progressOfWorks, s.progress.failed)
+	}
+	if s.progress.acceptanceFailed.ease() {
+		s.store.saveJudgeRetry(acceptanceReads, s.progress.acceptanceFailed)
+	}
 }
 
 // HostExecutor is the agent Brain's Host runs on.

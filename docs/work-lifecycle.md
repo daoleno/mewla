@@ -1026,7 +1026,11 @@ is asked again after ten minutes. A success, a message of yours to Brain,
 choosing Brain's agent or the provider answering again ends the wait; a restart
 of the daemon does not. The judge that sorts Works by kind for Stats waits the
 same way, and a Work it gave no kind is not asked about again until its title
-or brief changes. A failed judgment is not a verdict, and before 11-21 this fallback
+or brief changes. The progress judge and the acceptance check wait the same
+way, over restarts too. For them two calls failing in a row count as the route,
+and every Work waits on it; something new (a report, a turn ending, a close)
+waits at most an hour. A claim is only checked within 12 hours, so a route down
+longer than that leaves it unchecked. A failed judgment is not a verdict, and before 11-21 this fallback
 closed every Work whose result Brain "read" during a provider outage, and
 reclaimed their Sessions. Only a Host agent with no judge at all (the headless
 judge runs Claude Code; a codex or pi Host has none) keeps AGENTS.md's promise

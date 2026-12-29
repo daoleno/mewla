@@ -7,7 +7,7 @@ import (
 )
 
 // A judgment that keeps failing on a Work nobody touches backs off to once a
-// day. Each attempt may be a paid call (the model answered, the answer was
+// week. Each attempt may be a paid call (the model answered, the answer was
 // unusable); at a flat 10 minutes one such Work was asked 3312 times in 23
 // idle days. A success ends the back-off.
 func TestAFailingJudgmentBacksOffOnAnIdleWork(t *testing.T) {
@@ -36,17 +36,17 @@ func TestAFailingJudgmentBacksOffOnAnIdleWork(t *testing.T) {
 	if day := total - lastDay; day > 1 {
 		t.Fatalf("still asked %d times on day 23; want at most once a day", day)
 	}
-	if progressRetryWait(1) != progressRetryAfter || progressRetryWait(100) != progressRetryMax {
-		t.Fatalf("waits %s .. %s", progressRetryWait(1), progressRetryWait(100))
+	if retryWait(1, idleRetryMax) != progressRetryAfter || retryWait(100, idleRetryMax) != idleRetryMax {
+		t.Fatalf("waits %s .. %s", retryWait(1, idleRetryMax), retryWait(100, idleRetryMax))
 	}
 	// A success clears the failures: the next failure waits the first wait.
 	f.model.err = nil
-	f.advance(progressRetryMax)
+	f.advance(idleRetryMax)
 	f.service.requestChanged()
 	for f.judgeDue(t) {
 	}
 	f.service.progress.mu.Lock()
-	_, failing := f.service.progress.failed[f.workID]
+	_, failing := f.service.progress.failed.Works[f.workID]
 	f.service.progress.mu.Unlock()
 	if failing {
 		t.Fatal("a success left the Work backing off")
