@@ -13,10 +13,10 @@ import (
 // was looked for or held back.
 type View struct {
 	Enabled bool `json:"enabled"`
-	// Making: a round is being made now. Trouble is why the last try failed.
+	// Making: a round is being made, or about to be. Trouble is why the last try failed.
 	Making bool `json:"making,omitempty"`
-	// After is the round the one being made goes on from; empty: it comes on top.
-	After   string      `json:"after,omitempty"`
+	// Empty: the last one, just now, found nothing new.
+	Empty   bool        `json:"empty,omitempty"`
 	Trouble string      `json:"trouble,omitempty"`
 	Rounds  []RoundView `json:"rounds"`
 	// Said is what the person said in the app, as it stands in feed.md.
@@ -70,6 +70,19 @@ func (s state) cost(open []*unfinished, now time.Time) *CostView {
 		return nil
 	}
 	return &out
+}
+
+// emptySaid is how long a round that found nothing is spoken of.
+const emptySaid = time.Hour
+
+// foundNothing says whether the last round of the feed's own just came back empty.
+func (s state) foundNothing(now time.Time) bool {
+	for _, round := range slices.Backward(s.Rounds) {
+		if round.From == nil {
+			return len(round.Cards) == 0 && now.Sub(round.MadeAt) < emptySaid
+		}
+	}
+	return false
 }
 
 // RoundView is one round's cards.
@@ -140,7 +153,7 @@ func (m *Maker) View() (View, error) {
 	if err != nil || !kept.Enabled {
 		return view, err
 	}
-	view.Making = m.Making()
+	view.Making = m.Making() || kept.Asked
 	if guide, err := m.Store.guide(); err == nil {
 		for _, words := range saidIn(guide) {
 			view.Said = append(view.Said, SaidView{words, words})
@@ -156,10 +169,9 @@ func (m *Maker) View() (View, error) {
 		}
 	}
 	view.Cost = kept.cost(open, m.now())
-	if view.Making {
-		view.After = kept.After
-	} else {
+	if !view.Making {
 		view.Trouble = kept.Trouble
+		view.Empty = view.Trouble == "" && kept.foundNothing(m.now())
 	}
 	for _, round := range inOrder(kept.Rounds) {
 		if len(round.Cards) == 0 {

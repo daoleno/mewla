@@ -235,13 +235,13 @@ func (m *Maker) MakeOf(ctx context.Context, result Result, zone *time.Location) 
 		if err != nil {
 			return round, false, err
 		}
-		u.done(func() { u.Searches = []search{{Found: true, Finds: finds, Dropped: dropped}} })
+		u.done(func() { u.Searches = []*search{{Found: true, Finds: finds, Dropped: dropped}} })
 	}
 	if zone == nil {
 		zone = time.Local
 	}
 	today := started.In(zone)
-	s := &u.Searches[0]
+	s := u.Searches[0]
 	if !s.Checked {
 		u.done(func() { u.Cost.Pages += len(s.Finds) })
 		finds, dropped := m.open(ctx, slices.Clone(s.Finds), kept)
@@ -258,14 +258,15 @@ func (m *Maker) MakeOf(ctx context.Context, result Result, zone *time.Location) 
 		}
 		u.done(func() { s.Checked, s.Finds, s.Dropped = true, finds, slices.Concat(s.Dropped, dropped, not) })
 	}
-	round.Dropped = slices.Clone(s.Dropped)
-	u.Plan = &plan{Language: u.Taken.Language}
 	round.Lines = []Line{{Topic: result.Title, Because: "They have an agent bring it to them, so all of it was chosen for them: " + tidy(result.Task)}}
-	if len(s.Finds) > 0 {
-		if err := m.write(ctx, u, &round, s.Finds, kept, today); err != nil {
-			return round, false, err
-		}
+	finds := slices.Clone(s.Finds)
+	for i := range finds {
+		finds[i].because, finds[i].language = round.Lines[0].Because, u.Taken.Language
 	}
+	if err := m.write(ctx, u, finds, true, kept, today); err != nil {
+		return round, false, err
+	}
+	round.Cards, round.Dropped = append(round.Cards, u.Cards...), slices.Concat(s.Dropped, u.Dropped)
 	told := 0
 	for _, drop := range round.Dropped {
 		if drop.Why == shownBefore {

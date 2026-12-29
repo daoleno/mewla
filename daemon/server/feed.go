@@ -15,7 +15,6 @@ type Feed interface {
 	View() (feed.View, error)
 	Set(on bool) error
 	Again() error
-	More(after string) error
 	Seen(round string) error
 	Did(card, what string) error
 	Say(text, instead string) error
@@ -36,8 +35,7 @@ const (
 )
 
 type feedRequest struct {
-	// Action is "set" (Enabled), "again" (a round now), "more" (the one that
-	// goes on from Round), "seen" (Round), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
+	// Action is "set" (Enabled), "again" (a round now), "seen" (Round), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
 	Action  string `json:"action"`
 	Enabled *bool  `json:"enabled,omitempty"`
 	Round   string `json:"round,omitempty"`
@@ -96,8 +94,6 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		err = s.feed.Set(*request.Enabled)
 	case "again":
 		err = s.feed.Again()
-	case "more":
-		err = s.feed.More(request.Round)
 	case "seen":
 		err = s.feed.Seen(request.Round)
 	case "card":
@@ -119,7 +115,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = readErr
 	}
-	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "making": view.Making, "after": view.After, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
+	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "making": view.Making, "empty": view.Empty, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
 	if err != nil {
 		answer["error"] = err.Error()
 	}

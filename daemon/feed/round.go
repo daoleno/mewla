@@ -91,6 +91,8 @@ type Find struct {
 	// it says, in words nearer to the source's than the find's.
 	of   int
 	told string
+	// because is why its topic matters to the person, language the one they read in.
+	because, language string
 }
 
 // Input is what the reader is given of the person. It stays on this computer.
@@ -189,27 +191,29 @@ type reading struct {
 }
 
 const (
-	// planGood is how long a reading's topics are looked for: after that the
-	// person is read again.
-	planGood = 6 * time.Hour
 	// A round looks for this many topics, side by side in searches of
-	// topicsEach: one search carries all it has read along, so two short ones
-	// cost less than a long one, and take half the time.
+	// topicsEach: one search carries all it has read along, so short ones cost
+	// less than a long one, and their cards are there sooner.
 	topicsRound = 12
-	topicsEach  = 4
+	topicsEach  = 3
 )
 
 // Make makes one round, or goes on with the one that was not finished, and does
 // not keep it: the cards, their pictures in Store.Dir, and what it cost, also
 // when it failed. zone is where the person is.
-func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err error) {
+func (m *Maker) Make(ctx context.Context, zone *time.Location) (Round, error) {
+	return m.make(ctx, zone, func(Round) {})
+}
+
+// make is Make that shows the round each time more of its cards are ready: the
+// writer takes what the searches have so far, while the others go on.
+func (m *Maker) make(ctx context.Context, zone *time.Location, show func(Round)) (round Round, err error) {
 	started := m.now()
 	round = Round{MadeAt: started, Cards: []Card{}}
 	kept, err := m.Store.now()
 	if err != nil {
 		return round, err
 	}
-	round.Follows = kept.After
 	if m.Ready != nil {
 		if err := m.Ready(); err != nil {
 			return round, err
@@ -227,71 +231,218 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	before, write := u.Cost.Seconds, u.keep
 	seconds := func() int { return before + int(m.now().Sub(started).Seconds()) }
 	u.keep = func() { u.Cost.Seconds = seconds(); write() }
-	defer func() {
-		round.Cost, round.Held = u.Cost, u.Held
-		round.Cost.Seconds = seconds()
-	}()
+	// now is the round as far as it is made.
+	now := func() Round {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		at := round
+		at.Cards, at.Held, at.Dropped, at.Cost = slices.Clone(u.Cards), slices.Clone(u.Held), slices.Clone(u.Dropped), u.Cost
+		at.Cost.Steps, at.Cost.Seconds = slices.Clone(u.Cost.Steps), seconds()
+		for _, s := range u.Searches {
+			at.Lines, at.Dropped = append(at.Lines, s.Lines...), append(at.Dropped, s.Dropped...)
+		}
+		if u.Plan != nil {
+			pages := *u.Plan
+			pages.Lines = slices.DeleteFunc(slices.Clone(pages.Lines), func(line Line) bool { return line.Page == "" })
+			at.pages = &pages
+		}
+		if at.Cards == nil {
+			at.Cards = []Card{}
+		}
+		return at
+	}
+	defer func() { round = now() }()
 	if zone == nil {
 		zone = time.Local
 	}
 	today := started.In(zone)
-	if u.Plan == nil {
-		// What was left of the last reading is for going on from it. A round on
-		// top is of the person as they are now, and of the best for them.
-		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && next.Guide == guide && started.Sub(next.At) <= planGood {
-			u.Plan = next
-		} else if err := m.read(ctx, u, kept, guide, today); err != nil {
-			return round, err
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	ready := make(chan []Find)
+	var work sync.WaitGroup
+	var failed []error
+	fail := func(err error) {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		failed = append(failed, err)
+	}
+	look := func(searches []*search) {
+		if m.Find == nil {
+			return
+		}
+		for _, s := range searches {
+			if s.Failed != "" {
+				continue
+			}
+			work.Go(func() {
+				if err := m.search(ctx, u, s, kept, today, ready); err != nil && ctx.Err() == nil {
+					u.done(func() { s.Failed = err.Error() })
+					fail(err)
+				}
+			})
 		}
 	}
-	round.Lines = u.Plan.Lines[:min(topicsRound, len(u.Plan.Lines))]
-	round.rest = &plan{At: u.Plan.At, Language: u.Plan.Language, Lines: u.Plan.Lines[len(round.Lines):], Rules: u.Plan.Rules, Guide: u.Plan.Guide}
-	if len(round.Lines) == 0 || m.Find == nil {
-		return round, nil
+	if u.Plan == nil && len(u.Searches) == 0 && kept.Asked && kept.Pages != nil && kept.Pages.Guide == guide {
+		// They wait: what is new on the pages they follow is there soonest.
+		if lines := m.stillPublic(kept.Pages.Lines); len(lines) > 0 {
+			u.done(func() {
+				u.Searches = []*search{{Lines: lines[:min(topicsEach, len(lines))], Rules: kept.Pages.Rules, Language: kept.Pages.Language}}
+			})
+		}
 	}
-	finds, dropped, err := m.lookFor(ctx, u, round.Lines, kept, today)
-	round.Dropped = dropped
-	if err != nil || len(finds) == 0 {
+	look(u.Searches)
+	if u.Plan == nil {
+		work.Go(func() {
+			if err := m.read(ctx, u, kept, guide, today); err != nil {
+				if ctx.Err() == nil {
+					fail(err)
+				}
+				return
+			}
+			var more []*search
+			u.done(func() {
+				more = u.Plan.searches(u.Searches)
+				u.Searches = append(u.Searches, more...)
+			})
+			look(more)
+		})
+	}
+	go func() { work.Wait(); close(ready) }()
+	var wrong error
+	for finds := range ready {
+		if wrong != nil {
+			continue
+		}
+		for waiting := true; waiting; {
+			select {
+			case more, ok := <-ready:
+				finds, waiting = append(finds, more...), ok
+			default:
+				waiting = false
+			}
+		}
+		had := len(u.Cards)
+		if wrong = m.write(ctx, u, finds, false, kept, today); wrong != nil {
+			stop()
+		} else if len(u.Cards) > had {
+			show(now())
+		}
+	}
+	if err := context.Cause(ctx); err != nil && wrong == nil {
 		return round, err
 	}
-	return round, m.write(ctx, u, &round, finds, kept, today)
+	if wrong != nil {
+		return round, wrong
+	}
+	if u.Plan != nil && (len(u.Searches) == 0 || slices.ContainsFunc(u.Searches, func(s *search) bool { return s.Failed == "" })) {
+		if len(failed) > 0 {
+			logger.Warn("one of the feed's searches failed", applog.Err(failed[0]))
+		}
+		return round, nil
+	}
+	if len(failed) == 0 {
+		failed = []error{errors.New(u.Searches[0].Failed)}
+	}
+	// The next try takes them up where they failed.
+	u.done(func() {
+		for _, s := range u.Searches {
+			s.Failed = ""
+		}
+	})
+	return round, failed[0]
 }
 
-// write makes the cards of what held.
-func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []Find, kept state, today time.Time) error {
-	if !u.Wrote {
-		guide, err := m.Store.guide()
-		if err != nil {
-			return err
+// searches are those a reading's topics go in beside the ones there are, as many
+// as a round takes and none that starts from a page being read already.
+func (p *plan) searches(had []*search) (out []*search) {
+	pages, room := map[string]bool{}, topicsRound
+	for _, s := range had {
+		room -= len(s.Lines)
+		for _, line := range s.Lines {
+			pages[line.Page] = line.Page != ""
 		}
-		answer, err := ask[struct {
-			Cards []written `json:"cards"`
-		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, guide, round.From != nil, kept, u.Plan.Language, today), writerSchema)
-		if err != nil {
-			return fmt.Errorf("writing: %w", err)
+	}
+	lines := slices.DeleteFunc(slices.Clone(p.Lines), func(line Line) bool { return pages[line.Page] })
+	for some := range slices.Chunk(lines[:min(max(room, 0), len(lines))], topicsEach) {
+		out = append(out, &search{Lines: some, Rules: p.Rules, Language: p.Language})
+	}
+	return out
+}
+
+// stillPublic are the topics of an earlier reading that carry no name that is
+// private by now.
+func (m *Maker) stillPublic(lines []Line) []Line {
+	names := Names{}
+	if m.Names != nil {
+		names = m.Names()
+	}
+	return slices.DeleteFunc(slices.Clone(lines), func(line Line) bool {
+		return names.Private != nil && len(names.Private(tidy(line.Topic+" "+PageWords(line.Page)), nil)) > 0
+	})
+}
+
+// write makes cards of finds that hold and that the writer did not have yet.
+func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bool, kept state, today time.Time) error {
+	var finds []Find
+	var twice []Drop
+	here := map[string]int{}
+	for _, find := range all {
+		at := sameAddress(find.URL) + " " + find.Published
+		if u.Told[at] == find.Headline {
+			continue
 		}
-		u.done(func() { u.Written, u.Wrote = answer.Cards, true })
+		if slices.ContainsFunc(u.Cards, func(card Card) bool { return sameAddress(card.URL)+" "+card.Published == at }) {
+			twice = append(twice, Drop{Headline: find.Headline, URL: find.URL, Why: foundTwice})
+		} else if here[at] > 0 {
+			twice = append(twice, Drop{Headline: find.Headline, URL: find.URL, Why: foundTwice})
+			// One page can hold two things of a day, and the second may be the
+			// one that matters. Those of two days, as in a changelog, are two finds.
+			if first := &finds[here[at]-1]; first.Headline != find.Headline {
+				first.Facts += " Also there: " + find.Headline + ". " + find.Facts
+			}
+		} else {
+			finds = append(finds, find)
+			here[at] = len(finds)
+		}
+	}
+	if len(finds) == 0 {
+		u.done(func() { u.Dropped = append(u.Dropped, twice...) })
+		return nil
+	}
+	guide, err := m.Store.guide()
+	if err != nil {
+		return err
+	}
+	answer, err := ask[struct {
+		Cards []struct {
+			Find     int    `json:"find"`
+			Headline string `json:"headline"`
+			Why      string `json:"why"`
+		} `json:"cards"`
+	}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, guide, ordered, kept, u.Cards, today), writerSchema)
+	if err != nil {
+		return fmt.Errorf("writing: %w", err)
 	}
 	used := map[int]bool{}
-	var wrote []written
-	for _, w := range u.Written {
+	var cards []Card
+	for _, w := range answer.Cards {
 		if w.Find < 1 || w.Find > len(finds) || used[w.Find] || tidy(w.Headline) == "" {
 			continue
 		}
 		used[w.Find] = true
-		wrote = append(wrote, w)
+		find := finds[w.Find-1]
+		cards = append(cards, Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: siteOf(find.URL), Published: find.Published, Via: find.Via, Retold: find.Retold})
 	}
 	m.pictures(ctx, finds, used)
-	for _, w := range wrote {
-		find := finds[w.Find-1]
-		card := Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: siteOf(find.URL), Published: find.Published, Via: find.Via, Retold: find.Retold}
-		if file, width, height, ok := m.Store.keepPicture(card.ID, find.page.Picture); ok {
-			card.Picture, card.Width, card.Height = file, width, height
+	for i := range cards {
+		find := finds[slices.IndexFunc(finds, func(find Find) bool { return find.URL == cards[i].URL && find.Published == cards[i].Published })]
+		if file, width, height, ok := m.Store.keepPicture(cards[i].ID, find.page.Picture); ok {
+			cards[i].Picture, cards[i].Width, cards[i].Height = file, width, height
 		}
-		round.Cards = append(round.Cards, card)
 	}
 	// What is told at second hand stands behind all that is not.
-	slices.SortStableFunc(round.Cards, func(a, b Card) int {
+	slices.SortStableFunc(cards, func(a, b Card) int {
 		if a.Retold == b.Retold {
 			return 0
 		} else if b.Retold {
@@ -299,13 +450,22 @@ func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []
 		}
 		return 1
 	})
-	for i, find := range finds {
-		if !used[i+1] {
-			round.drop(find, "not worth a card")
+	u.done(func() {
+		if u.Told == nil {
+			u.Told = map[string]string{}
 		}
-	}
+		u.Cards, u.Dropped = append(u.Cards, cards...), append(u.Dropped, twice...)
+		for i, find := range finds {
+			u.Told[sameAddress(find.URL)+" "+find.Published] = find.Headline
+			if !used[i+1] {
+				u.Dropped = append(u.Dropped, Drop{Headline: find.Headline, URL: find.URL, Why: "not worth a card"})
+			}
+		}
+	})
 	return nil
 }
+
+const foundTwice = "found twice"
 
 // pictures has the pages of the cards opened again whose pictures were lost
 // when the daemon stopped after they were checked.
@@ -350,81 +510,14 @@ func (m *Maker) read(ctx context.Context, u *unfinished, kept state, guide strin
 	return nil
 }
 
-// lookFor looks for the round's topics, side by side, and keeps what its own page
-// says. One search of several may fail; when all do, the round does.
-func (m *Maker) lookFor(ctx context.Context, u *unfinished, lines []Line, kept state, today time.Time) ([]Find, []Drop, error) {
-	if len(u.Searches) == 0 {
-		u.Searches = make([]search, (len(lines)+topicsEach-1)/topicsEach)
-	}
-	var wait sync.WaitGroup
-	for i := range u.Searches {
-		s, from := &u.Searches[i], i*topicsEach
-		if s.Sourced || s.Failed != "" {
-			continue
-		}
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			if err := m.search(ctx, u, s, lines[from:min(from+topicsEach, len(lines))], from, kept, today); err != nil && ctx.Err() == nil {
-				u.done(func() { s.err, s.Failed = err, err.Error() })
-			}
-		}()
-	}
-	wait.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	var finds []Find
-	var dropped []Drop
-	var failed error
-	worked := false
-	here := map[string]int{}
-	for i := range u.Searches {
-		s := &u.Searches[i]
-		dropped = append(dropped, s.Dropped...)
-		if s.Failed != "" {
-			if failed = s.err; failed == nil {
-				failed = errors.New(s.Failed)
-			}
-			continue
-		}
-		worked = true
-		for _, find := range s.Finds {
-			if at := sameAddress(find.URL) + " " + find.Published; here[at] > 0 {
-				dropped = append(dropped, Drop{Headline: find.Headline, URL: find.URL, Why: "found twice"})
-				// One page can hold two things of a day, and the second may be the
-				// one that matters. Those of two days, as in a changelog, are two finds.
-				if first := &finds[here[at]-1]; first.Headline != find.Headline {
-					first.Facts += " Also there: " + find.Headline + ". " + find.Facts
-				}
-			} else {
-				finds = append(finds, find)
-				here[at] = len(finds)
-			}
-		}
-	}
-	if !worked {
-		// The next try takes them up where they failed.
-		u.done(func() {
-			for i := range u.Searches {
-				u.Searches[i].Failed = ""
-			}
-		})
-		return nil, dropped, failed
-	}
-	if failed != nil {
-		logger.Warn("one of the feed's searches failed", applog.Err(failed))
-	}
-	return finds, dropped, nil
-}
-
-// search looks for some topics, the first of them the from-th of the round, and
-// checks what it finds, from where it stands.
-func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Line, from int, kept state, today time.Time) error {
+// search looks for some topics and checks what it finds, from where it stands.
+// What holds goes to ready: first what its own page tells, then what had to be
+// taken to its first source.
+func (m *Maker) search(ctx context.Context, u *unfinished, s *search, kept state, today time.Time, ready chan<- []Find) error {
 	if !s.Found {
 		found, err := ask[struct {
 			Finds []Find `json:"finds"`
-		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(lines, m.lists(ctx, lines), u.Plan.Rules, kept, today), finderSchema)
+		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(s.Lines, m.lists(ctx, s.Lines), s.Rules, kept, today), finderSchema)
 		if err != nil {
 			return fmt.Errorf("looking: %w", err)
 		}
@@ -440,11 +533,31 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 		if err != nil {
 			return fmt.Errorf("checking: %w", err)
 		}
-		for i := range finds {
-			finds[i].Topic += from
-		}
 		u.done(func() { s.Checked, s.Finds, s.Dropped = true, finds, append(dropped, not...) })
 	}
+	tell := func(which func(Find) bool) {
+		var finds []Find
+		for _, find := range s.Finds {
+			if find.Topic >= 1 && find.Topic <= len(s.Lines) {
+				find.because = s.Lines[find.Topic-1].Because
+			}
+			if find.language = s.Language; which(find) {
+				finds = append(finds, find)
+			}
+		}
+		if len(finds) > 0 {
+			select {
+			case ready <- finds:
+			case <-ctx.Done():
+			}
+		}
+	}
+	if s.Sourced {
+		tell(func(Find) bool { return true })
+		return nil
+	}
+	own := func(find Find) bool { return !find.Retold && find.Via == "" }
+	tell(own)
 	finds, dropped, err := m.sourced(ctx, u, slices.Clone(s.Finds), kept, today)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -454,6 +567,7 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 		logger.Warn("the feed did not get to the first sources of what it found", applog.Err(err))
 	}
 	u.done(func() { s.Sourced, s.Finds, s.Dropped = true, finds, append(s.Dropped, dropped...) })
+	tell(func(find Find) bool { return !own(find) })
 	return nil
 }
 
@@ -677,10 +791,6 @@ const (
 	shownDays = 14
 )
 
-func (r *Round) drop(find Find, why string) {
-	r.Dropped = append(r.Dropped, Drop{Headline: find.Headline, URL: find.URL, Why: why})
-}
-
 // check keeps the finds whose page says them, in the words that hold, with the
 // day the page gives.
 func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept state, today time.Time) (held []Find, dropped []Drop, err error) {
@@ -848,9 +958,9 @@ func finderPrompt(lines []Line, lists []string, rules []string, kept state, toda
 }
 
 // writerPrompt is what was found, each with why its topic matters to the person.
-func writerPrompt(finds []Find, lines []Line, guide string, ordered bool, kept state, language string, today time.Time) string {
+func writerPrompt(finds []Find, guide string, ordered bool, kept state, made []Card, today time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n<feed.md>\n%s\n</feed.md>\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(language), "en"), strings.TrimSpace(guide))
+	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n<feed.md>\n%s\n</feed.md>\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(finds[0].language), "en"), strings.TrimSpace(guide))
 	if ordered {
 		b.WriteString("They ordered all of this from their agent: each new thing gets a card, whatever feed.md wants, does not want or mixes. It decides here only how the cards are written.\n")
 	}
@@ -859,11 +969,13 @@ func writerPrompt(finds []Find, lines []Line, guide string, ordered bool, kept s
 		if find.Retold {
 			b.WriteString("   Told at second hand.\n")
 		}
-		if find.Topic >= 1 && find.Topic <= len(lines) {
-			fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", firstOf(lines[find.Topic-1].Because, "not known"))
-		}
+		fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", firstOf(find.because, "not known"))
 	}
-	var before []string
+	var here, before []string
+	for _, card := range made {
+		here = append(here, card.Headline+" ("+card.Source+")")
+	}
+	writeList(&b, "In this round already", here)
 	for _, card := range shownLately(kept, today) {
 		before = append(before, card.Headline+" ("+card.Published+")")
 	}

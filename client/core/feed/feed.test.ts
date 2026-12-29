@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedForm, feedNearEnd, feedNew, feedResult, feedReveal, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
+import { feedCostLine, feedForm, feedLine, feedNew, feedResult, feedReveal, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
-type Made = { id: string; made_at: string; seen?: boolean; follows?: string; cards: object[] };
+type Made = { id: string; made_at: string; seen?: boolean; cards: object[] };
 const feed = (rounds: Made[], more: object = {}): Feed => readFeed({ enabled: true, rounds, ...more });
 const many = (id: string, count: number) => Array.from({ length: count }, (_, i) => card(`${id}${i}`));
 const message = (id: string, role: "user" | "assistant", body: string, about = "") => ({ type: "message", id, role, body, attachments: [], ...(about ? { work: { id: about, title: "T", card: true } } : {}) }) as TimelineItem;
@@ -15,7 +15,7 @@ describe("the feed", () => {
     const now = readFeed({ enabled: true, trouble: 3, rounds: [{ id: "r1", made_at: "x", cards: [card("a"), card("b", { url: "" }), null] }, { id: "r2", cards: [] }, "no"], said: [{ at: "t", text: "Less sport" }, {}] });
     expect(now.rounds.map((round) => ids(round.cards))).toEqual([["a"]]);
     expect([now.trouble, now.said.length, now.making]).toEqual(["", 1, false]);
-    expect(readFeed(null)).toEqual({ enabled: false, making: false, after: "", trouble: "", rounds: [], said: [], cost: null });
+    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", rounds: [], said: [], cost: null });
   });
 
   test("what it cost is the last round's and the last 30 days', with a plus when a step had no price", () => {
@@ -26,46 +26,43 @@ describe("the feed", () => {
   });
 
   test("a line stands where the day changes, not between two rounds of one day", () => {
-    const now = feed([{ id: "r2", made_at: "2030-03-05T06:30", cards: [card("a")] }, { id: "r3", made_at: "2030-03-05T09:00", follows: "r2", cards: [card("b")] }, { id: "r1", made_at: "2030-03-04T06:30", cards: [card("c", { saved: true }), card("d", { saved: true, less: true })] }]);
-    expect(ids(feedRows(now, { dayOf }))).toEqual(["day:r2", "a", "b", "day:r1", "c", "d"]);
-    expect(ids(feedRows(now, { dayOf, saved: true }))).toEqual(["day:r1", "c"]);
+    const now = feed([{ id: "r2", made_at: "2030-03-05T06:30", cards: [card("a")] }, { id: "r3", made_at: "2030-03-05T09:00", cards: [card("b")] }, { id: "r1", made_at: "2030-03-04T06:30", cards: [card("c", { saved: true }), card("d", { saved: true, less: true })] }]);
+    expect(ids(feedRows(now, { dayOf }))).toEqual(["day:2030-03-05", "a", "b", "day:2030-03-04", "c", "d"]);
+    expect(ids(feedRows(now, { dayOf, saved: true }))).toEqual(["day:2030-03-04", "c"]);
   });
 
-  test("the cat is at work where the next round will stand", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a")] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
-    expect(ids(feedRows(feed(rounds, { making: true }), { dayOf }))).toEqual(["making", "day:r2", "a", "day:r1", "c"]);
-    expect(ids(feedRows(feed(rounds, { making: true, after: "r2" }), { dayOf }))).toEqual(["day:r2", "a", "making", "day:r1", "c"]);
+  test("one line on top says what the computer is about, and what waits stands nowhere yet", () => {
+    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b")] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
+    const line = feedLine(feed(rounds, { making: true }));
+    expect(ids(feedRows(feed(rounds), { dayOf, line }))).toEqual(["line", "day:2030-03-05", "a", "b", "day:2030-03-04", "c"]);
+    expect(ids(feedRows(feed(rounds), { dayOf, line, saved: true }))).toEqual([]);
+    expect(ids(feedRows(feed(rounds), { dayOf, waiting: new Set(["b"]) }))).toEqual(["day:2030-03-05", "a", "day:2030-03-04", "c"]);
+    expect(ids(feedRows(feed(rounds), { dayOf, waiting: new Set(["a", "b"]) }))).toEqual(["day:2030-03-04", "c"]);
   });
 
-  test("the next is asked for as the end of the newest nears, and once", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: many("a", 10) }, { id: "r1", made_at: "2030-03-04", cards: many("z", 10) }];
-    expect(feedNearEnd(feed(rounds), new Set(["a0", "a1"]))).toBeNull();
-    expect(feedNearEnd(feed(rounds), new Set(["a5"]))).toBe("r2");
-    // Being made, off, or down among earlier days: nothing is asked.
-    expect(feedNearEnd(feed(rounds, { making: true }), new Set(["a9"]))).toBeNull();
-    expect(feedNearEnd({ ...feed(rounds), enabled: false }, new Set(["a9"]))).toBeNull();
-    expect(feedNearEnd(feed(rounds), new Set(["z4"]))).toBeNull();
-    // With the next one there, it is that one's end.
-    const more = [rounds[0]!, { id: "r3", made_at: "2030-03-05", follows: "r2", cards: many("b", 10) }, rounds[1]!];
-    expect(feedNearEnd(feed(more), new Set(["a9"]))).toBeNull();
-    expect(feedNearEnd(feed(more), new Set(["b7"]))).toBe("r3");
+  test("the line: it looks, it found nothing, why it could not; else none", () => {
+    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a")] }];
+    const state = (more: object, asking = false) => feedLine(feed(rounds, more), asking)?.state;
+    expect([state({}), state({}, true), state({ making: true, trouble: "No." }), state({ empty: true }), state({ trouble: "No." })]).toEqual([undefined, "looking", "looking", "nothing", "trouble"]);
+    expect(feedLine(feed(rounds, { trouble: "No." }))?.text).toBe("No.");
+    // Without a card the middle of the page says it.
+    expect([feedLine(feed([], { trouble: "No." })), feedLine(feed([], { empty: true })), feedLine(null, true), feedLine({ ...feed(rounds, { making: true }), enabled: false })]).toEqual([null, null, null, null]);
   });
 
-  test("a scheduled action's result is on top under its name, and the end that asks for more is the feed's own", () => {
+  test("a scheduled action's result is on top under its name", () => {
     const from = { item: "i", run: "x", title: "Digest" };
     const rounds = [{ id: "d", made_at: "2030-03-05", from, cards: many("d", 4), more: 3 }, { id: "r2", made_at: "2030-03-05", cards: many("a", 10) }, { id: "r1", made_at: "2030-03-04", cards: many("z", 10) }];
     const now = feed(rounds as Made[]);
     expect(feedSourceLine(now.rounds[0]!.cards[0]!, new Date(2030, 5))).toBe("Digest · Example · Mar 4");
     expect(feedSourceLine(now.rounds[1]!.cards[0]!, new Date(2030, 5))).toBe("Example · Mar 4");
-    expect(ids(feedRows(now, { dayOf })).slice(0, 7)).toEqual(["day:d", "d0", "d1", "d2", "d3", "more:d", "a0"]);
-    expect([feedNearEnd(now, new Set(["d3"])), feedNearEnd(now, new Set(["a7"]))]).toEqual([null, "r2"]);
+    expect(ids(feedRows(now, { dayOf })).slice(0, 7)).toEqual(["day:2030-03-05", "d0", "d1", "d2", "d3", "more:d", "a0"]);
     expect([feedResult(now, "i")?.id, feedResult(now, "j"), feedResult({ ...now, enabled: false }, "i")]).toEqual(["d", undefined, undefined]);
   });
 
-  test("a round made while they read is not news of its own", () => {
+  test("it is new until every round was looked at", () => {
     const seen = { id: "r2", made_at: "2030-03-05", seen: true, cards: [card("a")] };
-    expect(feedNew(feed([seen, { id: "r3", made_at: "2030-03-05", follows: "r2", cards: [card("b")] }]))).toBe(false);
-    expect(feedNew(feed([{ ...seen, seen: false }]))).toBe(true);
+    expect(feedNew(feed([seen]))).toBe(false);
+    expect(feedNew(feed([seen, { id: "r1", made_at: "2030-03-04", cards: [card("b")] }]))).toBe(true);
     expect(feedNew(null)).toBe(false);
   });
 

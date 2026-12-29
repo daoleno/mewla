@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,22 +109,18 @@ func TestAThingShownFromItsFirstSourceDoesNotComeBackRetold(t *testing.T) {
 
 func TestWhatIsToldAtSecondHandStandsLast(t *testing.T) {
 	r := newRig(t)
-	round := Round{}
-	u := &unfinished{Wrote: true, Written: []written{{Find: 1, Headline: "retold"}, {Find: 2, Headline: "one"}, {Find: 3, Headline: "two"}}, Plan: &plan{}}
-	page := Page{Text: "read"}
-	finds := []Find{{URL: "https://a.example/1", Retold: true, page: page}, {URL: "https://b.example/1", page: page}, {URL: "https://c.example/1", page: page}}
-	if err := r.Maker.write(t.Context(), u, &round, finds, state{}, noon); err != nil {
+	finds := []Find{{Headline: "Told", URL: "https://a.example/1", Retold: true}, {Headline: "First", URL: "https://b.example/1"}, {Headline: "Told too", URL: "https://c.example/1", Retold: true}}
+	r.write.answer = `{"cards":[{"find":1,"headline":"Told","why":""},{"find":2,"headline":"First","why":""},{"find":3,"headline":"Told too","why":""}]}`
+	u := &unfinished{}
+	if err := r.Maker.write(t.Context(), u, finds, false, state{}, noon); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, card := range round.Cards {
+	for _, card := range u.Cards {
 		got = append(got, card.Headline)
 	}
-	if strings.Join(got, " ") != "one two retold" {
-		t.Error(got)
-	}
-	if asked := writerPrompt(finds, nil, "", false, state{}, "en", noon); strings.Count(asked, "Told at second hand") != 1 {
-		t.Error(asked)
+	if !slices.Equal(got, []string{"First", "Told", "Told too"}) || strings.Count(r.write.asked, "Told at second hand") != 2 {
+		t.Error(got, r.write.asked)
 	}
 }
 

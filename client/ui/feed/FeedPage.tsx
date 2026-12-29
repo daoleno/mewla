@@ -1,7 +1,7 @@
-import { announce, cleanup, effect, keymap, lifecycle, List, platform, Scroll, signal, Text, untracked, View, type ListRef, type Signal, type ViewRef } from "nsh";
+import { announce, cleanup, effect, keymap, lifecycle, List, platform, reduceMotion, Scroll, signal, Text, untracked, View, type ListRef, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { feedNearEnd, feedReveal, feedRows, feedTalk, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
+import { feedLine, feedReveal, feedRows, feedTalk, type FeedCard, type FeedLine, type FeedRow, type FeedSaid } from "../../core/feed/feed";
 import { plainLine } from "../../core/calendar/model";
 import { motion } from "../../core/motion/tokens";
 import { formatDateDividerLabel } from "../../core/timeline/dates";
@@ -13,10 +13,10 @@ import { Icon, type IconName } from "../kit/Icon";
 import { derived } from "../kit/derived";
 import { EmptyState, SectionLabel } from "../kit/kit";
 import { PRESS, PRESSED } from "../kit/press";
+import { Shimmer } from "../kit/Shimmer";
 import { Toast } from "../kit/Toast";
 import { attachIncoming } from "../more/files/incoming";
 import { createAttachmentUploads } from "../more/files/Pages";
-import { PetSprite } from "../pets/PetSprite";
 import { brainChat, brainThread, connection, current } from "../session";
 import { bottomBarInset } from "../shell/below";
 import { HeaderAction } from "../shell/HeaderAction";
@@ -25,8 +25,10 @@ import { openCalendarItem, openPage } from "../shell/nav";
 import { isMacApp } from "../mac/app";
 import { AboutWorkChip } from "../work/AboutWork";
 import { StreamCard } from "./Cards";
-import { askAgain, askMore, feed, feedNotice, feedOn, feedPlace, sawRound, takeBack, tellFeed } from "./state";
+import { askAgain, feed, feedNotice, feedOn, feedPlace, sawRound, takeBack, tellFeed } from "./state";
 
+/** This near its start the stream is at its top. */
+const TOP = 24;
 const links = chatTextLinks(brainFiles((text) => feedNotice.set(text)));
 /** The label the thread uses for a day. */
 const dayOf = (at: string) => formatDateDividerLabel(at) ?? "";
@@ -41,10 +43,18 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   /** What the message box at the foot is for: words about a card, or what to bring more or less of; none without either. */
   const foot = signal<{ card: FeedCard } | "steer" | null>(null);
   const steer = () => foot.set(untracked(foot) === "steer" ? null : "steer");
-  const looking = signal(false);
+  /** Asked for new things, until the computer has heard it. */
+  const asking = signal(false);
+  /** The pull lets go at once: what it asked for takes minutes, and the line on top tells of it. */
+  const pulled = signal(false);
   const again = () => {
-    looking.set(true);
-    void askAgain().finally(() => looking.set(false));
+    asking.set(true);
+    void askAgain().finally(() => asking.set(false));
+  };
+  const pull = () => {
+    pulled.set(true);
+    setTimeout(() => pulled.set(false), motion.dur.move);
+    again();
   };
   const under = signal(0);
   /** The stream's own height: it ends at the keyboard. */
@@ -65,20 +75,34 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     if (platform.desktop && props.onTop() && !foot()) keymap.bind("escape", () => props.back(), { when: "always" });
   });
 
-  const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), dayOf }) : []));
+  // What comes while the person reads further down waits behind New on top, and so does the line: nothing moves what they read.
+  const atTop = signal(true);
+  const line = signal<FeedLine | null>(null);
+  const waiting = signal<ReadonlySet<string>>(new Set());
+  let known: ReadonlySet<string> | null = null;
+  effect(() => {
+    const now = feedLine(feed(), asking());
+    const cards = feed()?.rounds.flatMap((round) => round.cards.map((card) => card.id)) ?? [];
+    const top = atTop();
+    untracked(() => {
+      if (top) line.set(now);
+      const held = known && !top ? new Set([...waiting(), ...cards.filter((id) => !known!.has(id))]) : new Set<string>();
+      if (held.size || waiting().size) waiting.set(held);
+      known = feed() ? new Set(cards) : null;
+    });
+  });
+  const toTop = () => {
+    atTop.set(true);
+    setTimeout(() => list?.scrollToIndex({ index: 0, animated: !reduceMotion() }), 0);
+  };
+
+  const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), dayOf, line: line(), waiting: waiting() }) : []));
   let list: ListRef | undefined;
-  let visible: ReadonlySet<string> = new Set();
-  /** The rounds there when the person last scrolled: the next is asked for only by going on from one of them, never by opening the page on a tall screen or by a round that comes while they rest. */
-  let passed: ReadonlySet<string> = new Set();
   // What stands on top is looked at once the page is; what comes while it is open too.
   effect(() => {
-    const fresh = feed()?.rounds.filter((round) => !round.seen && !round.follows) ?? [];
-    if (lifecycle() === "active" && props.onTop()) untracked(() => fresh.forEach((round) => sawRound(round.id)));
+    const fresh = feed()?.rounds.filter((round) => !round.seen && !round.cards.some((card) => waiting().has(card.id))) ?? [];
+    if (lifecycle() === "active" && props.onTop()) untracked(() => fresh.forEach(sawRound));
   });
-  const nearEnd = () => {
-    const from = untracked(saved) ? null : feedNearEnd(untracked(feed), visible);
-    if (from && passed.has(from)) askMore(from);
-  };
   // Opened over a message about a card, or again while nothing newer stands on top: there, not at the start.
   const top = () => untracked(feed)?.rounds[0]?.id ?? "";
   const start = untracked(() => {
@@ -86,15 +110,11 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     const to = props.card ? { row: props.card, offset: 0 } : kept?.top === top() ? kept : null;
     return to ? { index: rows().findIndex((row) => row.id === to.row), offset: to.offset } : { index: -1, offset: 0 };
   });
-  let at = -1;
+  if (start.index > 0) atTop.set(false);
   let resting: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(resting));
   const moved = (y: number) => {
-    if (at >= 0 && Math.abs(y - at) > 4 && Date.now() > settled) {
-      passed = new Set(untracked(feed)?.rounds.map((round) => round.id));
-      nearEnd();
-    }
-    at = y;
+    if (!untracked(saved)) atTop.set(y <= TOP);
     clearTimeout(resting);
     if (untracked(saved)) return;
     resting = setTimeout(() => void list?.measureScrollPosition().then((place) => {
@@ -102,7 +122,6 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       if (row) feedPlace.set({ row: row.id, offset: place.offset, top: top() });
     }, () => {}), 120);
   };
-  const settled = Date.now() + 400;
 
   // What is asked about stays in sight: over the box and the keyboard while the question is written, then the question and what
   // Brain says to it as it comes, until the person moves the stream themselves.
@@ -160,21 +179,21 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
           if (node && (start.index > 0 || start.offset > 0)) setTimeout(() => list?.scrollToIndex({ index: Math.max(0, start.index), viewOffset: props.card ? capsuleScrollTop() + 12 : -start.offset, animated: false }), 0);
         }}
           contentStyle={{ paddingTop: capsuleScrollTop(), paddingBottom: 24 + Math.max(under(), bottomBarInset()) }}
-          refreshing={looking()} onRefresh={saved() || !feed()?.enabled ? undefined : again}
+          refreshing={pulled()} onRefresh={saved() || !feed()?.enabled ? undefined : pull}
           onLayout={({ bounds }) => high.set(bounds.size.height)} onScroll={({ offset }) => moved(offset.y)} scrollEventThrottle={64}
-          viewabilityConfig={{ itemVisibleThreshold: 0.2 }}
-          onViewableItemsChange={({ viewableItems }) => {
-            visible = new Set(viewableItems.map((one) => one.item.id));
-            nearEnd();
-          }}
-          empty={() => <Empty saved={saved()} again={again} />}
-          footer={() => <If when={rows().length > 0 && feed()?.trouble && !saved()}><EmptyState testID="feed-trouble" detail={feed()?.trouble} action="Try again" onAction={again} /></If>}>
-          {(row) => <Row row={row} onDiscuss={(card) => foot.set({ card })} place={(at, node) => {
+          empty={() => <Empty saved={saved()} again={again} />}>
+          {(row) => <Row row={row} again={again} onDiscuss={(card) => foot.set({ card })} place={(at, node) => {
             const key = `${at}:${untracked(row).id}`;
             if (node) places.set(key, node);
             else places.delete(key);
           }} />}
         </List>
+        <If when={waiting().size > 0 && !saved()}><View class="absolute left-4 right-4 items-center" style={{ top: capsuleScrollTop() + 8, pointerEvents: "box-none" }}>
+          <Button testID="feed-new" accessibilityLabel="New in the Feed, to the top" onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] flex-row items-center gap-1.5 rounded-full bg-foreground px-4 focus-visible:ring-2 focus-visible:ring-ring">
+            <Icon name="arrow-up" size={16} tone="canvas" />
+            <Text class="text-sub font-semibold text-background">New</Text>
+          </Button>
+        </View></If>
         <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + Math.max(under(), bottomBarInset()), pointerEvents: "box-none" }}>
           <Toast testID="feed-toast" text={feedNotice()} onPress={() => feedNotice.set("")} />
         </View></If>
@@ -209,16 +228,13 @@ function Empty(props: { saved: boolean; again: () => void }) {
 
 const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" action="Open Labs" onAction={() => openPage({ name: "settings" })} />;
 
-function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void; place: (at: "card" | "talk", node: ViewRef | null) => void }) {
+function Row(props: { row: () => FeedRow; again: () => void; onDiscuss: (card: FeedCard) => void; place: (at: "card" | "talk", node: ViewRef | null) => void }) {
   const kind = () => props.row().kind;
   const card = () => (props.row() as Extract<FeedRow, { kind: "card" }>).card;
   const more = () => (kind() === "more" ? (props.row() as Extract<FeedRow, { kind: "more" }>) : null);
   return (
     <If when={kind() === "card"} else={<If when={kind() === "day"} else={<If when={more()} else={
-      <View testID="feed-making" class="h-[72px] flex-row items-center justify-center gap-2.5">
-        <PetSprite state={() => "laptop"} size={44} />
-        <Text class="text-sub text-muted-foreground">Looking…</Text>
-      </View>}>{(row) => <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="mx-4 mb-3 min-h-[44px] flex-row items-center justify-between rounded-(--radius-group) bg-card px-4 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+      <TopLine line={() => (props.row() as Extract<FeedRow, { kind: "line" }>).line} again={props.again} />}>{(row) => <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="mx-4 mb-3 min-h-[44px] flex-row items-center justify-between rounded-(--radius-group) bg-card px-4 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
         <Text class="flex-1 text-sub text-foreground line-clamp-1">{`${row().count} more in ${row().from.title}`}</Text>
         <Icon name="chevron-right" size={16} tone="faint" />
       </Button>}</If>}>
@@ -226,6 +242,16 @@ function Row(props: { row: () => FeedRow; onDiscuss: (card: FeedCard) => void; p
     </If>}>
       <StreamCard card={card} load={brainPicture} talk={() => feedTalk(brainRows(), card().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links} onDiscuss={props.onDiscuss} place={props.place} />
     </If>
+  );
+}
+
+/** One calm line over the stream: it looks, it found nothing new, or what went wrong. */
+function TopLine(props: { line: () => FeedLine; again: () => void }) {
+  return (
+    <View testID="feed-line" accessibilityLiveRegion="polite" class="min-h-[44px] flex-row items-center justify-center gap-1 px-5">
+      <If when={props.line().state === "looking"} else={<Text class="shrink text-sub text-muted-foreground">{props.line().text}</Text>}><Shimmer text={() => props.line().text} class="text-sub" /></If>
+      <If when={props.line().state === "trouble"}><Button testID="feed-line-again" onPress={props.again} class="min-h-[44px] items-center justify-center px-3 active:opacity-70"><Text class="text-sub font-semibold text-foreground">Try again</Text></Button></If>
+    </View>
   );
 }
 
