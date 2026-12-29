@@ -25,9 +25,9 @@ const unfinishedGood = 24 * time.Hour
 type unfinished struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
-	// Heard is state.Heard when the topics were chosen.
-	Heard int  `json:"heard"`
-	Cost  Cost `json:"cost"`
+	// Guide is the digest of the feed.md the topics were chosen with.
+	Guide string `json:"guide,omitempty"`
+	Cost  Cost   `json:"cost"`
 	// Out is how many questions were put and have not come back.
 	Out int `json:"out,omitempty"`
 	// Read is the reading until it is checked for private things; Plan the
@@ -185,7 +185,7 @@ func (s *state) lose(cost Cost, at time.Time) {
 }
 
 // resume is the round to make: the unfinished one while it is of use, else a new one.
-func (m *Maker) resume(kept state, now time.Time) (*unfinished, error) {
+func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, error) {
 	u := m.Store.readUnfinished()
 	if u != nil && slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == u.ID }) {
 		// It was finished and kept; only this was left behind.
@@ -201,12 +201,12 @@ func (m *Maker) resume(kept state, now time.Time) (*unfinished, error) {
 	if u != nil {
 		u.stopped()
 	} else {
-		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Heard: kept.Heard}
+		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Guide: guide}
 	}
-	if u.Heard != kept.Heard && !slices.ContainsFunc(u.Searches, func(s search) bool { return s.Found }) {
-		// The topics were chosen without what the person said since, and
+	if u.Guide != guide && !slices.ContainsFunc(u.Searches, func(s search) bool { return s.Found }) {
+		// The topics were chosen with another feed.md, and
 		// nothing was looked for yet: they are chosen again.
-		u.Heard, u.Read, u.Plan, u.Held, u.Searches = kept.Heard, nil, nil, nil, nil
+		u.Guide, u.Read, u.Plan, u.Held, u.Searches = guide, nil, nil, nil, nil
 	}
 	u.keep = func() {
 		if err := m.Store.keepUnfinished(u); err != nil {

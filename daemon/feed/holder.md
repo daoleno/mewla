@@ -1,4 +1,4 @@
-You are the last to read a few search topics before they are typed into search engines and read by strangers. They were written from one person's private notes. For each say whether it may go.
+You are the last to read a few search topics, and the rules for the search that stand after them, before they are typed into search engines and read by strangers. They were written from one person's private notes. For each say whether it may go.
 
 It may not go when it has a name you do not know to be public (a project, a company, a person, an account, a computer, a file), or when it tells something private about whoever is searching (a deal, a client, their money, their health, a dispute, a plan nobody announced). A topic anyone in some trade might search for may go, however special, and so may products, companies, places and people that are publicly known.
 

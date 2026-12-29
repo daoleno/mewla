@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
@@ -130,7 +131,11 @@ const (
 
 // personsFeed is the feed of this computer with what it does for the server
 // and the command line.
-type personsFeed struct{ *feed.Maker }
+type personsFeed struct {
+	*feed.Maker
+	// guide has feed.md there while the feed is on.
+	guide func()
+}
 
 func (f personsFeed) Seen(round string) error     { return f.Store.Seen(round, time.Now().UTC()) }
 func (f personsFeed) Did(card, what string) error { return f.Store.Did(card, what, time.Now().UTC()) }
@@ -138,6 +143,11 @@ func (f personsFeed) Say(text string, instead time.Time) error {
 	return f.Store.Say(text, time.Now().UTC(), instead)
 }
 func (f personsFeed) Unsay(at time.Time) error { return f.Store.Unsay(at) }
+func (f personsFeed) Set(on bool) error {
+	err := f.Maker.Set(on)
+	f.guide()
+	return err
+}
 
 func (f personsFeed) Discuss(id, message string) (framed, headline string, ok bool) {
 	card, err := f.Store.Card(id)
@@ -150,7 +160,20 @@ func (f personsFeed) Discuss(id, message string) (framed, headline string, ok bo
 
 // startFeed is the feed of this computer; it makes rounds while its switch is on.
 func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrubber, brainService *brain.Service, brainStore *brain.Store, brainRoot string, calendarStore *calendar.Store, zone func() *time.Location, changed func()) personsFeed {
-	maker := newFeedMaker(feed.NewStore(stateDir), brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-feed"),
+	store := feed.NewStore(stateDir)
+	store.Guide = filepath.Join(brainStore.WorkspacePath(), brain.FeedGuideName)
+	brainStore.GateSeed(brain.FeedGuideName, store.Enabled)
+	guide := func() {
+		err := brainStore.SeedWorkspace()
+		if err == nil && store.Enabled() {
+			err = store.MoveSaid()
+		}
+		if err != nil {
+			logger.Error("feed.md cannot be written", applog.Err(err))
+		}
+	}
+	guide()
+	maker := newFeedMaker(store, brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-feed"),
 		func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }, names)
 	maker.Changed = changed
 	where := func() *time.Location {
@@ -218,7 +241,7 @@ func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrub
 			return at
 		}, where)
 	}
-	return personsFeed{maker}
+	return personsFeed{maker, guide}
 }
 
 // feedAsked are the latest of the person's messages, oldest first, without the
@@ -296,12 +319,6 @@ func (a *controlApp) handleFeed(req control.Request) control.Response {
 		} else {
 			err = a.feed.Say(req.Text, time.Time{})
 		}
-	case "wish":
-		if !a.feed.Store.Enabled() {
-			err = feed.ErrOff
-		} else {
-			err = a.feed.Store.Wish(req.Text, req.FeedWhy, time.Now().UTC())
-		}
 	case "again":
 		err = a.feed.Again()
 	case "on", "off":
@@ -325,15 +342,12 @@ A stream of things out in the world that matter to the person, made on this
 computer by Brain's own agent while Settings, Labs, Feed is on: a round before
 they usually start, the next as they near its end.
 
-  show                 the latest of it with what they did with each card, what
-                       they said about the feed and what you learned
-  say "<words>"        what they want more or less of, in their own words: the
-                       next round follows it
-  wish -why "<what you learned it from>" "<words>"
-                       a taste of theirs you learned elsewhere, in chat, their
-                       Works or what they do with the cards: you judge, no
-                       count decides. They see it as yours and can take it
-                       back; then it is not so
+feed.md in Brain's workspace decides what it brings and how its cards are
+written. Change that file when they say what they want of it; the next round
+follows it. What they are like and enjoy belongs in profile.md.
+
+  show                 the latest of it, with what they did with each card
+  say "<words>"        adds a line to feed.md, as the app does
   again                a round now, on top; only when they ask
   on, off              the switch in Settings, Labs; only when they ask: each
                        round costs
@@ -349,14 +363,10 @@ func runFeedCommand(args []string, stderr io.Writer) error {
 		return feedMake(args[1:], os.Stdout, stderr)
 	}
 	flags, stateDir := friendsFlags("feed "+args[0], stderr)
-	why := ""
-	if args[0] == "wish" {
-		flags.StringVar(&why, "why", "", "what you learned it from, in the person's language")
-	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	request := control.Request{Type: "feed", FeedAction: args[0], Text: strings.Join(flags.Args(), " "), FeedWhy: why}
+	request := control.Request{Type: "feed", FeedAction: args[0], Text: strings.Join(flags.Args(), " ")}
 	dir, err := auth.ResolveStorageDir(*stateDir)
 	if err != nil {
 		return err
@@ -391,8 +401,8 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 	case view == nil || !view.Enabled:
 		fmt.Fprintln(out, "The feed is off (Settings, Labs, Feed).")
 		return
-	case action == "say", action == "wish":
-		fmt.Fprintln(out, "Kept: the next round follows it.")
+	case action == "say":
+		fmt.Fprintln(out, "It stands in feed.md: the next round follows it.")
 		return
 	case action == "again":
 		fmt.Fprintln(out, "Being made; it takes a few minutes.")
@@ -431,24 +441,6 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 	if len(view.Rounds) > 0 {
 		fmt.Fprintln(out, "</mewla_feed_cards>")
 	}
-	list := func(title string, said []feed.Said, learned bool) {
-		for _, one := range said {
-			if (one.Why != "") != learned {
-				continue
-			}
-			if title != "" {
-				fmt.Fprintln(out, "\n"+title)
-				title = ""
-			}
-			if fmt.Fprint(out, "- "+one.Text); one.Why != "" {
-				fmt.Fprint(out, " ("+one.Why+")")
-			}
-			fmt.Fprintln(out)
-		}
-	}
-	list("They said:", view.Said, false)
-	list("You learned:", view.Said, true)
-	list("You had learned, and they took back:", view.TakenBack, true)
 }
 
 // cardDid is what the person did with a card, in words after "They".

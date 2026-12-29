@@ -19,9 +19,8 @@ type View struct {
 	After   string      `json:"after,omitempty"`
 	Trouble string      `json:"trouble,omitempty"`
 	Rounds  []RoundView `json:"rounds"`
-	Said    []Said      `json:"said,omitempty"`
-	// TakenBack is for Brain: what it had learned and the person took back.
-	TakenBack []Said `json:"taken_back,omitempty"`
+	// Said is what the person said in the app, as it stands in feed.md.
+	Said []Said `json:"said,omitempty"`
 	// Cost is what the feed took; nil before the first round.
 	Cost *CostView `json:"cost,omitempty"`
 }
@@ -135,7 +134,10 @@ func (m *Maker) View() (View, error) {
 	if err != nil || !kept.Enabled {
 		return view, err
 	}
-	view.Making, view.Said, view.TakenBack = m.Making(), kept.Said, kept.TakenBack
+	view.Making = m.Making()
+	if guide, err := m.Store.guide(); err == nil {
+		view.Said, _ = saidIn(guide)
+	}
 	var open []*unfinished
 	for _, path := range []string{m.Store.unfinishedPath(), m.Store.resultPath()} {
 		if one := m.Store.readKept(path); one != nil && !slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == one.ID }) {
@@ -189,4 +191,4 @@ func Discussed(message string) string {
 
 // BrainLine is what Brain is told of the feed, with every message, while it is
 // on. While it is off nothing Brain reads says that it exists.
-const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help). \"Follow X for me\" is such a wish and needs no scheduled_action. One they want at its own time and only to read, made of pages anybody can open (a digest of a site, a roundup of news), gets mewla calendar create … -results feed: its results come as cards, and the next waits until they looked. Never one about their mail, bookings, orders, accounts or anything of theirs alone: those stay in the chat."
+const BrainLine = "The feed is on: a stream of things out in the world, made for the person. feed.md in your workspace decides what it brings and how its cards are written: when they say what they want of it, change the file so that it says so, short and in their language, and take out what that replaces; the next round follows it. \"Follow X for me\" is such a wish and needs no scheduled_action. What they are like and enjoy belongs in profile.md, which the feed reads too: when you tidy your notes, mewla feed show has what they did with its cards. One they want at its own time and only to read, made of pages anybody can open (a digest of a site, a roundup of news), gets mewla calendar create … -results feed: its results come as cards, and the next waits until they looked. Never one about their mail, bookings, orders, accounts or anything of theirs alone: those stay in the chat."

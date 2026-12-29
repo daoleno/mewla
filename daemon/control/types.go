@@ -145,9 +145,8 @@ type Request struct {
 	Service           *watcher.ManagedServiceDescriptor `json:"service,omitempty"`
 	ServiceID         string                            `json:"service_id,omitempty"`
 	ServiceGeneration string                            `json:"service_generation,omitempty"`
-	// FeedAction is what "feed" does: show, say (Text), wish (Text, FeedWhy), again, on or off.
+	// FeedAction is what "feed" does: show, say (Text), again, on or off.
 	FeedAction   string             `json:"feed_action,omitempty"`
-	FeedWhy      string             `json:"feed_why,omitempty"`
 	TunnelAction string             `json:"tunnel_action,omitempty"`
 	ServiceUnit  string             `json:"service_unit,omitempty"`
 	Memory       *MemoryRequest     `json:"memory,omitempty"`

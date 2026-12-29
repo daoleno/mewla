@@ -155,8 +155,14 @@ func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 		return write(ctx, a, b, c)
 	}
 	r.look(t.Context(), nobodyWrote, time.UTC)
-	if kept, _ := r.Store.now(); len(kept.Rounds) != 1 || len(kept.Said) != 1 || kept.Next != nil {
-		t.Errorf("%d rounds, next %+v", len(kept.Rounds), kept.Next)
+	kept, _ := r.Store.now()
+	if len(kept.Rounds) != 1 {
+		t.Fatalf("%d rounds", len(kept.Rounds))
+	}
+	_ = r.More(kept.Rounds[0].ID)
+	r.Now = func() time.Time { return noon.Add(time.Minute) }
+	if r.look(t.Context(), nobodyWrote, time.UTC); r.read.calls != 2 {
+		t.Errorf("read %d times", r.read.calls)
 	}
 	// Said while the daemon was down and before anything was looked for, the topics are chosen anew; both readings are paid.
 	r = newRig(t)
