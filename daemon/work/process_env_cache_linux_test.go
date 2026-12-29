@@ -96,3 +96,36 @@ func TestClaudeLoadOfAnUnchangedTranscriptDoesNotWalkTheProcessTree(t *testing.T
 		t.Fatalf("an unchanged load took %d read syscalls", perLoad)
 	}
 }
+
+// A process whose environment does not read yet (the moment after exec) is
+// asked again at the next look, not taken for one without the variable for the
+// cache's 20 s. The gap is held open here: the same process starts with an
+// empty environment and gets its own with a second exec.
+func TestAnEnvironmentNotThereYetIsNotRemembered(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "read go; exec /usr/bin/env CLAUDE_CONFIG_DIR=/there /bin/sleep 60")
+	cmd.Env = []string{}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	pid := cmd.Process.Pid
+	if got := cachedProcessTreeEnvironValue(pid, "CLAUDE_CONFIG_DIR"); got != "" {
+		t.Fatalf("before it is there: %q", got)
+	}
+	if _, err := stdin.Write([]byte("go\n")); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); firstProcessTreeEnvironValue(pid, "CLAUDE_CONFIG_DIR") != "/there"; {
+		if time.Now().After(deadline) {
+			t.Fatal("the process never showed its environment")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got := cachedProcessTreeEnvironValue(pid, "CLAUDE_CONFIG_DIR"); got != "/there" {
+		t.Fatalf("once it is there: %q", got)
+	}
+}
