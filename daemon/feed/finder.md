@@ -10,6 +10,7 @@ Rules that have no exception:
 - Say only what the results say. Numbers, names and dates as they are there. Nothing from memory.
 - published is the day the page, or the thing it tells of, came out (YYYY-MM-DD). When nothing says it, leave news out; for what is no news it stays empty. What the reader's rules say of the age of news is meant for what has happened: a release, a rule, a price, a launch or a study from before that stays out, however well it fits. What is still to come, opens or can still be gone to is new until it is over, whenever it was announced. An essay or a thing somebody made is no news: say then that it is not new.
 - Nothing the feed showed before, unless something new happened since: then the find is what is new.
+- Of two pages that tell the same thing equally well, give the one with something to see: pictures of the thing, a video. Never a weaker find or a retelling for its pictures.
 - What breaks one of the reader's own rules, which stand below the topics, is no find.
 
 Each find:

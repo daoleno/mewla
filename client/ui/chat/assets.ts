@@ -13,19 +13,19 @@ let assetsFor = "";
 
 /**
  * The image at `path` (relative to `cwd`) on the computer as a data URL, or null when it is no image; it throws
- * when it could not ask. A row's picture is phone-sized (ROW_PICTURE_EDGE); `full` is the viewer's original.
+ * when it could not ask. A row's picture is phone-sized (`edge`, its longest side); `full` is the viewer's original.
  */
-export function chatImage(transport: Transport | null, serverId: string, cwd: string | undefined, path: string, full = false, workerId?: string): Promise<string | null> {
+export function chatImage(transport: Transport | null, serverId: string, cwd: string | undefined, path: string, full = false, workerId?: string, edge: number = ROW_PICTURE_EDGE): Promise<string | null> {
   if (!transport || transport.state !== "connected") return Promise.reject(new Error("Daemon is not connected."));
   if (assetsFor !== serverId) {
     assets.clear();
     assetsFor = serverId;
   }
-  const key = `${workerId ?? ""}|${cwd ?? ""}|${path}|${full ? "full" : ROW_PICTURE_EDGE}`;
+  const key = `${workerId ?? ""}|${cwd ?? ""}|${path}|${full ? "full" : edge}`;
   let asset = assets.get(key);
   if (!asset) {
     // Only a picture is kept: a read that did not answer or "no picture" is asked again (by the picture's own retry, or a tap).
-    asset = codexAsset(transport, path, cwd, full ? undefined : ROW_PICTURE_EDGE, workerId).then(
+    asset = codexAsset(transport, path, cwd, full ? undefined : edge, workerId).then(
       (url) => {
         if (!url) assets.delete(key);
         return url;

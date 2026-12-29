@@ -22,10 +22,14 @@ type fakeFeed struct {
 	did  []string
 }
 
-func (f *fakeFeed) View() (feed.View, error)    { return f.view, nil }
-func (f *fakeFeed) Set(on bool) error           { f.view.Enabled = on; return nil }
-func (f *fakeFeed) Again() error                { return feed.ErrOff }
-func (f *fakeFeed) Seen(round string) error     { f.did = append(f.did, "seen "+round); return nil }
+func (f *fakeFeed) View() (feed.View, error) { return f.view, nil }
+func (f *fakeFeed) Set(on bool) error        { f.view.Enabled = on; return nil }
+func (f *fakeFeed) Again() error             { return feed.ErrOff }
+func (f *fakeFeed) Seen(round string) error  { f.did = append(f.did, "seen "+round); return nil }
+func (f *fakeFeed) Read(cards []string) error {
+	f.did = append(f.did, "read "+strings.Join(cards, " "))
+	return nil
+}
 func (f *fakeFeed) Did(card, what string) error { f.did = append(f.did, what+" "+card); return nil }
 func (f *fakeFeed) Say(text, instead string) error {
 	if text+instead != "" {
@@ -87,6 +91,7 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"action":"set","enabled":true}`:                  "",
 		`{"action":"seen","round":"r1"}`:                   "",
+		`{"action":"read","cards":["fc-1","fc-2"]}`:        "",
 		`{"action":"card","card":"fc-1","did":"save"}`:     "",
 		`{"action":"unsay","at":"More tea"}`:               "",
 		`{"action":"say","text":"Less tea","at":"No tea"}`: "",
@@ -98,7 +103,7 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 			t.Errorf("%s: %d %v", body, code, view)
 		}
 		// A tap is answered without the stream.
-		tap := strings.Contains(body, `"seen"`) || strings.Contains(body, `"card"`)
+		tap := strings.Contains(body, `"seen"`) || strings.Contains(body, `"read"`) || strings.Contains(body, `"card"`)
 		if _, whole := view["rounds"]; whole == tap {
 			t.Errorf("%s: %v", body, view)
 		}
@@ -106,7 +111,7 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 	if _, _ = request(http.MethodGet, feedGetPurpose, ""); deeds != 6 {
 		t.Errorf("%d of them are the person's: a round is told as seen by an app left open, and read by one", deeds)
 	}
-	if !fake.view.Enabled || len(fake.did) != 4 || !slices.Contains(fake.did, "Less tea for No tea") {
+	if !fake.view.Enabled || len(fake.did) != 5 || !slices.Contains(fake.did, "read fc-1 fc-2") || !slices.Contains(fake.did, "Less tea for No tea") {
 		t.Errorf("%+v", fake)
 	}
 	for _, body := range []string{`{"action":"set"}`, `{"action":"dance"}`, `{}`} {

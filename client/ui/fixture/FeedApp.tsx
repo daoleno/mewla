@@ -1,19 +1,19 @@
 // Brain's chat and the Feed on the cat over its message box (scripts/shots/feed.js with --entry, Feed.test.tsx, and a phone's
 // browser): invented cards, and a computer that keeps what the app does with them and makes rounds when asked. `params`:
-// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `digest` (a scheduled action whose result is on top, unread), `ask` (Brain asks), `takes` (ms from one card of a round to the next), `finds` "nothing" | "trouble" (what a look comes to). Never bundled:
+// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `digest` (a scheduled action whose result is on top, unread), `ask` (Brain asks), `takes` (ms from one card of a round to the next), `finds` "nothing" | "trouble" (what a look comes to), `read` (ids of cards read before), `film` (where the video of the second card is). Never bundled:
 // App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host } from "nsh";
 import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
-import { SKETCH, WIDE } from "./pictures";
+import { SKETCH, TALL, WIDE } from "./pictures";
 import { replyTo } from "../chat/hold/quote";
 import { brainAboutWork } from "../work/AboutWork";
 import { choosePet } from "../pets/pets";
 import { scenario } from "./scenario";
 
-const params = host.params as { feed?: string; rounds?: string; seen?: boolean; digest?: boolean; ask?: boolean; takes?: number; finds?: string };
+const params = host.params as { feed?: string; rounds?: string; seen?: boolean; digest?: boolean; ask?: boolean; takes?: number; finds?: string; read?: string[]; film?: string };
 const base = scenario();
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const day = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
@@ -21,21 +21,24 @@ const thread = [
   { id: "m1", seq: 1, timestamp: at(60 * 30), kind: "user_message", role: "user", body: "Good night" },
   { id: "m2", seq: 2, timestamp: at(60 * 30 - 1), kind: "assistant_message", role: "assistant", body: "Good night." },
 ];
-const card = (id: string, headline: string, why: string, source: string, published: string, picture = "") => ({ id, headline, why, url: `https://example.com/${id}`, source, published, ...(picture ? { picture } : {}) });
+const WIDE_ONE = { path: "/state/feed/1.jpg", width: 320, height: 200 };
+const SKETCH_ONE = { path: "/state/feed/2.jpg", width: 240, height: 180 };
+const TALL_ONE = { path: "/state/feed/3.jpg", width: 180, height: 320 };
+const card = (id: string, headline: string, why: string, source: string, published: string, pictures: object[] = [], film?: object) => ({ id, headline, why, url: `https://example.com/${id}`, source, published, pictures, ...(film ? { film } : {}), read: params.read?.includes(id) ?? params.seen === true });
 const TODAY = [
-  card("fc-1", "Kettle 4 rests at any degree you set", "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.", "kitchen.example.com", day(1), "/state/feed/1.jpg"),
-  card("fc-2", "The night train to the coast runs again in spring", "For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back.", "rail.example.org", day(3)),
-  card("fc-3", "A sketchbook made of one folded sheet", "Close to the zine you drew in autumn. The page has the folding plan, free to print.", "paper.example.net", day(6), "/state/feed/2.jpg"),
-  card("fc-4", "A free map of public ovens for bread", "", "loaf.example.org", day(4), "/state/feed/1.jpg"),
+  card("fc-1", "Kettle 4 rests at any degree you set", "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.", "kitchen.example.com", day(1), [WIDE_ONE, SKETCH_ONE, TALL_ONE]),
+  card("fc-2", "The night train to the coast runs again in spring", "For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back.", "rail.example.org", day(3), [], { kind: "file", url: params.film ?? "https://example.com/train.mp4", seconds: 83, width: 1280, height: 720, still: { ...WIDE_ONE, path: "/state/feed/4.jpg" } }),
+  card("fc-3", "A sketchbook made of one folded sheet", "Close to the zine you drew in autumn. The page has the folding plan, free to print.", "paper.example.net", day(6), [SKETCH_ONE]),
+  card("fc-4", "A free map of public ovens for bread", "", "loaf.example.org", day(4), [WIDE_ONE]),
   card("fc-5", "How to read a lens by its reflections", "You compared two old lenses on Sunday. Five photographs show what each coating does to a candle.", "glass.example.net", day(8)),
 ];
 const FRESH = [
-  card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "sky.example.com", day(0), "/state/feed/2.jpg"),
+  card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "sky.example.com", day(0), [SKETCH_ONE]),
   card("fc-8", "A lamp that follows the moon", "It dims as the moon wanes. The maker shows how the ring of glass is cut.", "light.example.com", day(1)),
 ];
-const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9))];
+const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9), [SKETCH_ONE])].map((one) => ({ ...one, read: true }));
 const DIGEST = [
-  card("fc-d1", "A tiny clock that runs a year on one cell", "The maker shows the whole board. The discussion doubts the year: most cells leak before that.", "clock.example.com", day(1), "/state/feed/2.jpg"),
+  card("fc-d1", "A tiny clock that runs a year on one cell", "The maker shows the whole board. The discussion doubts the year: most cells leak before that.", "clock.example.com", day(1), [SKETCH_ONE]),
   card("fc-d2", "Why old maps put the south on top", "", "maps.example.org", day(2)),
 ];
 const planned = { id: "digest", title: "Makers’ digest", kind: "scheduled_action", status: "scheduled", timezone: "UTC", recurrence: "daily", summary: "The day’s best from a site for makers", action_instruction: "Read the front page and choose.", source_thread_id: "t", results: "feed", due_at: at(-600), next_at: at(-600), skipped_at: at(840), created_at: at(9000), updated_at: at(840), revision: 3, runs: [{ id: "run-1", status: "completed", results: "feed", scheduled_for: at(60 * 38), started_at: at(60 * 38), finished_at: at(60 * 38 - 5), result_preview: "Two things from the front page" }] };
@@ -78,7 +81,7 @@ const daemon = new FakeDaemon({
   worker_sessions: (params.ask ? base.worker_sessions ?? [] : []) as never,
   brain: { ...(base.brain as object), ...(params.ask ? {} : { current_work: [], open_work: [], recent_work: [] }), host_worker: { ...((base.brain as { host_worker: object }).host_worker), process_id: 4242 } },
   conversations: { ...base.conversations, "brain-host": thread },
-  assets: { "/state/feed/1.jpg": WIDE, "/state/feed/2.jpg": SKETCH },
+  assets: { "/state/feed/1.jpg": WIDE, "/state/feed/2.jpg": SKETCH, "/state/feed/3.jpg": TALL, "/state/feed/4.jpg": WIDE },
   feed_cards: { "fc-1": TODAY[0]!.headline },
   admitsInput: { reply: "It is sold here from March." },
 });
@@ -116,7 +119,7 @@ installPlatform({
     if (params.feed === "404") return json({}, 404);
     if (params.feed === "away") throw new Error("Network request failed");
     if ((init?.method ?? "GET") === "GET") return json(view());
-    const asked = JSON.parse(String(init?.body ?? "{}")) as { action: string; enabled?: boolean; round?: string; card?: string; did?: string; text?: string; at?: string };
+    const asked = JSON.parse(String(init?.body ?? "{}")) as { action: string; enabled?: boolean; round?: string; card?: string; cards?: string[]; did?: string; text?: string; at?: string };
     host.post("app.feedAsked", asked);
     if (refuse) return json({ ok: false, error: refuse, ...view() });
     if (asked.action === "set") feed = { ...feed, enabled: asked.enabled === true };
@@ -124,9 +127,11 @@ installPlatform({
     if (asked.action === "again" && !feed.making && !feed.rounds.some((round) => round.id === "r3")) look();
     if (asked.action === "say") feed = { ...feed, said: [...feed.said.filter((said) => said.at !== asked.at), { at: new Date().toISOString(), text: asked.text! }] };
     if (asked.action === "unsay") feed = { ...feed, said: feed.said.filter((said) => said.at !== asked.at) };
+    const had = asked.action === "read" ? asked.cards ?? [] : asked.action === "card" ? [asked.card] : [];
+    if (had.length) feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (had.includes(one.id as string) ? { ...one, read: true } : one)) })) };
     const change = { save: { saved: true }, unsave: { saved: false }, less: { less: true }, more: { less: false } }[asked.did ?? ""];
     if (asked.action === "card" && change) feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (one.id === asked.card ? { ...one, ...change } : one)) })) };
     // As the daemon: what the app shows already is not sent again.
-    return json(asked.action === "seen" || asked.action === "card" ? { ok: true } : { ok: true, ...view() });
+    return json(["seen", "card", "read"].includes(asked.action) ? { ok: true } : { ok: true, ...view() });
   },
 });

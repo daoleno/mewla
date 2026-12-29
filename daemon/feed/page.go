@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"image"
 	_ "image/gif"
-	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"math"
@@ -43,6 +42,8 @@ type Page struct {
 	// Links is Text with the address behind each link: what a page that lists
 	// others says.
 	Links string
+	// Shots are the pictures and videos in what it tells.
+	Shots []Shot
 	// At is the address of a paper's own page, when it was read by its DOI.
 	At string
 }
@@ -83,8 +84,9 @@ func openPage(ctx context.Context, address string, withPicture bool) (Page, erro
 	}
 	published, modified, picture := readPage(raw)
 	page := Page{Published: published, Modified: modified, Text: pageText(raw, nil), Links: pageText(raw, at)}
-	if withPicture && picture != "" {
-		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
+	if withPicture {
+		page.Shots = readShots(raw, at)
+		if from, err := at.Parse(picture); picture != "" && err == nil && from.Scheme == "https" && !drawnForSharing(from) {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
 		}
 	}
@@ -419,28 +421,39 @@ func flat(picture image.Image) bool {
 	return most*100 > steps*steps*90
 }
 
-// keepPicture writes a card's picture beside the feed, sized for a phone.
-func (s *Store) keepPicture(id string, raw []byte) (file string, width, height int, ok bool) {
+// drawnForSharing says whether a page's picture is one its site draws of the
+// page's words for links to it: it shows nothing the card does not say.
+func drawnForSharing(at *url.URL) bool {
+	host, path := strings.ToLower(at.Host), strings.ToLower(at.Path)
+	return host == "opengraph.githubassets.com" || strings.HasSuffix(host, "arxiv.org") && strings.Contains(path, "logo") || strings.Contains(path, "/og-image") && strings.Contains(host, "vercel.app")
+}
+
+// fitPicture has a picture ready for a card, sized for a phone; false when it is
+// too small, a strip, a logo or a code to scan.
+func fitPicture(raw []byte, least, edge int) (fetched, bool) {
 	if len(raw) == 0 {
-		return "", 0, 0, false
+		return fetched{}, false
 	}
 	size, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || size.Width < pictureLeast || size.Height < pictureLeast/2 || int64(size.Width)*int64(size.Height) > attachment.FitImageMaxPixels {
-		return "", 0, 0, false
+	if err != nil || size.Width < least || size.Height < least/2 || size.Width*10 > 27*size.Height || size.Height > 3*size.Width || int64(size.Width)*int64(size.Height) > attachment.FitImageMaxPixels {
+		return fetched{}, false
 	}
-	if picture, _, err := image.Decode(bytes.NewReader(raw)); err != nil || flat(picture) {
-		return "", 0, 0, false
+	picture, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil || flat(picture) || scanned(picture) {
+		return fetched{}, false
 	}
-	fit, kind := attachment.FitImage(raw, pictureEdge)
-	extension := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}[kind]
-	if extension == "" {
-		return "", 0, 0, false
-	}
+	fit, kind := attachment.FitImage(raw, edge)
 	if size, _, err = image.DecodeConfig(bytes.NewReader(fit)); err != nil {
-		return "", 0, 0, false
+		return fetched{}, false
 	}
-	if os.MkdirAll(s.Dir, 0o700) != nil || atomicfile.Write(filepath.Join(s.Dir, id+extension), fit, 0o600) != nil {
-		return "", 0, 0, false
+	return fetched{raw: fit, kind: kind, width: size.Width, height: size.Height, print: printOf(picture)}, true
+}
+
+// keepPicture writes a card's picture beside the feed.
+func (s *Store) keepPicture(name string, picture fetched) (Picture, bool) {
+	extension := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}[picture.kind]
+	if extension == "" || os.MkdirAll(s.Dir, 0o700) != nil || atomicfile.Write(filepath.Join(s.Dir, name+extension), picture.raw, 0o600) != nil {
+		return Picture{}, false
 	}
-	return id + extension, size.Width, size.Height, true
+	return Picture{File: name + extension, Width: picture.width, Height: picture.height}, true
 }

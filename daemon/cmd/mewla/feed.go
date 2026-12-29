@@ -149,6 +149,7 @@ func (f personsFeed) Waits(item calendar.Item) bool {
 	return f.AwaySince(item.Runs[len(item.Runs)-1].StartedAt)
 }
 
+func (f personsFeed) Read(cards []string) error      { return f.Store.Read(cards, time.Now().UTC()) }
 func (f personsFeed) Did(card, what string) error    { return f.Store.Did(card, what, time.Now().UTC()) }
 func (f personsFeed) Say(text, instead string) error { return f.Store.Say(text, instead) }
 func (f personsFeed) Set(on bool) error {

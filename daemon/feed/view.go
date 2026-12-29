@@ -114,10 +114,31 @@ type CardView struct {
 	Picture   string `json:"picture,omitempty"`
 	Width     int    `json:"width,omitempty"`
 	Height    int    `json:"height,omitempty"`
-	Saved     bool   `json:"saved,omitempty"`
-	Less      bool   `json:"less,omitempty"`
-	Opened    bool   `json:"opened,omitempty"`
-	Discussed bool   `json:"discussed,omitempty"`
+	// Pictures are all it has, the first one Picture; Film stands before them.
+	Pictures  []PictureView `json:"pictures,omitempty"`
+	Film      *FilmView     `json:"film,omitempty"`
+	Saved     bool          `json:"saved,omitempty"`
+	Less      bool          `json:"less,omitempty"`
+	Read      bool          `json:"read"`
+	Opened    bool          `json:"opened,omitempty"`
+	Discussed bool          `json:"discussed,omitempty"`
+}
+
+// PictureView is one picture of a card, by its path on this computer.
+type PictureView struct {
+	Path   string `json:"path"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// FilmView is a card's video.
+type FilmView struct {
+	Film
+	Still PictureView `json:"still"`
+}
+
+func (s *Store) pictureView(one Picture) PictureView {
+	return PictureView{filepath.Join(s.Dir, filepath.Base(one.File)), one.Width, one.Height}
 }
 
 // inOrder are the rounds as they are read: the latest first, each followed by
@@ -184,9 +205,16 @@ func (m *Maker) View() (View, error) {
 		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows, From: round.From, More: round.More}
 		for _, card := range round.Cards {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
-				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
+				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Read: card.ReadAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
 			if card.Picture != "" {
-				c.Picture = filepath.Join(m.Store.Dir, filepath.Base(card.Picture))
+				c.Pictures = append(c.Pictures, m.Store.pictureView(Picture{card.Picture, card.Width, card.Height}))
+				c.Picture = c.Pictures[0].Path
+			}
+			for _, one := range card.More {
+				c.Pictures = append(c.Pictures, m.Store.pictureView(one))
+			}
+			if card.Film != nil {
+				c.Film = &FilmView{card.Film.Film, m.Store.pictureView(card.Film.Still)}
 			}
 			shown.Cards = append(shown.Cards, c)
 		}

@@ -1,11 +1,12 @@
 import { cleanup, effect, openUrl, signal, Storage, untracked } from "nsh";
 import { actOnFeed, getFeed, type FeedAction } from "../../core/feed/api";
-import { feedCard, withCard, withSeen, type Feed, type FeedCard, type FeedRound } from "../../core/feed/feed";
+import { feedCard, feedNew, withCard, withRead, withSeen, type Feed, type FeedCard, type FeedRound } from "../../core/feed/feed";
 import { failureText } from "../../core/more/daemon";
 import type { StoredServer } from "../../core/storedServerContract";
 import { canShareAddress, copyAddress, shareAddress } from "../enrollment/address";
 import { connected, daemon } from "../more/daemon";
-import { current } from "../session";
+import { chatImage } from "../chat/assets";
+import { brain, current, currentTransport } from "../session";
 import { personHere } from "../person";
 import { nav } from "../shell/nav";
 
@@ -46,6 +47,19 @@ function take(server: StoredServer, now: Feed | null): void {
   if (!here(server)) return;
   if (acting > 0) missed = true;
   else feed.set(now);
+  if (feedNew(now)) warm(now!);
+}
+
+/** The longest side a card's picture is read at: what a phone draws it with, not the file. */
+const PICTURE_EDGE = 900;
+export const feedPicture = (path: string, full?: boolean): Promise<string | null> => {
+  const server = untracked(current);
+  return server ? chatImage(currentTransport(), server.id, untracked(brain)?.host_worker?.cwd, path, full, undefined, PICTURE_EDGE) : Promise.reject(new Error("No computer yet."));
+};
+/** While something is unread the pictures of its first screen are here already when the page opens. */
+function warm(now: Feed): void {
+  const first = now.rounds.flatMap((round) => round.cards).filter((card) => !card.read && !card.less && (card.film || card.pictures.length)).slice(0, 2);
+  for (const card of first) for (const one of [card.film?.still, ...card.pictures].filter((one) => one).slice(0, 2)) void feedPicture(one!.path).catch(() => {});
 }
 
 let owner = "";
@@ -141,16 +155,36 @@ export function sawRound({ id: round, cards }: FeedRound): void {
   }, () => told.delete(key));
 }
 
-export const saveCard = (card: FeedCard) => act({ action: "card", card: card.id, did: card.saved ? "unsave" : "save" }, (now) => withCard(now, card.id, { saved: !card.saved }));
-export const lessLike = (card: FeedCard) => act({ action: "card", card: card.id, did: card.less ? "more" : "less" }, (now) => withCard(now, card.id, { less: !card.less }));
+/** Cards the person had before them: told once, together. */
+const reading = new Set<string>();
+let readSoon: ReturnType<typeof setTimeout> | undefined;
+export function readCard(id: string): void {
+  if (reading.has(id) || feedCard(untracked(feed), id)?.read !== false) return;
+  reading.add(id);
+  readSoon ??= setTimeout(tellRead, 600);
+}
+/** Now, as when the page is left: the cat over the box knows at once. */
+export function tellRead(): void {
+  clearTimeout(readSoon);
+  readSoon = undefined;
+  const cards = [...reading];
+  reading.clear();
+  if (cards.length) void act({ action: "read", cards }, (now) => withRead(now, new Set(cards)));
+}
+
+export const saveCard = (card: FeedCard) => act({ action: "card", card: card.id, did: card.saved ? "unsave" : "save" }, (now) => withCard(now, card.id, { read: true, saved: !card.saved }));
+export const lessLike = (card: FeedCard) => act({ action: "card", card: card.id, did: card.less ? "more" : "less" }, (now) => withCard(now, card.id, { read: true, less: !card.less }));
 /** `instead`: the wish said another way. */
 export const tellFeed = (text: string, instead = "") => act({ action: "say", text, ...(instead ? { at: instead } : {}) });
 export const takeBack = (at: string) => act({ action: "unsay", at }, (now) => ({ ...now, said: now.said.filter((said) => said.at !== at) }));
 
 /** The card's own page, in the browser. */
 export function openSource(card: FeedCard): void {
-  void openUrl(card.url).then(() => void act({ action: "card", card: card.id, did: "open" }), () => feedNotice.set("Couldn't open the page."));
+  void openUrl(card.url).then(() => void act({ action: "card", card: card.id, did: "open" }, (now) => withCard(now, card.id, { read: true })), () => feedNotice.set("Couldn't open the page."));
 }
+
+/** Its video was played or opened: they were on to it. */
+export const openFilm = (card: FeedCard): void => void act({ action: "card", card: card.id, did: "open" }, (now) => withCard(now, card.id, { read: true }));
 
 /** The headline and its link: why the card is here is about the person, and stays. */
 export async function shareCard(card: FeedCard): Promise<void> {

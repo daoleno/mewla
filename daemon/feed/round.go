@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/bits"
 	"net/url"
 	"slices"
 	"strings"
@@ -50,8 +51,8 @@ const (
 		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
 		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first"],"properties":{` +
-		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first","shows","video"],"properties":{` +
+		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"},"shows":{"type":"array","items":{"type":"integer"}},"video":{"type":"integer","description":"its number, or 0"}}}}}}`
 	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
 	writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
@@ -86,8 +87,16 @@ type Find struct {
 	First  string `json:"first,omitempty"`
 	Via    string `json:"via,omitempty"`
 
+	// Shows are the pictures of its page that show it, best first, by address,
+	// Film its video, whose still is Still.
+	Shows []string `json:"shows,omitempty"`
+	Film  *Film    `json:"film,omitempty"`
+	Still string   `json:"still,omitempty"`
+
 	page Page
 	talk string
+	// looks are Shows, and Still at the end, being fetched.
+	looks func() []fetched
 	// Of a first source: which find it is that of, and what the page that told
 	// it says, in words nearer to the source's than the find's.
 	of   int
@@ -457,9 +466,7 @@ func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bo
 	m.pictures(ctx, finds, used)
 	for i := range cards {
 		find := finds[slices.IndexFunc(finds, func(find Find) bool { return find.URL == cards[i].URL && find.Published == cards[i].Published })]
-		if file, width, height, ok := m.Store.keepPicture(cards[i].ID, find.page.Picture); ok {
-			cards[i].Picture, cards[i].Width, cards[i].Height = file, width, height
-		}
+		m.Store.picture(&cards[i], find)
 	}
 	// What is told at second hand stands behind all that is not.
 	slices.SortStableFunc(cards, func(a, b Card) int {
@@ -487,6 +494,56 @@ func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bo
 
 const foundTwice = "found twice"
 
+// lookTime is how long the pictures of a page are waited for.
+const lookTime = 15 * time.Second
+
+// picture gives a card what its page has to see: the picture the page gives for
+// itself, the others the check chose, none twice, and its video.
+func (s *Store) picture(card *Card, find Find) {
+	var got []fetched
+	if find.looks != nil {
+		got = find.looks()
+	}
+	var still fetched
+	if len(got) > 0 {
+		still, got = got[len(got)-1], got[:len(got)-1]
+	}
+	if own, ok := fitPicture(find.page.Picture, pictureLeast, pictureEdge); ok {
+		got = append([]fetched{own}, got...)
+	}
+	var prints []uint64
+	alike := func(one fetched) bool {
+		return slices.ContainsFunc(prints, func(print uint64) bool { return bits.OnesCount64(print^one.print) < 8 })
+	}
+	if find.Film != nil {
+		if at := slices.IndexFunc(got, func(one fetched) bool { return one.raw != nil }); still.raw == nil && at >= 0 {
+			still, got = got[at], slices.Delete(got, at, at+1)
+		}
+		// With nothing to see of it a video is only a black box.
+		if picture, ok := s.keepPicture(card.ID+"-film", still); ok {
+			card.Film, prints = &CardFilm{Film: *find.Film, Still: picture}, append(prints, still.print)
+		}
+	}
+	for _, one := range got {
+		if one.raw == nil || alike(one) || len(prints) >= picturesEach {
+			continue
+		}
+		name := card.ID
+		if card.Picture != "" {
+			name = fmt.Sprintf("%s-%d", card.ID, len(card.More)+2)
+		}
+		picture, ok := s.keepPicture(name, one)
+		if !ok {
+			continue
+		}
+		if prints = append(prints, one.print); card.Picture == "" {
+			card.Picture, card.Width, card.Height = picture.File, picture.Width, picture.Height
+		} else {
+			card.More = append(card.More, picture)
+		}
+	}
+}
+
 // pictures has the pages of the cards opened again whose pictures were lost
 // when the daemon stopped after they were checked.
 func (m *Maker) pictures(ctx context.Context, finds []Find, used map[int]bool) {
@@ -500,6 +557,7 @@ func (m *Maker) pictures(ctx context.Context, finds []Find, used map[int]bool) {
 			defer wait.Done()
 			finds[i].page, _ = m.page(ctx, finds[i].URL)
 		}()
+		finds[i].look(ctx)
 	}
 	wait.Wait()
 }
@@ -834,6 +892,9 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		if links := linksOut(find.page.Links, find.URL, find.Headline+" "+find.Facts); len(links) > 0 {
 			fmt.Fprintf(&b, "\nIts links to other sites:\n%s\n", strings.Join(links, "\n"))
 		}
+		if len(find.page.Shots) > 0 {
+			fmt.Fprintf(&b, "\nIts pictures and videos:\n%s\n", strings.Join(shotLines(find.page.Shots), "\n"))
+		}
 		if find.talk != "" {
 			fmt.Fprintf(&b, "\nWhat people say of it at %s:\n%s\n", find.Talk, find.talk)
 		}
@@ -848,6 +909,8 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			Timeless  bool   `json:"timeless"`
 			Retold    bool   `json:"retold"`
 			First     string `json:"first"`
+			Shows     []int  `json:"shows"`
+			Video     int    `json:"video"`
 		} `json:"finds"`
 	}](ctx, u, "checking", m.Check, checkerSystem, b.String(), checkerSchema)
 	if err != nil {
@@ -885,10 +948,56 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		case slices.Contains(shown[sameAddress(find.URL)], find.Published):
 			drop(find, shownBefore)
 		default:
+			find.show(ctx, verdict.Shows, verdict.Video)
 			held = append(held, find)
 		}
 	}
 	return held, dropped, nil
+}
+
+// show takes the pictures and the video of its page the check chose, and has
+// them fetched while the writer writes.
+func (f *Find) show(ctx context.Context, shows []int, video int) {
+	f.Shows, f.Film, f.Still = nil, nil, ""
+	for _, n := range shows {
+		if n >= 1 && n <= len(f.page.Shots) && f.page.Shots[n-1].Film == nil && len(f.Shows) < picturesEach && !slices.Contains(f.Shows, f.page.Shots[n-1].URL) {
+			f.Shows = append(f.Shows, f.page.Shots[n-1].URL)
+		}
+	}
+	if video >= 1 && video <= len(f.page.Shots) && f.page.Shots[video-1].Film != nil {
+		f.Film, f.Still = f.page.Shots[video-1].Film, f.page.Shots[video-1].URL
+	}
+	f.look(ctx)
+}
+
+// toSee says what of its page can be on a card.
+func (f Find) toSee() string {
+	var out []string
+	if f.Film != nil {
+		out = append(out, "a video")
+	}
+	if n := len(f.Shows); n == 1 {
+		out = append(out, "a picture")
+	} else if n > 1 {
+		out = append(out, fmt.Sprintf("%d pictures", n))
+	}
+	return strings.Join(out, " and ")
+}
+
+func (f *Find) look(ctx context.Context) {
+	if len(f.Shows) == 0 && f.Still == "" {
+		return
+	}
+	addresses := append(slices.Clone(f.Shows), f.Still)
+	var got []fetched
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(ctx, lookTime)
+		defer cancel()
+		got = fetchShots(ctx, addresses)
+	}()
+	f.looks = func() []fetched { <-done; return got }
 }
 
 // publishedDay is the day of a find: what its page's head gives, else what the
@@ -1009,6 +1118,9 @@ func writerPrompt(finds []Find, guide string, ordered bool, room int, kept state
 		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), firstOf(find.Published, "no day"))
 		if find.Retold {
 			b.WriteString("   Told at second hand.\n")
+		}
+		if see := find.toSee(); see != "" {
+			fmt.Fprintf(&b, "   To see on its page: %s.\n", see)
 		}
 		fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", firstOf(find.because, "not known"))
 	}

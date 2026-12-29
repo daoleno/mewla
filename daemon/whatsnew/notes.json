@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.42",
+      "date": "2026-12-30",
+      "highlights": [],
+      "fixes": [
+        "In your Feed, a card you have read is its headline alone. Hold it to read it again."
+      ]
+    },
+    {
       "version": "0.5.41",
       "date": "2026-12-30",
       "highlights": [],
