@@ -263,6 +263,12 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   that takes the title's room. No line explains why a switch is off: the disabled switch says it. A headless test holds it:
   `ui/more/settings/SettingsWrap.test.tsx` measures every text of Settings and its pages at the owner's 363 points and at
   large text, against the width each word needs alone (`ui/testing/WordProbeApp.tsx`).
+- **A short name with a chip stays one line** (owner 12-29: of two agent rows, one had its chip underneath). Where the
+  title is the app's own short name and the chip cuts its own text (Model Providers' agents and Fallback), `Row`
+  `titleWhole` keeps the name whole at the left and gives the chip the rest of the row, a long Provider name cut inside
+  it. The app's own word is never cut: the chip says "Official" (the menu says "Official login") and goes under where
+  that does not fit beside the name (a 320-point phone, large text). A Provider's second line gives up its
+  address before its model count (`Row` `subtitleTail`). Held by `ui/more/settings/ProvidersRows.test.tsx`.
   A row's tile or glyph never leaves its title's line (owner 12-22: a folder of screenshots at three lines a file): only
   what follows the title goes under, and a word wider than the whole line beside the tile is cut there with "…". A list
   of files draws one row each: the name on one line cut in the middle (`Row` `fileName`, `kit/FileName.tsx`), so its end
