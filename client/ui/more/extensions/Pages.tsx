@@ -19,6 +19,7 @@ import { BAND_ID, BAND_NAME, bandAdded, bandOffered } from "./bandState";
 import { ConnectCard } from "./ConnectCard";
 import { catalogLoading, catalogProblem, deferredFor, flowState, plugins } from "./plugins";
 import type { ExtensionsPage } from "./routes";
+import { phoneDataOffered } from "../../phone/data";
 import { serviceRowLead } from "./ServiceMark";
 import { ServicePage } from "./Service";
 import { ToolsPage } from "./Tools";
@@ -122,7 +123,11 @@ export function ToolUpdateNotices(props: { service?: string }) {
  */
 function Extensions(props: { nav: PageNav }) {
   const query = signal("");
-  const rows = () => pluginCatalogRows(flowState().catalog, flowState().accounts, pluginJobs);
+  const rows = () => {
+    const { services, custom } = pluginCatalogRows(flowState().catalog, flowState().accounts, pluginJobs);
+    // A build without phone data does not offer it; what another phone connected still shows.
+    return { services: services.filter((row) => row.plugin.id !== "phone" || row.accounts.length > 0 || phoneDataOffered()), custom };
+  };
   const groups = () => {
     const q = query().trim().toLowerCase();
     const all = [...rows().services.map((row) => ({ row, custom: false })), ...rows().custom.map((row) => ({ row, custom: true }))]

@@ -31,8 +31,8 @@ type Options struct {
 	Dir string
 	// Wake asks the App on that paired device to connect (a data-only push); nil or an error means it cannot be asked.
 	Wake func(device string) error
-	// Paired says whether an Android phone is paired at all; nil: yes.
-	Paired     func() bool
+	// Phones lists the paired Android phones and what their Mewla can connect; nil: one that can connect everything.
+	Phones     func() []Phone
 	Now        func() time.Time
 	AnswerWait time.Duration
 	WakeWait   time.Duration

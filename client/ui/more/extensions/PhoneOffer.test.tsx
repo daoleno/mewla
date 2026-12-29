@@ -14,12 +14,12 @@ const state = (sms: string) => ({ computer: "a", kinds: [
 ] });
 
 /** `then`: what SMS is after Android's question. */
-async function offered(then: string, opts: { connect?: string; platform?: "android" | "ios" } = {}) {
+async function offered(then: string, opts: { connect?: string; platform?: "android" | "ios"; play?: boolean } = {}) {
   const calls: unknown[] = [];
   let sms = "off";
   const ask = { id: "a1", question: QUESTION, todo: true, connect: opts.connect ?? "sms", places: [{ message_id: "m1", block: 0 }], asked_at: at(1), state: "open" };
   const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, current_work: [], asks: [ask] };
-  const android = (opts.platform ?? "android") === "android";
+  const android = (opts.platform ?? "android") === "android" && !opts.play;
   const app = await open(APP, {
     platform: opts.platform ?? "android", width: 390, height: 844, storage: paired,
     host: phoneHost({ brain, conversations: { "brain-host": [reply] }, suggestions: { "brain-host": "SMS is connected." }, connections: { catalog, accounts: [] } }, android ? {
@@ -87,6 +87,21 @@ describe("a kind of phone data Brain offers", () => {
     expect(app.texts()).not.toContain(QUESTION);
     await app.wait(300);
     expect(calls).toEqual([]);
+  });
+
+  // Offered for another phone, or by a computer from before it knew what this one has.
+  test("on a phone whose build does not have the kind there is no button to an empty page, and a link opens nothing", async () => {
+    const play = await offered("off", { play: true });
+    await play.app.waitFor("text:Not on this phone");
+    expect(play.app.shows("id:ask-connect")).toBe(false);
+    const { app } = play;
+    await app.host.send("links.open", { url: "mewla://phone-data/sms" });
+    await play.app.wait(300);
+    expect(play.app.shows("id:composer")).toBe(true);
+    // A build with some kinds, and not this one (it has SMS, contacts and the call log).
+    const some = await offered("off", { connect: "health" });
+    await some.app.waitFor("text:Not on this phone");
+    expect(some.app.shows("id:ask-connect")).toBe(false);
   });
 
   test("on another device it says where, and a kind this app does not know is a plain ask", async () => {

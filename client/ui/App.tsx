@@ -3,6 +3,7 @@ import { openedForSomething } from "./whatsnew/state";
 import { installPlatform } from "../core/platform";
 import { keepReadingPlaces, loadReadingPlaces } from "../core/timeline/readingPlace";
 import { nshPlatform } from "./platform";
+import { readAppBuild } from "./appBuild";
 import { justPaired, linkPairing, pairFromText, pairingAsk, pairingStatus } from "./pairing";
 import { PairConfirm } from "./screens/Onboarding";
 import { openPluginReturn } from "./more/extensions/plugins";
@@ -29,8 +30,9 @@ import { reopenKeptPlace } from "./shell/place";
 import "./kit/monoFont";
 
 async function start(): Promise<void> {
-  // Where chats were read to before this start (a reload while reading), before any chat opens.
-  await loadReadingPlaces();
+  // Where chats were read to before this start (a reload while reading), before any chat opens. And which build this is,
+  // for the first connection to say; a host that is slow to answer holds nothing up.
+  await Promise.all([loadReadingPlaces(), Promise.race([readAppBuild(), new Promise((resolve) => setTimeout(resolve, 300))])]);
   await loadSession();
   await reopenKeptPlace();
   void loadCrashReports();

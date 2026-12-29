@@ -16,7 +16,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1261,8 +1260,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 	mailRuntime.SignedIn = mailBackend.SignedIn
 	connectionManager.SetMail(mailBackend)
 	// Phone: what the person's own phone knows (their health data first), asked for when an agent needs it.
-	phoneData, err := phonedata.Open(phonedata.Options{Dir: authManager.StorageDir(), Wake: srv.AskPhone, Paired: func() bool {
-		return slices.ContainsFunc(authManager.ListDevices(), func(d auth.DeviceInfo) bool { return d.AppPlatform == "android" })
+	phoneData, err := phonedata.Open(phonedata.Options{Dir: authManager.StorageDir(), Wake: srv.AskPhone, Phones: func() []phonedata.Phone {
+		var phones []phonedata.Phone
+		for _, d := range authManager.ListDevices() {
+			if d.AppPlatform == "android" {
+				phones = append(phones, phonedata.Phone{SeenAt: d.LastSeenAt, Play: d.AppChannel == "play", Has: d.AppPhoneData})
+			}
+		}
+		return phones
 	}})
 	if err != nil {
 		return fmt.Errorf("initialize phone data: %w", err)
@@ -4329,15 +4334,22 @@ var deviceControlRequestTimeout = 5 * time.Second
 // one full request, and two seconds for a daemon still starting.
 func authOwnerWait() time.Duration { return deviceControlRequestTimeout + 2*time.Second }
 
+// appChannelNames is where a build came from, as people call it.
+var appChannelNames = map[string]string{"github": "GitHub APK", "play": "Google Play", "app-store": "App Store", "testflight": "TestFlight"}
+
 // deviceAppLabel is the app a device last connected with, as `mewla devices
-// list` shows it: "0.4.6 android", or unknown for an app that did not say
+// list` shows it: "0.4.6 android", "0.5.34 android · Google Play", or unknown for an app that did not say
 // (pre-0.4 when it signed in the Expo app's way). A computer runs no app.
 func deviceAppLabel(device auth.DeviceInfo) string {
 	switch {
 	case device.Kind == auth.DeviceKindComputer:
 		return "-"
 	case device.AppVersion != "":
-		return strings.TrimSpace(device.AppVersion + " " + device.AppPlatform)
+		label := strings.TrimSpace(device.AppVersion + " " + device.AppPlatform)
+		if channel := appChannelNames[device.AppChannel]; channel != "" {
+			label += " · " + channel
+		}
+		return label
 	case device.AppLegacy:
 		return "unknown (pre-0.4)"
 	default:

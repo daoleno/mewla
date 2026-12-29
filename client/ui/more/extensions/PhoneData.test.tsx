@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 const HARNESS = "../testing/Harness.tsx";
-const catalog = [{ id: "phone", name: "Phone", available: true, setup_url: "", description: "Data on your phone" }];
+const catalog = [{ id: "phone", name: "Phone", available: true, setup_url: "", description: "Data on your phone" }, { id: "notion", name: "Notion", available: true, setup_url: "", description: "Pages" }];
 const account = { id: "p1", integration: "phone", name: "Phone", identity: "Pixel 8 · Health", enabled: true, status: "connected", history: [], access: { read: "allowed", write: "none", allowed: 1, tools: 1 } };
 const everything = ["steps", "distance", "active_calories", "sleep", "heart_rate", "oxygen", "workouts"];
 
@@ -302,11 +302,35 @@ describe("Extensions, Phone", () => {
     expect(p.box.asked).toContainEqual({ action: "enable", id: "p1" });
   });
 
-  test("an iPhone, and the Play build, say that they have none; another phone's account can still be disconnected there", async () => {
+  // Owner 12-29: on the Play build Extensions led to a page that only said it had nothing.
+  test("a build without phone data offers no Phone, in the list, in the search or by a kept place; another phone's account stays and can be disconnected", async () => {
+    const list = (p: ReturnType<typeof phone>) => open(HARNESS, { ...p.options, host: { ...p.options.host, params: { page: { name: "extensions" }, ready: true } } });
+    const github = await list(phone(off));
+    await github.waitFor("id:service-notion");
+    expect(github.shows("id:service-phone")).toBe(true);
+    const play = await list(phone(null));
+    await play.waitFor("id:service-notion");
+    expect(play.shows("id:service-phone")).toBe(false);
+    await play.type("id:extensions-search", "phone");
+    await play.waitFor("text:No matching services");
+    const kept = phone(null);
+    const back = await open(HARNESS, { ...kept.options, host: { ...kept.options.host, params: { below: { name: "extensions" }, page: { name: "extensions-service", id: "phone" }, ready: true } } });
+    await back.waitFor("id:extensions-page");
+    await back.waitUntil(() => !back.shows("id:service-page"));
+    const others = phone(null, { accounts: [account] });
+    const shown = await list(others);
+    await shown.waitFor("id:service-phone");
+    await shown.press("id:service-phone");
+    await shown.waitFor("text:Pixel 8 · Health");
+    expect(shown.texts()).not.toContain("Not in this version of Mewla yet");
+    shown.onDialog(() => "Disconnect");
+    await shown.press("text:Disconnect");
+    await shown.waitUntil(() => others.box.asked.some((asked) => asked.action === "disconnect" && asked.id === "p1"));
+  });
+
+  test("an iPhone says that it has none; another phone's account can still be disconnected there", async () => {
     const iphone = await open(HARNESS, phone(null, { platform: "ios" }).options);
     await iphone.waitFor("text:Not on iPhone yet");
-    const play = await open(HARNESS, phone(null).options);
-    await play.waitFor("text:Not in this version of Mewla yet");
     const other = await open(HARNESS, phone(null, { platform: "ios", accounts: [account] }).options);
     await other.waitFor("text:Pixel 8 · Health");
     expect(other.texts()).not.toContain("Not on iPhone yet");

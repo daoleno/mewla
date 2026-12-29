@@ -16,6 +16,17 @@ import (
 // known when no paired device still runs an app that needs an old path.
 const appSubprotocolPrefix = "mewla.app."
 
+// The app says beside it which build it is, each in a subprotocol of its own (an
+// older daemon would keep what follows a version as part of it):
+// mewla.channel.<channel>, and on Android mewla.phone-data.<kind>.<kind>, the
+// kinds of phone data that build has, or mewla.phone-data.none.
+const (
+	channelSubprotocolPrefix   = "mewla.channel."
+	phoneDataSubprotocolPrefix = "mewla.phone-data."
+)
+
+var appChannels = map[string]bool{"github": true, "play": true, "app-store": true, "testflight": true}
+
 var appPlatforms = map[string]bool{"android": true, "ios": true, "web": true, "desktop": true}
 
 // clientAppFromRequest is what the app connection's handshake says about the
@@ -24,7 +35,14 @@ var appPlatforms = map[string]bool{"android": true, "ios": true, "web": true, "d
 // subprotocol.
 func clientAppFromRequest(r *http.Request) auth.ClientApp {
 	app := auth.ClientApp{AppLegacy: strings.TrimSpace(r.Header.Get("Authorization")) != ""}
+	var channel, phoneData string
 	for _, protocol := range websocket.Subprotocols(r) {
+		if said, ok := strings.CutPrefix(protocol, channelSubprotocolPrefix); ok && appChannels[said] {
+			channel = said
+		}
+		if said, ok := strings.CutPrefix(protocol, phoneDataSubprotocolPrefix); ok && validPhoneData(said) {
+			phoneData = said
+		}
 		rest, ok := strings.CutPrefix(protocol, appSubprotocolPrefix)
 		if !ok {
 			continue
@@ -33,9 +51,26 @@ func clientAppFromRequest(r *http.Request) auth.ClientApp {
 		if !ok || !appPlatforms[platform] || !validAppVersion(version) {
 			continue
 		}
-		return auth.ClientApp{AppVersion: version, AppPlatform: platform}
+		app = auth.ClientApp{AppVersion: version, AppPlatform: platform}
+	}
+	if app.AppVersion != "" {
+		app.AppChannel, app.AppPhoneData = channel, phoneData
 	}
 	return app
+}
+
+// validPhoneData admits a short list of kinds' names, also ones this daemon
+// does not know: a newer app has more.
+func validPhoneData(kinds string) bool {
+	if kinds == "" || len(kinds) > 512 {
+		return false
+	}
+	for _, c := range kinds {
+		if !(c >= 'a' && c <= 'z' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // validAppVersion admits a SemVer-shaped version ("0.4.6", "0.4.7-beta.1"),

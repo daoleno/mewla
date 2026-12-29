@@ -1,5 +1,5 @@
 import { PasteField } from "./PasteField";
-import { cleanup, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { accountRow, openAccountId } from "../../../core/extensions/accountListModel";
 import { AWS_SESSION_LENGTHS, cloudProfileGroups, sessionLengthLabel } from "../../../core/extensions/cloudProfilesModel";
@@ -33,6 +33,7 @@ import { writeClipboard } from "../../kit/clipboard";
 import { MailOffer, MailPanel, mailArrivals } from "./Mail";
 import { AgentMailMark } from "./AgentMailMark";
 import { PhoneDataPanel, phoneShowsItself } from "./PhoneData";
+import { phoneDataOffered } from "../../phone/data";
 
 const API_WALLETS = "https://app.hyperliquid.xyz/API";
 const CLI_NAMES: Record<string, string> = { aws: "AWS CLI", gws: "Google Workspace CLI", gcp: "Google Cloud CLI" };
@@ -46,6 +47,13 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
   const hasAccounts = computed(() => accounts().length > 0);
   // Agent Mail on: its account's id. Off (or never on), its page offers Turn on and nothing else.
   const mailOn = computed(() => accounts().find((account) => account.enabled)?.id ?? null);
+  // A kept place, or an address, of the phone's page in a build that has none: back to the list. Another phone's account stays.
+  let left = false;
+  effect(() => {
+    if (props.id !== "phone" || left || phoneDataOffered() || !flowState().loaded || hasAccounts()) return;
+    left = true;
+    untracked(() => props.nav.pop());
+  });
   // Built again only when the service itself changes, so a form keeps what was typed.
   const view = computed(
     () => {

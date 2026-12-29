@@ -20,7 +20,7 @@ import (
 const PhoneName = "Phone"
 
 // phoneConnectOnPhone is what anything else than the phone is told when it asks to connect.
-const phoneConnectOnPhone = "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update"
+const phoneConnectOnPhone = "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data"
 
 const phoneOff = "phone data is not available on this computer"
 

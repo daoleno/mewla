@@ -46,10 +46,27 @@ export function appSubprotocol(): string | null {
   return `${APP_SUBPROTOCOL_PREFIX}${os}.${appVersion}`;
 }
 
+/**
+ * Which build of the app this is: `mewla.channel.<channel>` (github, play, app-store, testflight), and on Android the
+ * kinds of phone data it has, `mewla.phone-data.<kind>.<kind>` or `mewla.phone-data.none`. Apart from the version, which
+ * a daemon from before would keep with whatever follows it. The computer then knows what this phone can connect, also
+ * when a later build has more. A daemon from before ignores both. The daemon side is `daemon/server/client_app.go`.
+ */
+export const CHANNEL_SUBPROTOCOL_PREFIX = "mewla.channel.";
+export const PHONE_DATA_SUBPROTOCOL_PREFIX = "mewla.phone-data.";
+
+function buildSubprotocols(): string[] {
+  const { channel, phoneKinds } = platform().appBuild?.() ?? {};
+  return [
+    ...(channel ? [`${CHANNEL_SUBPROTOCOL_PREFIX}${channel}`] : []),
+    ...(phoneKinds ? [`${PHONE_DATA_SUBPROTOCOL_PREFIX}${phoneKinds.join(".") || "none"}`] : []),
+  ];
+}
+
 /** The subprotocols to offer after the auth one. */
 export function frameSubprotocols(): string[] {
   const app = appSubprotocol();
-  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ASKS_SUBPROTOCOL, ...(app ? [app] : [])];
+  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ASKS_SUBPROTOCOL, ...(app ? [app, ...buildSubprotocols()] : [])];
 }
 
 const decoder = new TextDecoder();

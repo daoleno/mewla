@@ -943,6 +943,8 @@ func TestDeviceAppLabelSaysWhichAppADeviceRuns(t *testing.T) {
 		want   string
 	}{
 		{auth.DeviceInfo{ClientApp: auth.ClientApp{AppVersion: "0.4.6", AppPlatform: "android"}}, "0.4.6 android"},
+		{auth.DeviceInfo{ClientApp: auth.ClientApp{AppVersion: "0.5.34", AppPlatform: "android", AppChannel: "play"}}, "0.5.34 android · Google Play"},
+		{auth.DeviceInfo{ClientApp: auth.ClientApp{AppVersion: "0.5.34", AppPlatform: "ios", AppChannel: "testflight"}}, "0.5.34 ios · TestFlight"},
 		{auth.DeviceInfo{ClientApp: auth.ClientApp{AppLegacy: true}}, "unknown (pre-0.4)"},
 		{auth.DeviceInfo{}, "unknown"},
 		{auth.DeviceInfo{Kind: auth.DeviceKindComputer}, "-"},
