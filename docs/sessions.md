@@ -265,10 +265,17 @@ below. Brain's cat then lies on the message box instead of in the header, and
   under the card; they are in Brain's chat too. The other buttons save the card, share its headline and link, or ask
   for less like it.
 - The bookmark at the top shows what you saved. The button beside it takes what
-  you want more or less of. You can tell Brain that too. The list there also has
-  what Brain learned of your taste by itself, with what it learned it from. Tap
-  one to say it another way; its × takes it back, and Brain does not learn it
-  again by itself.
+  you want more or less of. Tap a line there to say it another way; its × takes
+  it back.
+- **`feed.md` in Brain's workspace decides** what the Feed brings and how: what
+  you want and don't want, the mix, sites to read every time, how new, how many,
+  and how a card is written. Tell Brain, "films at the weekend" or "headlines
+  only", and it changes the file, or edit it yourself: the next round follows
+  it. What you say in the Feed stands there too. It starts with a short text of
+  ours, which updates replace only until somebody changes it.
+- What you are like and enjoy is not in there but in Brain's own notes
+  (`profile.md`), which the Feed reads and everything else Brain does uses too.
+  What you do with the cards reaches the next round directly.
 - A task in your Calendar that gathers news for you again and again counts as an
   interest. It can also bring its own results here: open it in Calendar and set
   **Results** to **Feed**, or tell Brain. Each thing it found becomes a card
@@ -282,7 +289,7 @@ below. Brain's cat then lies on the message box instead of in the header, and
 - A card goes to whoever did the thing or found it out, not to a page that
   retells it, when that first page can be found and read: the release notes, the
   paper, the maker's own post. What is only told at second hand stands last.
-- A site you like to read, such as Hacker News, is read as it is that day, and a
+- A site you like to read, such as Hacker News, is read as it is that day when `feed.md` or Brain's notes name it, and a
   card can say in a few words what its discussion is about.
 - The first round is there about when you usually start. The next is made as you
   near the end, or when you pull the stream down; nothing is made while you

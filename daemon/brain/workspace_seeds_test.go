@@ -3,6 +3,7 @@ package brain
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -170,5 +171,42 @@ func TestAnUnreadableManifestStopsUpgradesButNotSeeding(t *testing.T) {
 	}
 	if got := readSeed(t, store, "playbooks/wayfind.md"); got != defaultWayfindPlaybook {
 		t.Fatalf("seed changed without a manifest to prove it untouched: %q", got)
+	}
+}
+
+// Nothing says that there is a feed while it is off; what somebody wrote stays.
+func TestTheFeedsGuideIsThereWhileTheFeedIsOn(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := false
+	store.GateSeed(FeedGuideName, func() bool { return on })
+	look := func() (there, noted bool) {
+		t.Helper()
+		if err := store.SeedWorkspace(); err != nil {
+			t.Fatal(err)
+		}
+		notes, err := store.WorkspaceNotes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = os.Stat(filepath.Join(store.WorkspacePath(), FeedGuideName))
+		return err == nil, slices.ContainsFunc(notes, func(note WorkspaceNote) bool { return note.Path == FeedGuideName })
+	}
+	if there, noted := look(); there || noted {
+		t.Error("off, it is there")
+	}
+	on = true
+	if there, noted := look(); !there || !noted || readSeed(t, store, FeedGuideName) != FeedGuide {
+		t.Error("on, it is not there")
+	}
+	if entries, err := store.unmanagedWorkspaceEntries(); err != nil || len(entries) != 0 {
+		t.Errorf("%q %v", entries, err)
+	}
+	writeSeed(t, store, FeedGuideName, "# Mine\n")
+	on = false
+	if there, _ := look(); !there || readSeed(t, store, FeedGuideName) != "# Mine\n" {
+		t.Error("theirs is gone")
 	}
 }
