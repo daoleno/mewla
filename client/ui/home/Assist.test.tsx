@@ -20,10 +20,9 @@ describe("the assist gesture", () => {
     await app.host.send("assist.open", null);
     await app.waitUntil(() => !app.shows("text:Write the plan") && app.value("id:composer") === "half a thought", { timeout: 10_000 });
     // The message box has the keyboard: a key lands in it with no tap before.
-    await app.waitUntil(async () => {
-      await app.keyboard.press("x");
-      return app.value("id:composer") !== "half a thought";
-    }, { timeout: 5_000 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await app.keyboard.press("x");
+    await app.waitUntil(() => app.value("id:composer") === "half a thoughtx");
   }, 30_000);
 
   test("with Brain unable to start, the keyboard does not come up by itself once Brain is back later", async () => {
