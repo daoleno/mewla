@@ -20,9 +20,15 @@ type View struct {
 	Trouble string      `json:"trouble,omitempty"`
 	Rounds  []RoundView `json:"rounds"`
 	// Said is what the person said in the app, as it stands in feed.md.
-	Said []Said `json:"said,omitempty"`
+	Said []SaidView `json:"said,omitempty"`
 	// Cost is what the feed took; nil before the first round.
 	Cost *CostView `json:"cost,omitempty"`
+}
+
+// SaidView is a line of theirs; At is its name for the app, which gives it back.
+type SaidView struct {
+	At   string `json:"at"`
+	Text string `json:"text"`
 }
 
 // CostView is what the feed cost in dollars, at the prices the agents report:
@@ -136,7 +142,9 @@ func (m *Maker) View() (View, error) {
 	}
 	view.Making = m.Making()
 	if guide, err := m.Store.guide(); err == nil {
-		view.Said, _ = saidIn(guide)
+		for _, words := range saidIn(guide) {
+			view.Said = append(view.Said, SaidView{words, words})
+		}
 	}
 	var open []*unfinished
 	for _, path := range []string{m.Store.unfinishedPath(), m.Store.resultPath()} {

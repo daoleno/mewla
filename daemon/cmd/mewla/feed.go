@@ -137,12 +137,9 @@ type personsFeed struct {
 	guide func()
 }
 
-func (f personsFeed) Seen(round string) error     { return f.Store.Seen(round, time.Now().UTC()) }
-func (f personsFeed) Did(card, what string) error { return f.Store.Did(card, what, time.Now().UTC()) }
-func (f personsFeed) Say(text string, instead time.Time) error {
-	return f.Store.Say(text, time.Now().UTC(), instead)
-}
-func (f personsFeed) Unsay(at time.Time) error { return f.Store.Unsay(at) }
+func (f personsFeed) Seen(round string) error        { return f.Store.Seen(round, time.Now().UTC()) }
+func (f personsFeed) Did(card, what string) error    { return f.Store.Did(card, what, time.Now().UTC()) }
+func (f personsFeed) Say(text, instead string) error { return f.Store.Say(text, instead) }
 func (f personsFeed) Set(on bool) error {
 	err := f.Maker.Set(on)
 	f.guide()
@@ -313,12 +310,6 @@ func (a *controlApp) handleFeed(req control.Request) control.Response {
 	var err error
 	switch req.FeedAction {
 	case "show":
-	case "say":
-		if !a.feed.Store.Enabled() {
-			err = feed.ErrOff
-		} else {
-			err = a.feed.Say(req.Text, time.Time{})
-		}
 	case "again":
 		err = a.feed.Again()
 	case "on", "off":
@@ -347,7 +338,6 @@ written. Change that file when they say what they want of it; the next round
 follows it. What they are like and enjoy belongs in profile.md.
 
   show                 the latest of it, with what they did with each card
-  say "<words>"        adds a line to feed.md, as the app does
   again                a round now, on top; only when they ask
   on, off              the switch in Settings, Labs; only when they ask: each
                        round costs
@@ -362,11 +352,14 @@ func runFeedCommand(args []string, stderr io.Writer) error {
 	if args[0] == "make" {
 		return feedMake(args[1:], os.Stdout, stderr)
 	}
+	if args[0] == "say" || args[0] == "wish" {
+		return errors.New("Nothing was kept: write what they want of the feed into feed.md in Brain's workspace, and what they are like and enjoy into profile.md.")
+	}
 	flags, stateDir := friendsFlags("feed "+args[0], stderr)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	request := control.Request{Type: "feed", FeedAction: args[0], Text: strings.Join(flags.Args(), " ")}
+	request := control.Request{Type: "feed", FeedAction: args[0]}
 	dir, err := auth.ResolveStorageDir(*stateDir)
 	if err != nil {
 		return err
@@ -400,9 +393,6 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 		return
 	case view == nil || !view.Enabled:
 		fmt.Fprintln(out, "The feed is off (Settings, Labs, Feed).")
-		return
-	case action == "say":
-		fmt.Fprintln(out, "It stands in feed.md: the next round follows it.")
 		return
 	case action == "again":
 		fmt.Fprintln(out, "Being made; it takes a few minutes.")

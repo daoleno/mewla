@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -328,7 +329,7 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	if err := r.Store.Did("fc-none", DidOpen, noon); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
-	if err := r.Store.Say("  Less about kettles ", noon, time.Time{}); err != nil {
+	if err := r.Store.Say("  Less about kettles ", ""); err != nil {
 		t.Fatal(err)
 	}
 	r.make(t)
@@ -417,7 +418,7 @@ func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
 	}
 	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
 	look()
-	if err := r.Store.Say("Less of topic one", noon, time.Time{}); err != nil {
+	if err := r.Store.Say("Less of topic one", ""); err != nil {
 		t.Fatal(err)
 	}
 	kept, _ = r.Store.now()
@@ -662,49 +663,82 @@ func TestWhatIsSaidInTheAppStandsInTheGuide(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	said := func() (out []string) {
-		view, err := r.View()
-		ok(err)
-		for _, one := range view.Said {
-			out = append(out, one.Text)
-		}
-		return out
-	}
 	guide := func() string { text, err := r.Store.guide(); ok(err); return text }
-	ok(r.Store.Say("Less sport,\n (none) at all", noon, time.Time{}))
-	ok(r.Store.Say("More tea", noon, time.Time{}))
-	if want := strings.TrimRight(brain.FeedGuide, "\n") + "\n\n## Said in the app <!-- said -->\n\n- Less sport, (none) at all (2030-03-06)\n- More tea (2030-03-06)\n"; guide() != want {
+	ok(r.Store.Say("Less sport,\n (none) at all", ""))
+	ok(r.Store.Say("More tea", ""))
+	ok(r.Store.Say("More tea", "")) // said twice, it stands there once
+	if want := strings.TrimRight(brain.FeedGuide, "\n") + "\n\n## Said in the app <!-- said -->\n\n- Less sport, (none) at all\n- More tea\n"; guide() != want {
 		t.Errorf("%s", guide())
 	}
-	// The heading may be in their language, stand anywhere, and lines may be written by hand.
-	text := "# Mine\n\n- Kettles\n\n## 在 app 里说的 " + saidMark + "\n- Less sport (all of it)\n-  Films at the weekend\n\n## Mix\n\n- A bit of all\n"
-	ok(os.WriteFile(r.Store.guidePath(), []byte(text), 0o600))
-	if got := said(); !slices.Equal(got, []string{"Less sport (all of it)", "Films at the weekend"}) {
-		t.Errorf("%q", got)
+	// The heading may be in their language, stand anywhere, and lines may be
+	// written by hand; the file may be a link to one they keep elsewhere.
+	kept := filepath.Join(t.TempDir(), "mine.md")
+	text := "# Mine\n\n- Films at the weekend\n\n## 在 app 里说的 " + saidMark + "\n- Less sport (all of it)\n-  Films at the weekend\n\n## Mix\n\n- A bit of all\n"
+	ok(os.WriteFile(kept, []byte(text), 0o600))
+	ok(os.Remove(r.Store.guidePath()))
+	ok(os.Symlink(kept, r.Store.guidePath()))
+	view, err := r.View()
+	ok(err)
+	if !slices.Equal(view.Said, []SaidView{{"Less sport (all of it)", "Less sport (all of it)"}, {"Films at the weekend", "Films at the weekend"}}) {
+		t.Errorf("%q", view.Said)
 	}
-	view, _ := r.View()
-	ok(r.Store.Say("Films on Sundays", noon, view.Said[1].At))
-	ok(r.Store.Unsay(view.Said[0].At))
-	ok(r.Store.Unsay(view.Said[0].At)) // gone already: nothing else goes
-	if want := "# Mine\n\n- Kettles\n\n## 在 app 里说的 " + saidMark + "\n- Films on Sundays (2030-03-06)\n\n## Mix\n\n- A bit of all\n"; guide() != want {
-		t.Errorf("%s", guide())
+	ok(r.Store.Say("Films on Sundays", view.Said[1].At))
+	ok(r.Store.Say("", view.Said[0].At))
+	ok(r.Store.Say("", view.Said[0].At)) // gone already: nothing else goes
+	raw, _ := os.ReadFile(kept)
+	if want := "# Mine\n\n- Films at the weekend\n\n## 在 app 里说的 " + saidMark + "\n- Films on Sundays\n\n## Mix\n\n- A bit of all\n"; string(raw) != want || guide() != want {
+		t.Errorf("%s", raw)
 	}
 }
 
+// Whose words they were stays plain, and stopped half way it can be done again.
 func TestWhatWasSaidBeforeMovesIntoTheGuideOnce(t *testing.T) {
 	r := newRig(t)
-	before := `{"enabled":true,"heard":3,"said":[{"at":"2030-03-06T12:00:00Z","text":"Less sport"},{"at":"2030-03-06T13:00:00Z","text":"多一点独立游戏（不要手游）"},{"at":"2030-03-06T14:00:00Z","text":"Kettles","why":"asked twice"}],"taken_back":[{"at":"2030-03-05T14:00:00Z","text":"Tea","why":"x"}]}`
-	if err := os.WriteFile(r.Store.path(), []byte(before), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	before := `{"enabled":true,"heard":3,"said":[{"at":"2030-03-06T14:00:00Z","text":"Kettles","why":"asked twice"},{"at":"2030-03-06T12:00:00Z","text":"Less sport"},{"at":"2030-03-06T13:00:00Z","text":"多一点独立游戏（不要手游）"}],"taken_back":[{"at":"2030-03-05T14:00:00Z","text":"Tea","why":"x"}]}`
 	for range 2 {
+		if err := os.WriteFile(r.Store.path(), []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if err := r.Store.MoveSaid(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	guide, _ := r.Store.guide()
-	if kept, _ := r.Store.now(); len(kept.Said) != 0 || !strings.HasSuffix(guide, "\n\n- Less sport (2030-03-06)\n- 多一点独立游戏（不要手游） (2030-03-06)\n- Kettles (Brain: asked twice) (2030-03-06)\n") || strings.Count(guide, "Less sport") != 1 {
-		t.Errorf("%+v\n%s", kept.Said, guide)
+	if kept, _ := r.Store.now(); len(kept.Said)+len(kept.TakenBack) != 0 ||
+		!strings.HasSuffix(guide, "\n\n## Said in the app "+saidMark+"\n\n- Less sport\n- 多一点独立游戏（不要手游）\n\n## Learned by Brain\n\n- Kettles (asked twice)\n") ||
+		!strings.Contains(guide, "I gave Brain to do.\n- Tea\n\n## Mix") {
+		t.Errorf("%+v\n%s", kept, guide)
+	}
+}
+
+// A day is asked of news alone: somebody who wants old poems gets them.
+func TestWhatIsNoNewsNeedsNoDay(t *testing.T) {
+	r := newRig(t)
+	r.pages["https://kettles.example/4"] = Page{Text: r.pages["https://kettles.example/4"].Text}
+	for timeless, cards := range map[string]int{"false": 0, "true": 1} {
+		r.check.answer = `{"finds":[{"find":1,"holds":true,"headline":"A poem on a kettle","facts":"Four lines.","published":"","timeless":` + timeless + `}]}`
+		if round := r.make(t); len(round.Cards) != cards {
+			t.Errorf("timeless %s: %+v %+v", timeless, round.Cards, round.Dropped)
+		} else if cards == 1 {
+			// Shown once, it does not come back.
+			if err := r.Store.Keep(round); err != nil {
+				t.Fatal(err)
+			}
+			r.Now = func() time.Time { return noon.Add(time.Hour) }
+			if round := r.make(t); len(round.Cards) != 0 {
+				t.Errorf("again %+v", round.Cards)
+			}
+		}
+		_ = os.Remove(r.Store.unfinishedPath())
+		_ = os.Remove(r.Store.path())
+	}
+}
+
+func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
+	for zone, want := range map[*time.Location]string{time.UTC: "Their clock: UTC.", time.Local: "Their clock: UTC" + noon.In(time.Local).Format("-07:00") + "."} {
+		if got := readerPrompt(Input{}, state{}, "x", noon.In(zone)); !strings.Contains(got, want) {
+			t.Errorf("no %q in %s", want, got)
+		}
 	}
 }
 

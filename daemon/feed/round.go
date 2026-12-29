@@ -47,10 +47,10 @@ const (
 		`{"type":"object","additionalProperties":false,"required":["line","may_go","why"],"properties":{"line":{"type":"integer"},"may_go":{"type":"boolean"},"why":{"type":"string"}}}}}}`
 	finderSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
-		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD"}}}}}}`
+		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","retold","first"],"properties":{` +
-		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first"],"properties":{` +
+		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
 	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
 	writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
@@ -219,7 +219,7 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	if err != nil {
 		return round, err
 	}
-	u, err := m.resume(kept, digest(guide), started)
+	u, err := m.resume(kept, guide, started)
 	if err != nil {
 		return round, err
 	}
@@ -238,7 +238,7 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	if u.Plan == nil {
 		// What was left of the last reading is for going on from it. A round on
 		// top is of the person as they are now, and of the best for them.
-		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && next.Guide == digest(guide) && started.Sub(next.At) <= planGood {
+		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && next.Guide == guide && started.Sub(next.At) <= planGood {
 			u.Plan = next
 		} else if err := m.read(ctx, u, kept, guide, today); err != nil {
 			return round, err
@@ -266,7 +266,7 @@ func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []
 		}
 		answer, err := ask[struct {
 			Cards []written `json:"cards"`
-		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, guide, kept, u.Plan.Language, today), writerSchema)
+		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, guide, round.From != nil, kept, u.Plan.Language, today), writerSchema)
 		if err != nil {
 			return fmt.Errorf("writing: %w", err)
 		}
@@ -709,6 +709,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			Headline  string `json:"headline"`
 			Facts     string `json:"facts"`
 			Published string `json:"published"`
+			Timeless  bool   `json:"timeless"`
 			Retold    bool   `json:"retold"`
 			First     string `json:"first"`
 		} `json:"finds"`
@@ -741,7 +742,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 		day, err := time.Parse(time.DateOnly, find.Published)
 		switch {
-		case err != nil:
+		case err != nil && !verdict.Timeless:
 			drop(find, "its page gives no day")
 		case day.After(today.AddDate(0, 0, 2)):
 			drop(find, "dated in the future")
@@ -782,7 +783,11 @@ func (m *Maker) words(ctx context.Context, address string) (Page, error) {
 // readerPrompt is all that Brain knows and the feed learned.
 func readerPrompt(in Input, kept state, guide string, today time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s. Their clock: %s.\n\n<feed.md>\n%s\n</feed.md>\n", today.Format("Monday, 2 January 2006"), today.Location(), strings.TrimSpace(guide))
+	zone := today.Location().String()
+	if zone == time.Local.String() {
+		zone = today.Format("UTC-07:00") // no phone has told where they are
+	}
+	fmt.Fprintf(&b, "Today is %s. Their clock: %s.\n\n<feed.md>\n%s\n</feed.md>\n", today.Format("Monday, 2 January 2006"), zone, strings.TrimSpace(guide))
 	section := func(title string, lines []string) {
 		if len(lines) > 0 {
 			fmt.Fprintf(&b, "\n# %s\n%s\n", title, strings.Join(lines, "\n"))
@@ -843,11 +848,14 @@ func finderPrompt(lines []Line, lists []string, rules []string, kept state, toda
 }
 
 // writerPrompt is what was found, each with why its topic matters to the person.
-func writerPrompt(finds []Find, lines []Line, guide string, kept state, language string, today time.Time) string {
+func writerPrompt(finds []Find, lines []Line, guide string, ordered bool, kept state, language string, today time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n<feed.md>\n%s\n</feed.md>\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(language), "en"), strings.TrimSpace(guide))
+	if ordered {
+		b.WriteString("They ordered all of this from their agent: each new thing gets a card, whatever feed.md wants, does not want or mixes. It decides here only how the cards are written.\n")
+	}
 	for i, find := range finds {
-		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), find.Published)
+		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), firstOf(find.Published, "no day"))
 		if find.Retold {
 			b.WriteString("   Told at second hand.\n")
 		}

@@ -122,7 +122,7 @@ func TestWhatIsToldAtSecondHandStandsLast(t *testing.T) {
 	if strings.Join(got, " ") != "one two retold" {
 		t.Error(got)
 	}
-	if asked := writerPrompt(finds, nil, "", state{}, "en", noon); strings.Count(asked, "Told at second hand") != 1 {
+	if asked := writerPrompt(finds, nil, "", false, state{}, "en", noon); strings.Count(asked, "Told at second hand") != 1 {
 		t.Error(asked)
 	}
 }

@@ -1,16 +1,12 @@
 package feed
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/brain"
@@ -38,106 +34,114 @@ func (s *Store) changeGuide(alter func(string) string) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(s.guidePath(), []byte(alter(guide)), 0o600)
-}
-
-func digest(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:8])
-}
-
-// saidIn is what the person said in the app, and the line of the text each is.
-// It is named by its words: the app gives the name back to take it back.
-func saidIn(guide string) (out []Said, at []int) {
-	here := false
-	for i, line := range strings.Split(guide, "\n") {
-		if strings.HasPrefix(line, "#") {
-			here = strings.Contains(line, saidMark)
-		}
-		words, ok := strings.CutPrefix(line, "- ")
-		if words = tidy(words); !ok || !here || words == "" {
-			continue
-		}
-		sum := sha256.Sum256([]byte(words))
-		name := time.Unix(int64(binary.BigEndian.Uint32(sum[:])), int64(binary.BigEndian.Uint32(sum[4:])%1e9)).UTC()
-		if slices.ContainsFunc(out, func(one Said) bool { return one.At.Equal(name) }) {
-			continue
-		}
-		if day := len(words) - len(" (2006-01-02)"); day > 0 {
-			if _, err := time.Parse(" ("+time.DateOnly+")", words[day:]); err == nil {
-				words = words[:day]
-			}
-		}
-		out, at = append(out, Said{At: name, Text: words}), append(at, i)
+	now := alter(guide)
+	if now == guide {
+		return nil
 	}
-	return out, at
+	path := s.guidePath()
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // a link of theirs stays one
+	}
+	return atomicfile.Write(path, []byte(now), 0o600)
 }
 
-func withSaid(guide, words string, day time.Time) string {
-	guide = strings.TrimRight(guide, "\n")
-	lines := strings.Split(guide, "\n")
-	head := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "#") && strings.Contains(line, saidMark) })
-	line := "- " + words + " (" + day.Format(time.DateOnly) + ")"
-	if head < 0 {
-		return guide + "\n\n## Said in the app " + saidMark + "\n\n" + line + "\n"
-	}
-	end := head + 1
-	for i := end; i < len(lines) && !strings.HasPrefix(lines[i], "#"); i++ {
+// list is the place of a heading with these words in it, and of the end of
+// what stands under it; -1 is none.
+func list(lines []string, heading string) (head, end int) {
+	head = slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "#") && strings.Contains(line, heading) })
+	end = head + 1
+	for i := end; head >= 0 && i < len(lines) && !strings.HasPrefix(lines[i], "#"); i++ {
 		if strings.TrimSpace(lines[i]) != "" {
 			end = i + 1
 		}
 	}
-	return strings.Join(slices.Insert(lines, end, line), "\n") + "\n"
+	return head, end
 }
 
-func withoutSaid(guide string, name time.Time) string {
-	said, at := saidIn(guide)
-	i := slices.IndexFunc(said, func(one Said) bool { return one.At.Equal(name) })
-	if i < 0 {
-		return guide
+// saidIn is what the person said in the app.
+func saidIn(guide string) (said []string) {
+	lines := strings.Split(guide, "\n")
+	if head, end := list(lines, saidMark); head >= 0 {
+		for _, line := range lines[head:end] {
+			if words, ok := strings.CutPrefix(line, "- "); ok && tidy(words) != "" {
+				said = append(said, tidy(words))
+			}
+		}
 	}
-	return strings.Join(slices.Delete(strings.Split(guide, "\n"), at[i], at[i]+1), "\n")
+	return said
+}
+
+// with is the text with one more line under a heading, which is made at the
+// foot when there is none.
+func with(guide, heading, title, words string) string {
+	guide = strings.TrimRight(guide, "\n")
+	lines := strings.Split(guide, "\n")
+	head, end := list(lines, heading)
+	if head < 0 {
+		return guide + "\n\n## " + title + "\n\n- " + words + "\n"
+	}
+	if slices.Contains(lines[head:end], "- "+words) {
+		return guide + "\n"
+	}
+	return strings.Join(slices.Insert(lines, end, "- "+words), "\n") + "\n"
+}
+
+func withSaid(guide, words string) string {
+	return with(guide, saidMark, "Said in the app "+saidMark, words)
+}
+
+func withoutSaid(guide, words string) string {
+	lines := strings.Split(guide, "\n")
+	head, end := list(lines, saidMark)
+	for i := head + 1; i < end; i++ {
+		if line, ok := strings.CutPrefix(lines[i], "- "); ok && tidy(line) == words {
+			return strings.Join(slices.Delete(lines, i, i+1), "\n")
+		}
+	}
+	return guide
 }
 
 // Say writes down what the person said of the feed: the next round follows it.
-// instead is what they said before and now say another way; zero is none.
-func (s *Store) Say(text string, at, instead time.Time) error {
+// instead is what they said before and now say another way, or, with no text,
+// take back.
+func (s *Store) Say(text, instead string) error {
 	words := []rune(tidy(text))
-	if len(words) == 0 {
+	if len(words) == 0 && instead == "" {
 		return errors.New("Say what the feed should do differently.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.changeGuide(func(guide string) string {
-		return withSaid(withoutSaid(guide, instead), string(words[:min(len(words), maxSaid)]), at)
+		if guide = withoutSaid(guide, instead); len(words) == 0 {
+			return guide
+		}
+		return withSaid(guide, string(words[:min(len(words), maxSaid)]))
 	})
 }
 
-// Unsay takes back what the person said.
-func (s *Store) Unsay(name time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.changeGuide(func(guide string) string { return withoutSaid(guide, name) })
-}
-
-// MoveSaid takes what was said before there was a feed.md into it.
+// MoveSaid takes what was kept before there was a feed.md into it: what the
+// person said, below it what Brain had learned, and what they took back of that.
 func (s *Store) MoveSaid() error {
 	return s.change(func(kept *state) error {
-		if len(kept.Said) == 0 {
-			return nil
-		}
-		defer func() { kept.Said = nil }()
-		return s.changeGuide(func(guide string) string {
+		err := s.changeGuide(func(guide string) string {
 			for _, one := range kept.Said {
-				words := tidy(one.Text)
+				if one.Why == "" {
+					guide = withSaid(guide, tidy(one.Text))
+				}
+			}
+			for _, one := range kept.Said {
 				if one.Why != "" {
-					words += " (Brain: " + tidy(one.Why) + ")"
+					guide = with(guide, "Learned by Brain", "Learned by Brain", tidy(one.Text+" ("+one.Why+")"))
 				}
-				if there, _ := saidIn(guide); !slices.ContainsFunc(there, func(other Said) bool { return other.Text == words }) {
-					guide = withSaid(guide, words, one.At)
-				}
+			}
+			for _, one := range kept.TakenBack {
+				guide = with(guide, "Don't want", "Don't want", tidy(one.Text))
 			}
 			return guide
 		})
+		if err == nil {
+			kept.Said, kept.TakenBack = nil, nil
+		}
+		return err
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,6 +180,14 @@ func TestBrainSeesWhatTheyDidWithACard(t *testing.T) {
 	for _, want := range []string{"(not looked at yet)", "  They opened it, want less like it.\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in %s", want, out.String())
+		}
+	}
+}
+
+func TestTheOldWaysToKeepATasteSayWhereItGoes(t *testing.T) {
+	for _, args := range [][]string{{"say", "Less sport"}, {"wish", "-why", "asked twice", "More tea"}} {
+		if err := runFeedCommand(args, io.Discard); err == nil || !strings.Contains(err.Error(), "feed.md") || !strings.Contains(err.Error(), "profile.md") {
+			t.Errorf("%v: %v", args, err)
 		}
 	}
 }

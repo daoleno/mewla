@@ -89,8 +89,8 @@ type plan struct {
 	At       time.Time `json:"at"`
 	Language string    `json:"language"`
 	Lines    []Line    `json:"lines"`
-	// Rules hold for all of the looking. Guide is the digest of the feed.md it
-	// was read with: with another one the person is read again.
+	// Rules hold for all of the looking. Guide is the feed.md it was read with:
+	// with another one the person is read again.
 	Rules []string `json:"rules,omitempty"`
 	Guide string   `json:"guide,omitempty"`
 }
@@ -143,22 +143,25 @@ type Step struct {
 	Seconds int     `json:"seconds"`
 }
 
-// Said is something the person wrote to their agent, or said about the feed.
+// Said is something the person wrote to their agent.
 type Said struct {
 	At   time.Time `json:"at"`
 	Text string    `json:"text"`
+}
+
+type oldSaid struct {
+	Text string `json:"text"`
+	Why  string `json:"why,omitempty"`
 }
 
 // state is what is kept, in one file.
 type state struct {
 	Enabled bool    `json:"enabled"`
 	Rounds  []Round `json:"rounds,omitempty"`
-	// Said is from before there was a feed.md (MoveSaid): what the person said,
-	// and with a Why what Brain had learned.
-	Said []struct {
-		Said
-		Why string `json:"why,omitempty"`
-	} `json:"said,omitempty"`
+	// Said and TakenBack are from before there was a feed.md (MoveSaid); with a
+	// Why it is what Brain had learned.
+	Said      []oldSaid `json:"said,omitempty"`
+	TakenBack []oldSaid `json:"taken_back,omitempty"`
 	// Next are the topics left for the round that goes on from the last.
 	Next *plan `json:"next,omitempty"`
 	// Lost is what rounds cost that were given up before they were made.

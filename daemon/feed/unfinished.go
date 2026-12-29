@@ -25,7 +25,7 @@ const unfinishedGood = 24 * time.Hour
 type unfinished struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
-	// Guide is the digest of the feed.md the topics were chosen with.
+	// Guide is the feed.md the topics were chosen with.
 	Guide string `json:"guide,omitempty"`
 	Cost  Cost   `json:"cost"`
 	// Out is how many questions were put and have not come back.
