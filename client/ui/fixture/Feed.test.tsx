@@ -27,9 +27,20 @@ describe("the cat on the message box", () => {
     await openFeed(app);
     expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
     expect(asked(app)).toEqual([{ action: "seen", round: "r2" }]);
+    await app.wait(1_500);
     await app.press("id:page-back");
     await app.wait(500);
-    expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app)]).toEqual([false, true, false]);
+    // What they had before them was read; what stands further down is still something new.
+    const read = () => asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
+    expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app), read().includes("fc-1"), read().includes("fc-5")]).toEqual([false, true, true, true, false]);
+    await openFeed(app);
+    await app.wait(1_500);
+    await app.scroll("id:feed-list", 350);
+    await app.wait(1_500);
+    expect([...read()].sort()).toEqual(["fc-1", "fc-2", "fc-3", "fc-4", "fc-5"]);
+    await app.press("id:page-back");
+    await app.wait(500);
+    expect([app.shows("id:box-cat"), fetched(app)]).toEqual([true, false]);
   });
 
   test("it reads on under words in the box and while Brain works; for a question it pats first, then reads on", async () => {
@@ -99,6 +110,8 @@ describe("the cat on the message box", () => {
     await calm.wait(1_200);
     expect(calm.shows("id:box-cat-news-still")).toBe(true);
     await openFeed(calm);
+    // Nothing unread any more.
+    await calm.host.send("feed.now", { rounds: [] });
     await calm.press("id:page-back");
     await calm.waitFor("id:box-cat-work-still", { timeout: 3_000 });
     expect(["news", "work", "rest-work", "news-down"].some((clip) => calm.shows(`id:box-cat-${clip}`))).toBe(false);
@@ -214,6 +227,61 @@ describe("the Feed", () => {
     expect(app.shows("label:You: plan.pdf")).toBe(true);
     await app.waitFor("It is sold here from March.", { timeout: 5_000 });
     await app.waitUntil(() => end("id:feed-talk-answer") <= 600, { timeout: 3_000 });
+  });
+
+  test("an unread card shows all of it and one read before its headline alone; held, that one opens where it stands and closes again", async () => {
+    const app = await scene({ read: ["fc-1", "fc-3"] });
+    await openFeed(app);
+    const kettle = "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.";
+    expect([app.shows("Kettle 4 rests at any degree you set"), app.shows(kettle), app.shows("id:feed-save-fc-1"), app.shows("id:feed-save-fc-2")]).toEqual([true, false, false, true]);
+    await app.longPress("id:feed-open-fc-1");
+    await app.wait(300);
+    expect([app.shows(kettle), app.shows("id:feed-save-fc-1")]).toEqual([true, true]);
+    await app.longPress("id:feed-open-fc-1");
+    await app.wait(300);
+    expect([app.shows(kettle), app.shows("id:feed-save-fc-1")]).toEqual([false, false]);
+    // One without pictures shows what can be done with it when it is held.
+    await app.scroll("id:feed-list", 300);
+    await app.wait(300);
+    expect(app.shows("id:feed-save-fc-5")).toBe(false);
+    await app.longPress("id:feed-open-fc-5");
+    await app.wait(300);
+    expect(app.shows("id:feed-save-fc-5")).toBe(true);
+  });
+
+  test("a card read on the open page stays as it is there, and is its headline once the page is opened again; the cat sleeps where Earlier begins", async () => {
+    const app = await scene();
+    await openFeed(app);
+    await app.wait(2_000);
+    expect(asked(app).some((one) => one.action === "read")).toBe(true);
+    expect([app.shows("id:feed-save-fc-1"), app.texts().includes("New")]).toEqual([true, true]);
+    await app.press("id:page-back");
+    await app.host.send("feed.now", { rounds: [{ id: "r4", made_at: new Date().toISOString(), cards: [{ id: "fc-20", headline: "A lamp that follows the moon", why: "For your desk.", url: "https://example.com/fc-20", source: "light.example.com", published: "2030-03-04" }] }, { id: "r1", made_at: new Date(Date.now() - 86_400_000).toISOString(), cards: [{ id: "fc-0", headline: "Three ways to keep basil through winter", why: "Yours died twice.", url: "https://example.com/fc-0", source: "garden.example.net", published: "", read: true }] }] });
+    await app.wait(400);
+    await openFeed(app);
+    expect([app.texts().includes("New"), app.texts().includes("Earlier"), app.shows("id:feed-asleep"), app.shows("Yours died twice.")]).toEqual([true, true, true, false]);
+  });
+
+  test("a tap on a picture opens it large among its card's own, and one on a video plays it there, with sound, then large", async () => {
+    const opened: string[] = [];
+    const app = await scene({}, [], {}, 390, { "links.openUrl": (data: unknown) => { opened.push(JSON.stringify(data)); return null; } });
+    await openFeed(app);
+    await app.press("label:Picture 1 of 3");
+    await app.waitFor("id:picture-viewer", { timeout: 5_000 });
+    expect(opened).toEqual([]);
+    await app.press("label:Close");
+    await app.wait(500);
+    expect(app.shows("id:feed-film-player")).toBe(false);
+    await app.press("label:Play the video, 1:23");
+    await app.waitFor("id:feed-film-player", { timeout: 5_000 });
+    expect(asked(app).at(-1)).toEqual({ action: "card", card: "fc-2", did: "open" });
+    await app.press("id:feed-film-large");
+    await app.waitFor("id:feed-film-close", { timeout: 5_000 });
+    await app.press("id:feed-film-close");
+    await app.wait(400);
+    await app.press("id:feed-film-stop");
+    await app.wait(300);
+    expect([app.shows("id:feed-film-player"), app.shows("label:Play the video, 1:23")]).toEqual([false, true]);
   });
 
   test("a card is kept, shared as its headline and link alone, and one wanted less folds in place and comes back", async () => {

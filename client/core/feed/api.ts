@@ -17,12 +17,14 @@ export type FeedAction =
   | { action: "set"; enabled: boolean }
   | { action: "again" }
   | { action: "seen"; round: string }
+  /** Cards that were before the person long enough to be read. */
+  | { action: "read"; cards: string[] }
   | { action: "card"; card: string; did: "open" | "save" | "unsave" | "less" | "more" }
   /** `at`: the wish these words stand for from now on. */
   | { action: "say"; text: string; at?: string }
   | { action: "unsay"; at: string };
 
-/** One thing the person did; the feed as it then is, or null when the computer only took it (a round seen, a card tapped). */
+/** One thing the person did; the feed as it then is, or null when the computer only took it (a round seen, cards read, a card tapped). */
 export async function actOnFeed(server: StoredServer, action: FeedAction): Promise<Feed | null> {
   const answer = await signedJSON<Record<string, unknown>>(server, "POST", "/feed", POST, { body: action });
   if (answer?.ok !== true) throw new Error(typeof answer?.error === "string" && answer.error ? answer.error : "That didn't finish");

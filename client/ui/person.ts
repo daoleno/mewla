@@ -56,3 +56,7 @@ export function followPerson(): void {
     if (connection() === "connected") tell();
   });
 }
+
+/** Whether they are looking: the app is in front on a phone, or they moved the mouse over it lately. */
+export const personLooks = (): boolean => (phone ? untracked(lifecycle) === "active" : Date.now() - did < LOOKS_MS);
+const LOOKS_MS = 2 * 60_000;
