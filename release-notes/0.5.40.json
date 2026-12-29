@@ -1,0 +1,8 @@
+{
+  "version": "0.5.40",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": [
+    "On Android, Mewla can be your default assistant: hold the gesture and Brain's chat opens."
+  ]
+}
