@@ -172,42 +172,49 @@ func TestSendInputResentOnANewConnectionWhileTheFirstIsInFlightDeliversOnce(t *t
 }
 
 // A client that stops answering is dropped once it is silent past the idle
-// timeout; one that keeps answering pings stays.
-func TestWebSocketKeepaliveDropsASilentClientAndKeepsAnAnsweringOne(t *testing.T) {
-	oldPing, oldIdle := wsPingInterval, wsReadIdleTimeout
-	wsPingInterval, wsReadIdleTimeout = 40*time.Millisecond, 250*time.Millisecond
-	t.Cleanup(func() { wsPingInterval, wsReadIdleTimeout = oldPing, oldIdle })
-
-	serverSide := make(chan error, 2)
-	run := func(readOnClient bool) {
-		pair := newKeepalivePair(t, serverSide)
-		if readOnClient {
-			// Reading is what lets the client library answer pings.
-			go func() {
-				for {
-					if _, _, err := pair.client.ReadMessage(); err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}
-	run(false)
+// timeout.
+func TestWebSocketKeepaliveDropsASilentClient(t *testing.T) {
+	setKeepaliveTimes(t, 40*time.Millisecond, 250*time.Millisecond)
+	ended := make(chan error, 1)
+	newKeepalivePair(t, ended)
 	select {
-	case err := <-serverSide:
+	case err := <-ended:
 		if err == nil {
 			t.Fatal("silent client ended without an error")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("a silent client was never dropped")
 	}
+}
 
-	run(true)
+// One that keeps answering pings stays, past the idle timeout. That timeout is
+// long beside a ping: with 250 ms a busy CI Mac that stood still for a quarter
+// of a second dropped it (12-28 and 12-29).
+func TestWebSocketKeepaliveKeepsAnAnsweringClient(t *testing.T) {
+	const idle = 2 * time.Second
+	setKeepaliveTimes(t, 40*time.Millisecond, idle)
+	ended := make(chan error, 1)
+	pair := newKeepalivePair(t, ended)
+	// Reading is what lets the client library answer pings.
+	go func() {
+		for {
+			if _, _, err := pair.client.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
 	select {
-	case err := <-serverSide:
+	case err := <-ended:
 		t.Fatalf("a client answering pings was dropped: %v", err)
-	case <-time.After(900 * time.Millisecond):
+	case <-time.After(idle + idle/2):
 	}
+}
+
+func setKeepaliveTimes(t *testing.T, ping, idle time.Duration) {
+	t.Helper()
+	oldPing, oldIdle := wsPingInterval, wsReadIdleTimeout
+	wsPingInterval, wsReadIdleTimeout = ping, idle
+	t.Cleanup(func() { wsPingInterval, wsReadIdleTimeout = oldPing, oldIdle })
 }
 
 type keepalivePair struct {
