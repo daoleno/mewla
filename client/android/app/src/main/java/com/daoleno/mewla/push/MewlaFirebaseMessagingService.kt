@@ -1,5 +1,6 @@
 package com.daoleno.mewla.push
 
+import android.content.Intent
 import android.util.Log
 import com.daoleno.mewla.ChannelHosts
 import com.daoleno.mewla.band.BandSender
@@ -21,6 +22,9 @@ import com.google.firebase.messaging.RemoteMessage
  * drawn as the system would.
  */
 class MewlaFirebaseMessagingService : FirebaseMessagingService() {
+  /** Every message and new token comes through here, on Firebase's own thread. */
+  override fun handleIntent(intent: Intent) = ChannelHosts.handlingPush(this) { super.handleIntent(intent) }
+
   override fun onMessageReceived(message: RemoteMessage) {
     val data = Notifications.dataOf(message.data)
     calendarAlert(data)?.let { alert ->
