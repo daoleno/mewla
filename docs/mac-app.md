@@ -40,6 +40,14 @@ Pane**, **Hide Right Pane**), to bring them back as they were: the same file,
 the same width. Mewla remembers your choice. In a browser on a computer the
 same buttons and **Ctrl+\\**, **Ctrl+Shift+\\** do the same.
 
+## Text and window size
+
+**⌘+** and **⌘−** (**View → Zoom In**, **Zoom Out**) make everything in Mewla's
+windows larger or smaller: the lists, the chat, the terminal, Quick Chat.
+**⌘0** (**Actual Size**) goes back. Mewla remembers the size on this Mac. The
+terminal's text alone has **View → Bigger Terminal Text** and **Smaller Terminal
+Text**. In a browser, use the browser's own zoom.
+
 ## Quick chat
 
 **⌥Space**, or a click on the cat, opens Brain in a small panel under the menu

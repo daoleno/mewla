@@ -618,7 +618,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    **There is no board and no wider-than-a-laptop layout** (owner, 12-04: the
    11-26 Work board and the Session's chat-and-terminal split were the wrong
    direction): a big window is the same app, larger (Scale, next).
-   **Scale** (`pageScale` in `ui/web/host.js`, the web only). Above a 1440
+   **Scale** (`pageScale` in `ui/web/host.js`: the web by itself; Mewla for Mac
+   by the person, at the end). Above a 1440
    window the page's root is zoomed by one number: 1 up to 1440, growing
    linearly to 1.5 at 3440 and held there, bounded by the window's height so the
    scaled layout keeps 720 of it, in steps of 0.05, never under 1. It is the
