@@ -448,15 +448,15 @@ screen at rest, no setting and no words that explain.
   **Small** (owner 12-29: "too large, it steals the show"): 0.65 of its drawings' points, the sleeping body 56 wide and its head
   about a line of text over the box.
   **Six poses**, the first that holds: the person reads back, it is *down* behind the edge to its eyes and paws; Brain asks, it
-  is up, looks at the person and pats the edge twice with one paw; Brain or a Worker works, it is up and watches the thread;
-  the person types, it opens one eye; something new is in the Feed, it went down, fetched a paper and sleeps on it; else it
-  sleeps. Offline it sleeps, faded. The paper is fetched only onto a free box: not while a chip, an edit, an attachment or a
-  suggested message is where it would hang; seen once, it is taken back.
+  is up, looks at the person and pats the edge twice with one paw; something in the Feed is unread, it went down, fetched a
+  paper and reads it, spread on the edge (owner 12-30); Brain or a Worker works, it is up and watches the thread; the person
+  types, it opens one eye; else it sleeps. Offline it sleeps, faded. With the paper it reads on whatever Brain does, the
+  person types or lies on the box, and goes back to it after its two pats; read, the paper is taken back.
   **Drawn for that edge** (owner 12-28: the first one, cut from the header's drawings, looked "stuck on"; 12-29: drawn, not
   felt). Every picture is a whole drawing with the edge in it, on one canvas (96 × 80 of the drawings' points, the edge at 56)
   and at one scale for all six pets. Nothing is cut, moved or laid over it in the app, and no limb is longer than
   it is asleep. Between two poses it takes the drawn way, `<from>-<to>.webp`, to its end, through sleep or from behind the box
-  where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; at work it goes on breathing and
+  where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; it turns the page four times and holds it; at work it goes on breathing and
   blinks. The next picture is laid over the last one until it is there, so nothing blinks. Reduced motion, the app or the page
   away, the keyboard up, or anything over the page: the pose's still, no clip. While the
   thread moves it lies still and sinks or gets up only once it is quiet: Android draws what arrives during a scroll late, and

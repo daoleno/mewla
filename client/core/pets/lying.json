@@ -9,7 +9,7 @@
   "pets": {
     "p05": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -22,12 +22,12 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     },
     "p11": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -40,12 +40,12 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     },
     "p12": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -58,12 +58,12 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     },
     "p13": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -76,12 +76,12 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     },
     "p14": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -94,12 +94,12 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     },
     "p15": {
       "rest": 1900,
-      "news": 1900,
+      "news": 7550,
       "work": 3210,
       "ask": 310,
       "rest-type": 220,
@@ -112,8 +112,8 @@
       "ask-work": 180,
       "rest-down": 330,
       "down-rest": 420,
-      "down-news": 1610,
-      "news-down": 720
+      "down-news": 1580,
+      "news-down": 610
     }
   }
 }
