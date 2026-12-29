@@ -39,6 +39,10 @@ class Connections(private val read: () -> String?, private val write: (String) -
         return true
     }
 
+    /** No computer has it any more; returns whether one had. */
+    @Synchronized
+    fun disconnectEverywhere(kind: String): Boolean = computers.keys().asSequence().toList().count { disconnect(it, kind) } > 0
+
     /** Takes note of the kinds the computer can ask for, [said] by itself or known of its time; returns whether that is news. */
     @Synchronized
     fun known(computer: String, kinds: List<String>, said: Boolean): Boolean {

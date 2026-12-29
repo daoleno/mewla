@@ -469,6 +469,18 @@ says, once for every kind, where the data goes.
 - If you take the permission back in Android's settings, the page says so and
   offers **Allow**.
 
+### Phone: default assistant
+
+**Default assistant** on the same page says which app has that place now, and
+**Choose** opens Android's own page, where you put Mewla there instead. The assist
+gesture (a swipe from a lower corner, or a long press on the power or home button,
+as your phone has it) then opens Brain's chat with the keyboard up. To give the
+place back, tap the row again and choose the other app.
+
+- Android also tells an assistant which app was in front. Mewla does not read that.
+- Android lets the default assistant read SMS and the call log without asking you
+  again. Mewla reads them only once you connect them, as before.
+
 ### Phone: people and your day
 
 | Row | What agents can answer | What they can do after your yes |

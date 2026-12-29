@@ -2,7 +2,7 @@ import { effect, host, lifecycle, platform, signal, untracked } from "nsh";
 import { normalizeDaemonId } from "../../core/deviceAuthContract";
 import { addressSettled } from "../../core/link/addressPin";
 import { serverURLNow } from "../../core/link/pinnedTransport";
-import { KINDS, parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneKind, type PhoneLook } from "../../core/phone/data";
+import { KINDS, parsePhoneAssistant, parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneAssistant, type PhoneKind, type PhoneLook } from "../../core/phone/data";
 import { phoneLinkTarget } from "../../core/phone/link";
 import { addressesAsked, current, ready, servers, transportPath } from "../session";
 
@@ -14,6 +14,8 @@ import { addressesAsked, current, ready, servers, transportPath } from "../sessi
 
 /** What this phone has connected to the current computer; null until read. */
 export const phoneKinds = signal<PhoneKind[] | null>(null);
+/** Whether Mewla is the phone's default assistant, and who is; null where it cannot be. */
+export const phoneAssistant = signal<PhoneAssistant | null>(null);
 /** This build can connect the phone's data; null until the host answered. */
 export const phoneDataHere = signal<boolean | null>(null);
 
@@ -33,6 +35,8 @@ const hosted = () => platform.os === "android" && host.available();
 
 function apply(value: unknown): void {
   const kinds = parsePhoneKinds(value);
+  const assistant = parsePhoneAssistant(value);
+  if (kinds && JSON.stringify(assistant) !== JSON.stringify(phoneAssistant())) phoneAssistant.set(assistant);
   if (kinds) kindsHere.set(kinds.map((k) => k.kind));
   if (kinds && JSON.stringify(kinds) !== JSON.stringify(phoneKinds())) phoneKinds.set(kinds);
 }
@@ -119,6 +123,9 @@ export async function connectPhoneKind(kind: string): Promise<void> {
 export async function disconnectPhoneKind(kind: string): Promise<void> {
   apply(await host.call("phoneData.disconnect", { kind }));
 }
+
+/** The system's page where the person chooses the default assistant, and takes that back. What they chose is read when they return. */
+export const openPhoneAssistant = (): Promise<unknown> => host.call("phoneData.assistant");
 
 export async function lookAtPhoneKind(kind: string): Promise<void> {
   if (!hosted()) return;

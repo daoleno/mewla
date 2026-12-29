@@ -34,6 +34,9 @@
     <!-- The names of the apps with an icon, and which one is the home screen: for App use and notifications. No permission. -->
     <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
     <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
+    <!-- The name of the default assistant, whose place Mewla would take. -->
+    <intent><action android:name="android.intent.action.ASSIST" /></intent>
+    <intent><action android:name="android.service.voice.VoiceInteractionService" /></intent>
   </queries>
 
   <application>

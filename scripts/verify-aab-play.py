@@ -121,7 +121,7 @@ PHONE_KINDS = {
 }
 # The kinds the Play build has. An undeclared one blocks every release of the app on every track, testing too, so a kind
 # comes in here only once Google has approved its declaration (docs/ci-release.md#google-play), with its code and
-# manifest entries moved from phonedata/src/github to src/main.
+# manifest entries moved from phonedata/src/github to src/main (sms, call_log: `mewla.messages` on in its build.gradle.kts).
 PLAY_KINDS = (
     "notifications", "contacts", "calendar", "location", "calling", "audio", "camera", "microphone", "alarms", "quiet",
     "now_playing", "app_use",

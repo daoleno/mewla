@@ -96,8 +96,9 @@ class PlayManifestTests(unittest.TestCase):
         sources = self.ANDROID / "phonedata/src"
         for name in verify_aab.withheld("code"):
             path = pathlib.Path("java", *name.split(".")).with_suffix(".kt")
-            self.assertTrue((sources / "github" / path).is_file(), name)
-            self.assertFalse((sources / "main" / path).exists(), name)
+            self.assertTrue(any((sources / channel / path).is_file() for channel in ("github", "messages")), name)
+            for channel in ("main", "play"):
+                self.assertFalse((sources / channel / path).exists(), f"{name} in {channel}")
 
     def test_the_code_of_a_kind_play_does_not_have_is_refused(self):
         data = b"Lcom/daoleno/mewla/phonedata/PhoneData;"
@@ -115,6 +116,11 @@ class PlayManifestTests(unittest.TestCase):
         names = ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION", "_CONTACTS", "_SMS", "_CALL_LOG", "_CALENDAR", "_LOCATION\"", "MANAGE_EXTERNAL_STORAGE", "PACKAGE_USAGE_STATS", "QUERY_ALL_PACKAGES", "NOTIFICATION_LISTENER")
         holders = {p.relative_to(self.ANDROID).parts[0] for p in self.ANDROID.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in names)}
         self.assertEqual(holders, {"phonedata"})
+
+    def test_no_workflow_builds_a_play_app_with_sms(self):
+        # -Pmewla.messages=true is for showing Google the app; such a bundle blocks every release until it is approved.
+        for workflow in (pathlib.Path(__file__).parents[2] / ".github/workflows").glob("*.yml"):
+            self.assertNotIn("mewla.messages", workflow.read_text(), workflow.name)
 
     def test_phone_use_and_the_apks_own_update_are_linked_on_the_github_channel_alone(self):
         gradle = (self.ANDROID / "app/build.gradle.kts").read_text()
