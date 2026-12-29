@@ -177,3 +177,25 @@ func TestPeriodicReclaimAsksARefusedSessionOnce(t *testing.T) {
 		t.Fatalf("periodic pass asked a refused Session %d times", fw.calls["%22"])
 	}
 }
+
+// Any Work's change runs the cleanup: a Session it was refused is asked, and
+// its refusal reported, once, not with every change (80 times on 12-29). Its
+// own Work's close still asks.
+func TestAWorkChangeAsksARefusedSessionOnce(t *testing.T) {
+	store, service, fw := newRefusingService(t, t.TempDir(), "%23")
+	fw.refuse["%23"] = completedGenerationErr("%23")
+	completeWorkOn(t, store, service, fw, "%23")
+	service.reclaimRefused = nil // as after a restart: the close itself asked
+	fw.calls = map[string]int{}
+	if err := service.ReconcileWorkChange(); err == nil || !OnlyCleanupRefusals(err) {
+		t.Fatalf("the refusal was not reported: %v", err)
+	}
+	for range 3 {
+		if err := service.ReconcileWorkChange(); err != nil {
+			t.Fatalf("the refusal was reported again: %v", err)
+		}
+	}
+	if fw.calls["%23"] != 1 {
+		t.Fatalf("a refused Session was asked %d times", fw.calls["%23"])
+	}
+}

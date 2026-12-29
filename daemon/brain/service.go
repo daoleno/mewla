@@ -428,10 +428,11 @@ func (s *Service) reconcileCompletedSessions(workID string) error {
 	return s.reconcileCompletedSessionsWith(workID, false)
 }
 
-// reconcileCompletedSessionsPeriodic is the supervision pass's cleanup. A
-// Session it was refused once (not Mewla's, or another process now) is not
-// asked again by this process, so the refusal is reported once, not every
-// pass; Work closes and startup still try it and report it.
+// reconcileCompletedSessionsPeriodic is the cleanup of the supervision pass and
+// of a Work's change. A Session it was refused once (not Mewla's, or another
+// process now) is not asked again by this process, so the refusal is reported
+// once, not every pass; its own Work's close and startup still try it and
+// report it.
 func (s *Service) reconcileCompletedSessionsPeriodic() error {
 	return s.reconcileCompletedSessionsWith("", true)
 }
@@ -683,8 +684,10 @@ func OnlyCleanupRefusals(err error) bool {
 
 // ReconcileWorkChange is the producer-driven wake after durable persistence.
 // Cleanup failure belongs to its Work and must not block independent delivery.
+// Any Work's change runs it, so a refusal is reported once, as by the
+// supervision pass: one Session was asked 80 times in a day (12-29).
 func (s *Service) ReconcileWorkChange() error {
-	cleanupErr := s.ReconcileCompletedSessions()
+	cleanupErr := s.reconcileCompletedSessionsPeriodic()
 	_, deliveryErr := s.ReconcileHostLane()
 	return errors.Join(cleanupErr, deliveryErr)
 }
