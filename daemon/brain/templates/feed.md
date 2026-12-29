@@ -5,11 +5,10 @@ The feed follows this file. Change it here, or tell Brain: "films at the weekend
 ## Want
 
 - What is new around the things I like, follow, use, do and plan, as a friend would pass it on who knows me well and reads a lot.
-- Now and then something I never asked for and may well like.
+- Always a few things I never asked for and may well like.
 
 ## Don't want
 
-- What everybody gets anyway.
 - Another answer to something I gave Brain to do.
 
 ## Mix
@@ -24,4 +23,4 @@ The feed follows this file. Change it here, or tell Brain: "films at the weekend
 - In the language I write in.
 - The headline says what happened, in about twelve words at most. Under it one or two short, calm sentences: what it is and what it means for me. None when the headline says it all.
 - News is two weeks old at most. Older only when it is no news and very good.
-- As many cards as are worth it, never filled up.
+- Every good find gets a card.
