@@ -93,7 +93,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   });
   const toTop = () => {
     atTop.set(true);
-    setTimeout(() => list?.scrollToIndex({ index: 0, animated: !reduceMotion() }), 0);
+    setTimeout(() => list?.scrollToIndex({ index: 0, viewOffset: capsuleScrollTop(), animated: !reduceMotion() }), 0);
   };
 
   const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), dayOf, line: line(), waiting: waiting() }) : []));

@@ -362,6 +362,7 @@ describe("the Feed", () => {
   test("what comes while they read further down waits behind New, and moves nothing", async () => {
     const app = await scene({ takes: 1500 });
     await openFeed(app);
+    const start = app.layout("id:feed-card-fc-1")!.y;
     await pull(app);
     await app.waitFor("id:feed-line", { timeout: 2_000 });
     await app.scroll("id:feed-list", 500);
@@ -376,6 +377,8 @@ describe("the Feed", () => {
     await app.waitFor("A pocket star map", { timeout: 5_000 });
     await app.wait(500);
     expect([app.shows("id:feed-new"), app.shows("A lamp that follows the moon"), asked(app).some((one) => one.round === "r3")]).toEqual([false, true, true]);
+    // All the way up: the first card stands where the first one stood.
+    expect(Math.abs(app.layout("id:feed-card-fc-9")!.y - start)).toBeLessThan(1);
   });
 
   test("left while it looks, it goes on, and the cat has it afterwards", async () => {
