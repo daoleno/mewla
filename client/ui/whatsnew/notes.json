@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.39",
+      "date": "2026-12-29",
+      "highlights": [],
+      "fixes": [
+        "Mewla from Google Play can now connect your phone's contacts, calendar, camera and more."
+      ]
+    },
+    {
       "version": "0.5.38",
       "date": "2026-12-29",
       "highlights": [],
