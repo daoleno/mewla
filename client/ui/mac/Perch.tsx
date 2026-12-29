@@ -7,7 +7,7 @@ import { PERCH_EDGE, PERCH_RIM } from "../../core/mac/materials";
 import { HomeCat } from "../home/Cat";
 import { DensityContext } from "../kit/density";
 import { zoomedFrame } from "../../core/mac/zoom";
-import { bindZoomInKey, windowZoom } from "./zoom";
+import { windowZoom } from "./zoom";
 import { Icon } from "../kit/Icon";
 import { MaterialTint } from "./materials";
 import { StateControl } from "../tray/StateControl";
@@ -177,7 +177,6 @@ function Perch() {
   cleanup(() => dropGlance());
   // During a run Quick Chat opens on Stop; "Show chat" shows the thread for the rest of it.
   const chatDuringRun = signal(false);
-  bindZoomInKey();
   keymap.bind({
     "mod+o": openInWindow,
     escape: () => (untracked(perchTrayOpen) ? perchTrayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),

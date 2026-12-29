@@ -30,8 +30,8 @@ export function stepWindowZoom(step: -1 | 0 | 1): void {
 }
 
 /**
- * "⌘+" typed as it is read, with Shift: the menu's item takes only the plain key (⌘=), as macOS shows it. Each window
- * calls this once; it holds over a terminal and Screen too, as the menu's keys do.
+ * "⌘+" typed as it is read, with Shift: the menu's item takes only the plain key (⌘=), as macOS shows it. Bound
+ * in the app's root, so in every window; it holds over a terminal and Screen too, as the menu's keys do.
  */
 export function bindZoomInKey(): void {
   if (platform.os === "macos") keymap.bind("mod+shift+plus", () => stepWindowZoom(1), { when: "always", overFocused: true });
