@@ -57,8 +57,7 @@ let feed = {
   ],
 };
 /** The computer looks: its cards come one by one, or it finds nothing, or it fails. */
-function look(): void {
-  const step = params.takes ?? 1000;
+function look(step = params.takes ?? 1000): void {
   const tell = (now: Partial<typeof feed>) => {
     feed = { ...feed, ...now };
     daemon.push({ type: "feed_changed" });
@@ -100,6 +99,8 @@ const view = () => (feed.enabled ? feed : { enabled: false, rounds: [] });
 const real = platform();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let refuse = "";
+/** The computer looks by itself, a card each so many ms. */
+host.on<number>("feed.look", (step) => look(step));
 host.on<string>("feed.refuse", (words) => void (refuse = words));
 /** The computer made another day's cards, or changed them. */
 host.on<typeof feed>("feed.now", (now) => {

@@ -5,7 +5,8 @@
       "date": "2026-12-30",
       "highlights": [],
       "fixes": [
-        "On Android, Mewla can be your default assistant: hold the gesture and Brain's chat opens."
+        "On Android, Mewla can be your default assistant: hold the gesture and Brain's chat opens.",
+        "Your Feed's cards come one by one, not all at the end, and reading on no longer starts a round."
       ]
     },
     {

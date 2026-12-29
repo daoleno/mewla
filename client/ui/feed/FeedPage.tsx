@@ -189,7 +189,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
           }} />}
         </List>
         <If when={waiting().size > 0 && !saved()}><View class="absolute left-4 right-4 items-center" style={{ top: capsuleScrollTop() + 8, pointerEvents: "box-none" }}>
-          <Button testID="feed-new" accessibilityLabel="New in the Feed, to the top" onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] flex-row items-center gap-1.5 rounded-full bg-foreground px-4 focus-visible:ring-2 focus-visible:ring-ring">
+          <Button testID="feed-new" accessibilityLabel="New in the Feed, to the top" hitSlop={4} onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 focus-visible:ring-2 focus-visible:ring-ring">
             <Icon name="arrow-up" size={16} tone="canvas" />
             <Text class="text-sub font-semibold text-background">New</Text>
           </Button>
@@ -248,7 +248,7 @@ function Row(props: { row: () => FeedRow; again: () => void; onDiscuss: (card: F
 /** One calm line over the stream: it looks, it found nothing new, or what went wrong. */
 function TopLine(props: { line: () => FeedLine; again: () => void }) {
   return (
-    <View testID="feed-line" accessibilityLiveRegion="polite" class="min-h-[44px] flex-row items-center justify-center gap-1 px-5">
+    <View testID="feed-line" accessibilityLiveRegion="polite" class="min-h-[44px] flex-row items-center justify-center gap-1 px-5 pt-2">
       <If when={props.line().state === "looking"} else={<Text class="shrink text-sub text-muted-foreground">{props.line().text}</Text>}><Shimmer text={() => props.line().text} class="text-sub" /></If>
       <If when={props.line().state === "trouble"}><Button testID="feed-line-again" onPress={props.again} class="min-h-[44px] items-center justify-center px-3 active:opacity-70"><Text class="text-sub font-semibold text-foreground">Try again</Text></Button></If>
     </View>

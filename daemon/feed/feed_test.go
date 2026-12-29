@@ -396,6 +396,24 @@ func TestARoundTakesTwelveTopicsInSearchesOfThree(t *testing.T) {
 	if r.find.calls != topicsRound/topicsEach || len(round.Cards) != r.find.calls || round.Cost.USD != float64(r.find.calls) || len(round.Lines) != topicsRound || strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+1)) {
 		t.Fatalf("%d searches, %+v", r.find.calls, round)
 	}
+	// What it had no room for the next one they ask for begins with, for some days, each by itself.
+	if err := r.Store.Keep(round); err != nil {
+		t.Fatal(err)
+	}
+	r.read.answer = strings.ReplaceAll(r.read.answer, `"topic":"Topic 1"`, `"topic":"Something else"`)
+	for _, days := range []int{1, 9} {
+		r.find.asked, r.read.asked = "", ""
+		r.Now = func() time.Time { return noon.AddDate(0, 0, days) }
+		_ = r.Store.Ask()
+		again := r.make(t)
+		kept := days == 1
+		if strings.Contains(r.read.asked, "looked for already, so not to be given again\n- Topic 13\n- Topic 14\n") != kept || (strings.Count(r.find.asked, "1. Topic 13\n") == 1 && strings.Count(r.find.asked, "1. Topic 14\n") == 1) != kept || len(again.Lines) != topicsRound {
+			t.Errorf("after %d days: %+v\n%s\n%s", days, again.Lines, r.read.asked, r.find.asked)
+		}
+		if err := r.Store.Keep(again); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // The person waits after a pull: each card is in the feed as soon as it is
@@ -450,7 +468,7 @@ func TestWhatCameOfARoundThatFailsStays(t *testing.T) {
 	r := newRig(t)
 	_ = r.Set(true)
 	_ = r.Store.change(func(kept *state) error {
-		kept.Pages = &plan{Guide: brain.FeedGuide, Lines: []Line{{Topic: "Kettles", Page: "https://paper.example/front"}}}
+		kept.Ahead = &plan{Guide: brain.FeedGuide, Lines: []Line{{Topic: "Kettles", Page: "https://paper.example/front"}}}
 		return nil
 	})
 	done := make(chan struct{})
@@ -777,7 +795,7 @@ func TestWhatIsNoNewsNeedsNoDay(t *testing.T) {
 
 func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
 	for zone, want := range map[*time.Location]string{time.UTC: "Their clock: UTC.", time.Local: "Their clock: UTC" + noon.In(time.Local).Format("-07:00") + "."} {
-		if got := readerPrompt(Input{}, state{}, "x", noon.In(zone)); !strings.Contains(got, want) {
+		if got := readerPrompt(Input{}, state{}, "x", nil, noon.In(zone)); !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
 		}
 	}

@@ -81,8 +81,8 @@ type Round struct {
 	// Cost is what the round took.
 	Cost Cost `json:"cost"`
 
-	// pages are the topics of its reading that start from a page they follow.
-	pages *plan
+	// ahead is what its reading leaves for the next (state.Ahead).
+	ahead *plan
 }
 
 // plan is a reading's topics, checked for private things.
@@ -162,9 +162,10 @@ type state struct {
 	// Why it is what Brain had learned.
 	Said      []oldSaid `json:"said,omitempty"`
 	TakenBack []oldSaid `json:"taken_back,omitempty"`
-	// Pages are the last reading's topics that start from a page they follow: a
-	// round they ask for begins with these while they are read anew.
-	Pages *plan `json:"pages,omitempty"`
+	// Ahead is of the last reading what the next round can begin with when they
+	// ask for one, while they are read anew: the topics that start from a page
+	// they follow, and those its own round had no room for.
+	Ahead *plan `json:"ahead,omitempty"`
 	// Lost is what rounds cost that were given up before they were made.
 	Lost []Lost `json:"lost,omitempty"`
 	// Asked: a round is wanted now. FailedAt, Failures and Trouble are the tries since the last that worked.
@@ -383,8 +384,8 @@ func (s *Store) Keep(round Round) error {
 	err := s.change(func(kept *state) error {
 		if round.From == nil {
 			kept.Asked, kept.FailedAt, kept.Failures, kept.Trouble = false, nil, 0, ""
-			if round.pages != nil {
-				kept.Pages = round.pages
+			if round.ahead != nil {
+				kept.Ahead = round.ahead
 			}
 		}
 		if len(round.Cards) == 0 {

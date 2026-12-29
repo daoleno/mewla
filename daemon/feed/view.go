@@ -162,7 +162,7 @@ func (m *Maker) View() (View, error) {
 	var open []*unfinished
 	for _, path := range []string{m.Store.unfinishedPath(), m.Store.resultPath()} {
 		if one := m.Store.readKept(path); one != nil && !slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == one.ID }) {
-			if !view.Making {
+			if !m.Making() {
 				one.stopped()
 			}
 			open = append(open, one)
