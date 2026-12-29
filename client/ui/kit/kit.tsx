@@ -323,6 +323,15 @@ export interface RowProps {
   subtitle?: string;
   /** The subtitle stays on one line (a commit's hash · author · age) instead of up to three. */
   subtitleOneLine?: boolean;
+  /** The subtitle's end that is never cut ("19 models"): one line, and the subtitle gives way before it. */
+  subtitleTail?: string;
+  /**
+   * A short name of the app's own with a chip after it: the title stays whole on one line and the chip has the rest of
+   * the row, at the right. It goes under only when that rest is less than `trailingFloor`.
+   */
+  titleWhole?: boolean;
+  /** With `titleWhole`: the width the chip may be cut to (it shows a person's name); unset, it keeps its own width. */
+  trailingFloor?: number;
   /** The title stays on one line, cut with an ellipsis (a model id, a tool name), instead of up to two. */
   titleOneLine?: boolean;
   /** The title is a file or folder name: one line, cut in the middle so its end and extension stay (FileName). */
@@ -391,8 +400,8 @@ export function Row(props: RowProps) {
   // A control or a value after the title (a button, a switch, a state, "Online") goes under it, at the right, when the title could not keep its
   // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce"). A one-line title never breaks: it
   // is cut with an ellipsis instead, so it asks for no width of its own.
-  const stacks = () => Boolean(props.trailing || props.value) && !props.mono && props.title !== "";
-  const oneLine = () => Boolean(props.titleOneLine || props.fileName);
+  const stacks = () => !props.titleWhole && Boolean(props.trailing || props.value) && !props.mono && props.title !== "";
+  const oneLine = () => Boolean(props.titleOneLine || props.fileName || props.titleWhole);
   const word = () => (oneLine() ? 0 : longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()));
   // What the glyph and the title ask of the line they share; a value or a control that does not fit after it goes under.
   const asks = () => (props.lead ? LEAD_SLOT + 14 : props.icon ? 24 + 12 : props.leading ? 40 + 12 : 0) + word();
@@ -404,22 +413,27 @@ export function Row(props: RowProps) {
   // chevron onto a line of its own, at the left).
   const body = (
     <View class={`${size.row} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`}>
-      <View class={`min-w-0 flex-1 flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
+      <View class={`min-w-0 flex-1 flex-row items-center ${stacks() || props.titleWhole ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
         {/* The glyph and the title wrap as one: only what follows them may go under. */}
-        <View class={`min-w-0 flex-1 flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`} style={stacks() ? { flexGrow: 1, flexShrink: 1, flexBasis: asks() } : undefined}>
+        <View class={`${props.titleWhole ? "shrink-0" : "min-w-0 flex-1"} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`} style={stacks() ? { flexGrow: 1, flexShrink: 1, flexBasis: asks() } : undefined}>
           {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} testID={props.testID ? `${props.testID}-lead` : undefined} />}</If>)}
-          <View testID={props.textTestID} class="min-w-0 flex-1" onLayout={(e) => textWidth.set(e.bounds.size.width)}>
+          <View testID={props.textTestID} class={props.titleWhole ? "shrink-0" : "min-w-0 flex-1"} onLayout={(e) => textWidth.set(e.bounds.size.width)}>
             <If when={props.fileName} else={<Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: cut() ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: cut() ? 1 : 2 }}>{props.title}</Text>}>
               <FileName name={props.title} keep={ROW_NAME_KEEPS} class={size.text} />
             </If>
-            <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
+            <If when={props.subtitle}>{(subtitle) => <If when={props.subtitleTail} else={<Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}>
+              <View class="mt-0.5 flex-row">
+                <Text class={`min-w-0 shrink ${size.sub} text-muted-foreground line-clamp-1`}>{subtitle()}</Text>
+                <Text testID={props.testID ? `${props.testID}-tail` : undefined} class={`shrink-0 ${size.sub} text-muted-foreground`}>{` · ${props.subtitleTail}`}</Text>
+              </View>
+            </If>}</If>
             {props.below ?? null}
           </View>
         </View>
       <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`ml-auto max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
         <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
       </If>
-      <If when={props.trailing}>{(trailing) => <View class="ml-auto flex-row items-center gap-3">{trailing()}</View>}</If>
+      <If when={props.trailing}>{(trailing) => <View class={`${props.titleWhole ? "min-w-0 grow justify-end" : "ml-auto"} flex-row items-center gap-3`} style={props.titleWhole && props.trailingFloor !== undefined ? { flexBasis: props.trailingFloor, flexShrink: 1 } : undefined}>{trailing()}</View>}</If>
       </View>
       <If when={props.check}><Icon name="check" tone="ink" size={20} /></If>
       <If when={props.chevron}><View testID={props.testID ? `${props.testID}-chevron` : undefined}><Icon name="chevron-right" size={18} tone="faint" /></View></If>
