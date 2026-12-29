@@ -11,6 +11,7 @@
     }
   ],
   "fixes": [
-    "Mewla from Google Play can now connect your phone's contacts, calendar, camera and more."
+    "Mewla from Google Play can now connect your phone's contacts, calendar, camera and more.",
+    "Model Providers: each agent is one line, and each Provider's model count shows in full."
   ]
 }
