@@ -34,7 +34,7 @@ need() {
   return 1
 }
 chips() { "$PHONE" dump | grep -c '^attachment-upload-[0-9]* | .*, Ready$' || true; }
-until_chips() { for _ in $(seq 1 40); do [[ "$(chips)" == "$1" ]] && return 0; sleep 0.5; done; echo "expected $1 ready chips, saw $(chips)" >&2; return 1; }
+until_chips() { for _ in $(seq 1 40); do [[ "$(chips)" == "$1" ]] && return 0; sleep 0.5; done; echo "expected $1 ready chips, saw $(chips):" >&2; "$PHONE" dump | grep '^attachment-upload' >&2 || true; return 1; }
 
 msg="attach$RANDOM"
 "$PHONE" type "$msg"
