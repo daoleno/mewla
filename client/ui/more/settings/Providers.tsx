@@ -46,6 +46,9 @@ const CLIENTS = [
   { key: "claude", label: "Claude Code", mark: AGENT_ASSETS.claude },
 ] as const;
 
+/** The least a chip with a Provider's name is cut to beside its row's name: its marks and the start of the name. */
+const CHIP_FLOOR = 64;
+
 /** Search earns its place only once the list is long enough to scan. */
 export const PROVIDER_SEARCH_THRESHOLD = 6;
 
@@ -232,17 +235,20 @@ function AgentRow(props: { client: ProviderClient; nav: PageNav }) {
   }
 
   const chip = (
-    <View testID={`provider-pick-${client}`} role="button" accessibilityLabel={`${label} uses ${chosenName(client)}, ${agentState(client).words}. Change`} class="min-w-0 max-w-[280px] shrink flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
-      <View testID={`provider-dot-${client}-${agentState(client).tone}`} class={`size-2 rounded-full ${DOT[agentState(client).tone]}`} />
-      <Text class="shrink text-body line-clamp-1">{chosenName(client)}</Text>
+    <View testID={`provider-pick-${client}`} role="button" accessibilityLabel={`${label} uses ${chosenName(client)}, ${agentState(client).words}. Change`} class="min-w-0 max-w-[280px] shrink flex-row items-center gap-1.5 rounded-xl bg-muted px-2.5 py-2">
+      <View testID={`provider-dot-${client}-${agentState(client).tone}`} class={`size-2 shrink-0 rounded-full ${DOT[agentState(client).tone]}`} />
+      {/* "Official", not "Official login": the whole chip fits beside "Claude Code" on a 360-point phone. */}
+      <Text class="shrink text-body line-clamp-1">{selectedId() ? chosenName(client) : "Official"}</Text>
       <If when={changing().startsWith("select:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={16} /></If>
     </View>
   );
 
   return (
     <View>
-      {/* The agent's name keeps its words whole; the chip has the rest of the row, under the name when that is short (Row). */}
+      {/* One line: the agent's name whole, the chip in the rest of the row, a long Provider name cut inside it. */}
       <Row
+        titleWhole
+        trailingFloor={selectedId() ? CHIP_FLOOR : undefined}
         testID={`provider-agent-${client}`}
         lead={{ kind: "logo", node: <AgentIcon kind={client} size={28} slot={LEAD_SLOT} /> }}
         title={label}
@@ -299,7 +305,8 @@ function ProviderList(props: { nav: PageNav }) {
               title={c.name}
               // Without a key the Provider has no models to count: the state leads the line, in its own tone, never a word
               // beside the title that could take the title's room.
-              subtitle={c.credential_ready ? `${whereOf(snapshot(), c)} · ${modelCount(c)}` : `Key required · ${whereOf(snapshot(), c)}`}
+              subtitle={c.credential_ready ? whereOf(snapshot(), c) : `Key required · ${whereOf(snapshot(), c)}`}
+              subtitleTail={c.credential_ready ? modelCount(c) : undefined}
               subtitleTone={c.credential_ready ? undefined : "warn"}
               subtitleOneLine
               selected={listDetail() && shownId() === c.id}
@@ -451,10 +458,12 @@ function ProviderPanel(props: { connectionId: string; nav: PageNav; onDeleted?: 
           <Row
             testID="provider-fallback"
             title="Fallback"
+            titleWhole
+            trailingFloor={fallbackId() ? CHIP_FLOOR : undefined}
             trailing={
               <Menu
                 trigger={
-                  <View testID="provider-fallback-pick" role="button" accessibilityLabel={`Fallback ${fallbackName()}. Change`} class="min-w-0 max-w-[240px] shrink flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
+                  <View testID="provider-fallback-pick" role="button" accessibilityLabel={`Fallback ${fallbackName()}. Change`} class="min-w-0 max-w-[240px] shrink flex-row items-center gap-1.5 rounded-xl bg-muted px-2.5 py-2">
                     <Text class="shrink text-body line-clamp-1">{fallbackName()}</Text>
                     <If when={changing().startsWith("fallback:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={16} /></If>
                   </View>

@@ -110,9 +110,12 @@ describe("Model Providers", () => {
     });
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Work gateway");
-    expect(app.texts().join(" ")).toContain("gw.example.com · 1 model");
+    // The address and the count are two texts, so the address gives way and the count stays (ProvidersRows.test).
+    expect(app.texts()).toContain("gw.example.com");
+    expect(app.texts()).toContain(" · 1 model");
     expect(app.texts()).toContain("Key required · spare.example.com");
-    expect(app.texts()).toContain("Official login");
+    // The chip's short word for the agent's own login.
+    expect(app.texts()).toContain("Official");
     await app.press("id:provider-pick-codex");
     await app.waitFor("id:provider-pick-codex-c1");
     await app.press("id:provider-pick-codex-c1");
