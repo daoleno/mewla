@@ -8,7 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 import kotlin.coroutines.resume
 
 /**
@@ -51,14 +51,14 @@ interface DataKind {
  */
 data class Access(val state: String, val allowed: List<String> = emptyList(), val background: Boolean = false, val onlyOpen: Boolean = false)
 
-private val calls = AtomicInteger()
-
 /** Shows a system page over Mewla and waits for its answer. */
 internal suspend fun <I, O> ComponentActivity.resultOf(contract: ActivityResultContract<I, O>, input: I): O = withContext(Dispatchers.Main) {
     suspendCancellableCoroutine { done ->
         lateinit var page: ActivityResultLauncher<I>
         // registry.register with no lifecycle: this is called long after the activity started.
-        page = activityResultRegistry.register("mewla-data-${calls.incrementAndGet()}", contract) {
+        // A new key each time: when Android ends Mewla with a page open, the registry keeps that key's answer and gives
+        // it to the next page of that name, inside register().
+        page = activityResultRegistry.register("mewla-data-${UUID.randomUUID()}", contract) {
             page.unregister()
             if (done.isActive) done.resume(it)
         }
