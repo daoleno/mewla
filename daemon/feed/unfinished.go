@@ -206,6 +206,8 @@ func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, er
 	}
 	if u != nil {
 		u.stopped()
+		// Before v0.5.41 a search did not say what it looks for: those are made anew.
+		u.Searches = slices.DeleteFunc(u.Searches, func(s *search) bool { return len(s.Lines) == 0 })
 	} else {
 		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Guide: guide}
 	}

@@ -298,6 +298,10 @@ func (m *Maker) make(ctx context.Context, zone *time.Location, show func(Round))
 			}
 		})
 	}
+	if u.Plan != nil {
+		// Stopped between its reading and its searches, it has none yet.
+		u.done(func() { u.Searches = append(u.Searches, u.Plan.searches(u.Searches)...) })
+	}
 	look(u.Searches)
 	if u.Plan == nil {
 		work.Go(func() {

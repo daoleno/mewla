@@ -143,6 +143,36 @@ func TestWhenAnUnfinishedRoundIsNotGoneOnWith(t *testing.T) {
 	}
 }
 
+func TestARoundStoppedBeforeItsSearchesLooksForItsTopics(t *testing.T) {
+	for name, searches := range map[string]any{
+		"right after its reading":  nil,
+		"by a Mewla before 0.5.41": []any{map[string]any{"found": true, "finds": []any{}}, map[string]any{}},
+	} {
+		r := newRig(t)
+		_ = r.Set(true)
+		ctx, stop := context.WithCancel(t.Context())
+		find := r.Find
+		r.Find = func(context.Context, string, string, string) (json.RawMessage, watch.Usage, error) {
+			stop()
+			return nil, watch.Usage{}, context.Canceled
+		}
+		r.look(ctx, nobodyWrote, time.UTC)
+		var round map[string]any
+		raw, err := os.ReadFile(r.Store.unfinishedPath())
+		if err != nil || json.Unmarshal(raw, &round) != nil || round["plan"] == nil {
+			t.Fatalf("%s: %s", name, raw)
+		}
+		round["searches"] = searches
+		raw, _ = json.Marshal(round)
+		_ = os.WriteFile(r.Store.unfinishedPath(), raw, 0o600)
+		r.Find = find
+		r.look(t.Context(), nobodyWrote, time.UTC)
+		if view, _ := r.View(); len(view.Rounds) != 1 || len(view.Rounds[0].Cards) == 0 || r.read.calls != 1 {
+			t.Errorf("%s: read %d times, %+v", name, r.read.calls, view)
+		}
+	}
+}
+
 func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 	// Said while the daemon was down and before anything was looked for, the topics are chosen anew; both readings are paid.
 	r := newRig(t)
