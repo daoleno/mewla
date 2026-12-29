@@ -5112,12 +5112,15 @@ func (w *Watcher) killOwnedSession(sessionID, turnID string, alwaysRest bool) er
 		if worker := w.GetWorker(sessionID); worker != nil && (worker.Hidden || !worker.Delegated) {
 			return fmt.Errorf("Session %s is %w", sessionID, ErrNotOwnedDelegatedWorker)
 		}
+		restarted := false
 		if turn.ProcessIdentity != "" {
-			if err := w.guardCompletedOwnedIdentity(sessionID, turn); err != nil {
+			restarted, err = w.guardCompletedOwnedIdentity(sessionID, turn)
+			if err != nil {
 				return err
 			}
 		}
-		if !reported || alwaysRest {
+		// What an agent did since it was started again is not the turn's.
+		if !reported || alwaysRest || restarted {
 			if err := w.sessionSettled(sessionID, time.Now().UTC()); err != nil {
 				return err
 			}
@@ -5130,29 +5133,34 @@ func (w *Watcher) killOwnedSession(sessionID, turnID string, alwaysRest bool) er
 // unless the current pane/process generation is proven. An unknown probe must
 // not skip the check: the process in that pane may have been respawned. A dead pane may still
 // be the same lifecycle when the recorded pane generation is present and matches.
-func (w *Watcher) guardCompletedOwnedIdentity(sessionID string, turn TurnSnapshot) error {
+// A process Mewla itself started in that Session after the turn (an agent that
+// ended and was started again) is the Worker's own: restarted is true for it.
+func (w *Watcher) guardCompletedOwnedIdentity(sessionID string, turn TurnSnapshot) (restarted bool, err error) {
 	identity, known, identityErr := w.completedTargetIdentity(sessionID)
 	if identityErr != nil {
-		return identityErr
+		return false, identityErr
 	}
 	paneGeneration := strings.TrimSpace(w.currentPaneGeneration(sessionID))
 	if known {
 		if !sameRecordedProcess(turn.ProcessIdentity, identity) {
-			return completedGenerationChanged(sessionID)
+			if !w.startedAgainByMewla(sessionID, identity.PanePID) {
+				return false, completedGenerationChanged(sessionID)
+			}
+			restarted = true
 		}
 		if turn.PaneGeneration == "" {
-			return nil
+			return restarted, nil
 		}
 		if paneGeneration == "" {
-			return fmt.Errorf("%w: completed Session %s pane generation is unproven", ErrOwnershipProbeUnavailable, sessionID)
+			return false, fmt.Errorf("%w: completed Session %s pane generation is unproven", ErrOwnershipProbeUnavailable, sessionID)
 		}
 		if paneGeneration != turn.PaneGeneration {
-			return completedGenerationChanged(sessionID)
+			return false, completedGenerationChanged(sessionID)
 		}
-		return nil
+		return restarted, nil
 	}
 	if turn.PaneGeneration != "" && paneGeneration != "" && paneGeneration == turn.PaneGeneration {
-		return nil
+		return false, nil
 	}
 	// Its program has exited (the session host recorded how) and nothing is
 	// starting it again: no process can have taken its place, so there is
@@ -5160,9 +5168,9 @@ func (w *Watcher) guardCompletedOwnedIdentity(sessionID string, turn TurnSnapsho
 	// restart's startup reconciliation failing on a Worker that died with
 	// the machine (12-01) until someone closed it by hand.
 	if _, alive, status := w.sessions().captureState(sessionID); !alive && status >= 0 && !w.agentRelaunch().holds(sessionID, "") {
-		return nil
+		return false, nil
 	}
-	return fmt.Errorf("%w: completed Session %s identity is unproven", ErrOwnershipProbeUnavailable, sessionID)
+	return false, fmt.Errorf("%w: completed Session %s identity is unproven", ErrOwnershipProbeUnavailable, sessionID)
 }
 
 // completedTargetIdentity reads the current pane/process identity for a

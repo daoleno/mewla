@@ -12,6 +12,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/workerproc"
 	"github.com/google/uuid"
 )
 
@@ -1160,8 +1161,52 @@ func (w *Watcher) replaceEndedSession(end AgentEnd, plan AgentRelaunchPlan) erro
 	if err != nil {
 		return err
 	}
+	w.noteStartedAgain(sessionID)
 	w.registerCreatedSession(sessionID, prepared.cwd, prepared.opts, supervisor.now().UTC())
 	return nil
+}
+
+// startedAgainRecord names the program Mewla started last in a Session whose
+// agent had ended, kept on the Session (sessionBackend.relaunchData). The
+// Worker's finished turn names the process before it; without this its close
+// takes Mewla's own restart for a stranger in its place, and refuses for good
+// (rw-e33b5fb07eb0c59bd8, 12-27).
+type startedAgainRecord struct {
+	PID   int    `json:"pid"`
+	Start string `json:"start"`
+}
+
+func (w *Watcher) noteStartedAgain(sessionID string) {
+	pid, err := w.sessions().processRoot(sessionID)
+	if err != nil {
+		return // it ended at once: the next restart says who runs then
+	}
+	start, ok := workerproc.StartToken(pid)
+	if !ok {
+		return
+	}
+	raw, err := json.Marshal(startedAgainRecord{PID: pid, Start: start})
+	if err == nil {
+		err = w.sessions().setRelaunchData(sessionID, hostDataStartedAgain, string(raw))
+	}
+	if err != nil {
+		logger.Warn("agent relaunch cannot keep which program it started", applog.Err(err), applog.Session(sessionID))
+	}
+}
+
+// startedAgainByMewla says the Session's program, pid, is the one Mewla
+// started there last after its agent had ended.
+func (w *Watcher) startedAgainByMewla(sessionID string, pid int) bool {
+	raw, err := w.sessions().relaunchData(sessionID, hostDataStartedAgain)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return false
+	}
+	var record startedAgainRecord
+	if json.Unmarshal([]byte(raw), &record) != nil || record.PID != pid || record.Start == "" {
+		return false
+	}
+	start, ok := workerproc.StartToken(pid)
+	return ok && start == record.Start
 }
 
 // restartingLine is the line while the agent is about to start again:

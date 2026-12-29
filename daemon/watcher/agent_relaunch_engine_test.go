@@ -1101,3 +1101,65 @@ func TestHostAgentRelaunchWaitsForItsControlServer(t *testing.T) {
 		t.Fatalf("record = %+v", records[0])
 	}
 }
+
+// A Worker that is done and whose agent then ended and was started again by
+// Mewla is closed like any other, once it rests; a program Mewla did not start
+// in its place stays protected. (rw-e33b5fb07eb0c59bd8: started again two days
+// after its last turn, its close was refused on every Work's change.)
+func TestHostAgentStartedAgainAfterItsLastTurnCanBeClosed(t *testing.T) {
+	h := newHostHarness(t)
+	ledger := &relaunchLedger{}
+	h.w.SetTurnLedger(ledger)
+	id, pid := startDelegatedAgent(t, h)
+	before, err := h.w.resolveTargetProcessIdentity(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger.mu.Lock()
+	ledger.hasTurn = true
+	ledger.turn = TurnSnapshot{SessionID: id, TurnID: "turn:last", Status: TurnDone, SignalProtocol: true,
+		ProcessIdentity: delegatedTurnIdentity(before), PaneGeneration: h.w.currentPaneGeneration(id)}
+	ledger.plan = AgentRelaunchPlan{Action: AgentEndRelaunch, WorkID: "work-1", Name: "Relaunchee",
+		Command: "echo back; exec sleep 301", Conversation: "conv-1", Attempt: 1}
+	ledger.mu.Unlock()
+	killAgent(t, h.w, id, pid)
+	h.w.poll()
+	waitForHostInfo(t, h.w, id, func(info hostInfo) bool { return info.Alive && info.PID != pid })
+	waitUntil(t, 10*time.Second, "relaunch record", func() bool {
+		_, records, _, _ := ledger.snapshot()
+		return len(records) == 1
+	})
+	waitUntil(t, 10*time.Second, "the new agent's screen", func() bool {
+		screen, _, _ := h.w.sessions().captureState(id)
+		return strings.Contains(screen, "back")
+	})
+	h.w.poll()
+
+	kept, err := h.w.sessions().relaunchData(id, hostDataStartedAgain)
+	if err != nil || kept == "" {
+		t.Fatalf("which program was started again = %q, %v", kept, err)
+	}
+	for name, other := range map[string]string{"no record": "", "another program": `{"pid":1,"start":"1"}`} {
+		if err := h.w.sessions().setRelaunchData(id, hostDataStartedAgain, other); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.w.KillCompletedSession(id, "turn:last"); !errors.Is(err, ErrCompletedSessionGenerationChanged) {
+			t.Fatalf("%s: err = %v, want the program protected", name, err)
+		}
+	}
+	if err := h.w.sessions().setRelaunchData(id, hostDataStartedAgain, kept); err != nil {
+		t.Fatal(err)
+	}
+
+	h.w.SetProviderActivityProbe(staticProviderProbe{ProviderActivityObservation{ProbeState: ProbeStateOK, Status: "running"}})
+	if err := h.w.KillCompletedSession(id, "turn:last"); !errors.Is(err, ErrSessionNotIdle) {
+		t.Fatalf("an agent at work after its restart: err = %v, want ErrSessionNotIdle", err)
+	}
+	h.w.SetProviderActivityProbe(staticProviderProbe{ProviderActivityObservation{ProbeState: ProbeStateOK, Status: "completed", SettledAt: time.Now().Add(-time.Hour)}})
+	if err := h.w.KillCompletedSession(id, "turn:last"); err != nil {
+		t.Fatalf("the restarted agent's Session cannot be closed: %v", err)
+	}
+	if presence, err := h.w.ProbeSession(id); err != nil || presence != SessionPresenceAbsent {
+		t.Fatalf("after the close: %v, %v", presence, err)
+	}
+}

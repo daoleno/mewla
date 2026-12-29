@@ -72,6 +72,7 @@ const (
 	hostDataAgentEnd        = "agent-end"
 	hostDataDelegatedPrompt = "delegated-prompt"
 	hostDataConversation    = "conversation"
+	hostDataStartedAgain    = "started-again"
 	hostDefaultCols         = 200
 	hostDefaultRows         = 50
 	hostCallTimeout         = 10 * time.Second
