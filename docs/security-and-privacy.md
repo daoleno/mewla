@@ -632,7 +632,8 @@ and only one of them can use the web.
   you stays.
 - **When it runs:** by itself before you usually start, before 12:00 and before
   18:00, and when you ask for more. After a round it waits until you have been
-  there: a touch in the app, the app opened on a phone, or words to Brain. The
+  there: the app opened on a phone or come back to in a browser, the mouse moved
+  over it, the Feed opened, or words to Brain. The
   app tells your computer that you are there, at most once a minute, and it
   keeps the time of the last such moment beside the cards. Nothing of it leaves the computer.
 - **Off means off:** no round starts, and one that is running stops.
