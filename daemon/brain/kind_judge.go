@@ -129,6 +129,7 @@ func (s *Service) judgeKinds(ctx context.Context) (int, error) {
 	if len(batch) == 0 {
 		return 0, nil
 	}
+	running := ctx
 	ctx, cancel := context.WithTimeout(ctx, kindJudgeTimeout)
 	defer cancel()
 	raw, _, err := ask(ctx, kindInstructions, kindBrief(batch), kindSchema)
@@ -148,6 +149,9 @@ func (s *Service) judgeKinds(ctx context.Context) (int, error) {
 		err = s.store.applyWorkKinds(kinds, unanswered)
 	}
 	if err != nil {
+		if running.Err() != nil {
+			return 0, err // the daemon stopping is no failure of the model's
+		}
 		s.kinds.failed(s.store, s.nowUTC())
 		return 0, err
 	}

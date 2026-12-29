@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,15 +45,14 @@ const (
 	// Reports alone move a running Work's ring at most every progressMinGap:
 	// 42% of 11-19's 1248 judgments came under 5 minutes after the same Work's
 	// last one, and the day's limit then left late Work unjudged.
-	progressMinGap     = 10 * time.Minute
-	progressTick       = 10 * time.Second
-	progressTimeout    = 2 * time.Minute
-	progressRetryAfter = 10 * time.Minute
-	// A judgment that keeps failing waits twice as long each time, up to
-	// progressRetryMax: every attempt may be a paid call (a model that
+	progressMinGap  = 10 * time.Minute
+	progressTick    = 10 * time.Second
+	progressTimeout = 2 * time.Minute
+	// A judgment that keeps failing waits twice as long each time
+	// (judge_retry.go): every attempt may be a paid call (a model that
 	// answered with no usable verdict), and a Work left alone for weeks
 	// was asked 144 times a day.
-	progressRetryMax   = 24 * time.Hour
+	progressRetryAfter = 10 * time.Minute
 	progressReportsMax = 12
 	// Brain's disposition of each Work is read every progressChangedEvery-th
 	// tick; a closed Work while its row was written within progressClosedWindow.
@@ -81,6 +81,10 @@ type progressPending struct {
 	// reread: nothing new happened, only what is shown was written the older
 	// way (rereadOpen, rereadClosed). It waits until no news does.
 	reread int
+	// news is when something new last came (a report, a turn ending, Brain
+	// moving the Work), as against evidence queued again. A failed judgment
+	// waits less for it.
+	news time.Time
 }
 
 const (
@@ -94,14 +98,15 @@ type progressJudge struct {
 	pending map[string]progressPending
 	lastRun map[string]time.Time
 	turns   map[string]string
-	failed  judgeFailures
+	// failed is the judgments that failed, kept over restarts.
+	failed judgeRetry
 	// unread are the Works whose Worker's words could not be read
 	// (worker_idle_notice.go).
 	unread judgeFailures
 	// acceptanceAsk is the model the acceptance read asks (acceptance.go);
-	// acceptanceFailed is when each claim's read last failed.
+	// acceptanceFailed is its failed reads, kept over restarts.
 	acceptanceAsk    ProgressAskFunc
-	acceptanceFailed judgeFailures
+	acceptanceFailed judgeRetry
 	wake             chan struct{}
 	loading          func(link WorkTranscriptLink) (work.CodexConversation, error)
 	inFlight         bool
@@ -159,6 +164,12 @@ func (s *Service) noteProgressFact(fact watcher.TurnFact, reported bool) {
 
 // requestProgress marks a Work as having new evidence from the turn turnID.
 func (s *Service) requestProgress(workID, turnID string, turnEnd bool) {
+	s.queueProgress(workID, turnID, turnEnd, true)
+}
+
+// queueProgress queues a Work for judgment. news says its evidence just came,
+// and is not only still unjudged.
+func (s *Service) queueProgress(workID, turnID string, turnEnd, news bool) {
 	p := &s.progress
 	p.mu.Lock()
 	if p.ask == nil {
@@ -177,6 +188,9 @@ func (s *Service) requestProgress(workID, turnID string, turnEnd bool) {
 		pending.first = now
 	}
 	pending.latest, pending.reread = now, 0
+	if news {
+		pending.news = now
+	}
 	newTurn := turnID != "" && p.turns[workID] != "" && p.turns[workID] != turnID
 	if turnID != "" {
 		p.turns[workID] = turnID
@@ -311,7 +325,7 @@ func (s *Service) requestChanged() {
 		}
 		// Evidence seen before a restart and not yet judged is still evidence: a restart drops the queue, not it.
 		if due {
-			s.requestProgress(item.ID, "", fresh)
+			s.queueProgress(item.ID, "", fresh, seen.Brain != key)
 			if old && seen == judged && seen.Brain == key {
 				s.rereadProgress(item)
 			}
@@ -379,13 +393,16 @@ func (s *Service) nextProgressDue() string {
 		if !settled {
 			continue
 		}
-		if p.failed.waiting(workID, now) {
+		if p.failed.holds(workID, pending.news, now) {
 			continue
 		}
 		if last, ok := p.lastRun[workID]; ok && !pending.fresh && now.Sub(last) < progressMinGap {
 			continue
 		}
-		if due == "" || pending.reread < p.pending[due].reread {
+		// Among equals, the one that failed least, so one Work that cannot be
+		// judged does not stand in the others' way.
+		if due == "" || cmp.Or(cmp.Compare(pending.reread, p.pending[due].reread),
+			cmp.Compare(p.failed.Works[workID].Count, p.failed.Works[due].Count)) < 0 {
 			due = workID
 		}
 	}
@@ -478,6 +495,7 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 	p.mu.Lock()
 	ask := p.ask
 	p.mu.Unlock()
+	running := ctx
 	item, ok := s.workByID(workID)
 	// A closed Work is judged only for its row: how it ended. Its checklist stays as it closed.
 	if !ok || item.Status == WorkCancelled || ask == nil {
@@ -555,13 +573,19 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		} else {
 			logger.Warn("Work progress judge failed", applog.Work(workID), applog.Err(err))
 		}
-		p.mu.Lock()
-		p.failed = p.failed.note(workID, s.nowUTC())
-		p.mu.Unlock()
+		// The daemon stopping is no failure of the model's.
+		if running.Err() == nil {
+			p.mu.Lock()
+			p.failed.fail(workID, s.nowUTC())
+			s.store.saveJudgeRetry(progressOfWorks, p.failed)
+			p.mu.Unlock()
+		}
 		return
 	}
 	p.mu.Lock()
-	delete(p.failed, workID)
+	if p.failed.succeed(workID) {
+		s.store.saveJudgeRetry(progressOfWorks, p.failed)
+	}
 	p.mu.Unlock()
 	if cost > 0 {
 		logger.Debug("Work progress judged", applog.Work(workID), "cost_usd", cost)
@@ -1312,9 +1336,7 @@ type judgeFailure struct {
 	Count int       `json:"count"`
 }
 
-// judgeFailures holds the judgments that failed, by Work or claim. The
-// progress and acceptance judges hold it in memory, so a restart tries each
-// once more; the closure judge's is kept (judge_retry.go).
+// judgeFailures holds the judgments that failed, by Work or claim.
 type judgeFailures map[string]judgeFailure
 
 // note records a failed judgment of key at now.
@@ -1327,23 +1349,15 @@ func (f judgeFailures) note(key string, now time.Time) judgeFailures {
 	return f
 }
 
-// waiting says key failed and its retry is not due at now.
-func (f judgeFailures) waiting(key string, now time.Time) bool {
-	return f.waitingUpTo(key, now, progressRetryMax)
-}
-
-// waitingUpTo is waiting for a judge whose longest wait is longest.
+// waitingUpTo says key failed and its retry is not due at now, for a judge
+// whose longest wait is longest.
 func (f judgeFailures) waitingUpTo(key string, now time.Time, longest time.Duration) bool {
 	failure, ok := f[key]
 	return ok && now.Sub(failure.At) < retryWait(failure.Count, longest)
 }
 
-// progressRetryWait is the wait after failures failed judgments in a row:
-// progressRetryAfter, doubling, at most progressRetryMax.
-func progressRetryWait(failures int) time.Duration {
-	return retryWait(failures, progressRetryMax)
-}
-
+// retryWait is the wait after failures failed judgments in a row:
+// progressRetryAfter, doubling, at most longest.
 func retryWait(failures int, longest time.Duration) time.Duration {
 	wait := progressRetryAfter
 	for i := 1; i < failures && wait < longest; i++ {

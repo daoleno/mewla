@@ -1,12 +1,13 @@
 package brain
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -265,7 +266,8 @@ func (s *Service) SetAcceptanceAsker(ask ProgressAskFunc) {
 }
 
 // requestAcceptance reads, one at a time, each claim not read yet. A read that
-// failed waits progressRetryWait before it is tried again.
+// failed waits longer each time (judge_retry.go); a claim is only read within
+// its window, so a route down longer than that leaves it unread.
 func (s *Service) requestAcceptance(ctx context.Context) {
 	p := &s.progress
 	p.mu.Lock()
@@ -279,29 +281,39 @@ func (s *Service) requestAcceptance(ctx context.Context) {
 	if err != nil {
 		logger.Warn("acceptance claims not read", applog.Err(err))
 	}
+	// Those that failed least go first, so one that cannot be read does not
+	// stand in the others' way.
+	p.mu.Lock()
+	slices.SortStableFunc(claims, func(a, b acceptanceClaim) int {
+		return cmp.Compare(p.acceptanceFailed.Works[a.Key].Count, p.acceptanceFailed.Works[b.Key].Count)
+	})
+	p.mu.Unlock()
 	// A few per pass: the progress judgments share this loop.
-	if len(claims) > acceptancePerPass {
-		claims = claims[:acceptancePerPass]
-	}
+	read := 0
 	for _, claim := range claims {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || read == acceptancePerPass {
 			return
 		}
 		p.mu.Lock()
-		waiting := p.acceptanceFailed.waiting(claim.Key, now)
+		held := p.acceptanceFailed.holds(claim.Key, claim.At, now)
 		p.mu.Unlock()
-		if waiting {
+		if held {
 			continue
 		}
+		read++
 		err := s.judgeAcceptance(ctx, ask, claim)
+		if err != nil && ctx.Err() != nil {
+			return // the daemon stopping is no failure of the model's
+		}
 		p.mu.Lock()
 		if err != nil {
-			p.acceptanceFailed = p.acceptanceFailed.note(claim.Key, s.nowUTC())
-		} else {
-			delete(p.acceptanceFailed, claim.Key)
+			p.acceptanceFailed.fail(claim.Key, s.nowUTC())
+			s.store.saveJudgeRetry(acceptanceReads, p.acceptanceFailed)
+		} else if p.acceptanceFailed.succeed(claim.Key) {
+			s.store.saveJudgeRetry(acceptanceReads, p.acceptanceFailed)
 		}
 		p.mu.Unlock()
-		if err != nil && !errors.Is(err, context.Canceled) {
+		if err != nil {
 			logger.Warn("acceptance read failed", applog.Work(claim.WorkID), applog.Err(err))
 		}
 	}

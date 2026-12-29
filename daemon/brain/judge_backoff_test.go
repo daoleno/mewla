@@ -189,6 +189,7 @@ func (f *progressJudgeFixture) restart(t *testing.T) {
 	next := newTestService(t, f.store, nil, nil)
 	next.SetProgressAsker(f.model.ask)
 	next.now = f.service.now
+	next.progress.loading = f.service.progress.loading
 	f.service = next
 }
 

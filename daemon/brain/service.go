@@ -814,6 +814,8 @@ func NewService(store *Store, watcher Watcher, execs *work.ExecutorConfig) *Serv
 	if store != nil {
 		service.settle.restore(store.loadJudgeRetry(closureJudge))
 		service.kinds.retry = store.loadJudgeRetry(kindsJudge)
+		service.progress.failed = store.loadJudgeRetry(progressOfWorks)
+		service.progress.acceptanceFailed = store.loadJudgeRetry(acceptanceReads)
 	}
 	return service
 }
