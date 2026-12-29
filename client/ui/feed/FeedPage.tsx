@@ -100,8 +100,11 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   let list: ListRef | undefined;
   // What stands on top is looked at once the page is; what comes while it is open too.
   effect(() => {
-    const fresh = feed()?.rounds.filter((round) => !round.seen && !round.cards.some((card) => waiting().has(card.id))) ?? [];
-    if (lifecycle() === "active" && props.onTop()) untracked(() => fresh.forEach(sawRound));
+    const fresh = () => feed()?.rounds.filter((round) => !round.seen && !round.cards.some((card) => waiting().has(card.id))) ?? [];
+    if (!fresh().length || lifecycle() !== "active" || !props.onTop()) return;
+    // Once what came is sorted into what stands there and what waits.
+    const soon = setTimeout(() => untracked(fresh).forEach(sawRound), 0);
+    return () => clearTimeout(soon);
   });
   // Opened over a message about a card, or again while nothing newer stands on top: there, not at the start.
   const top = () => untracked(feed)?.rounds[0]?.id ?? "";
