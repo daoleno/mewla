@@ -1395,25 +1395,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return worker.Name
 	}
 	displayService.SetNames(workerName)
-	// A display (and the browser window on it) Mewla closes, because nobody
-	// used it for an hour or another agent needed it, is told to the person;
-	// the Worker hears it with its next result.
-	screenClosed := func(worker, name, why string) {
-		browserManager.Forget(worker)
-		if why == vdisplay.WhyDone {
-			// The person closed a page left for them: nobody to tell.
-			displayLogger.Info("closed the window left for the person", applog.Session(worker), slog.String("reason", why))
-			return
-		}
-		who := strings.TrimSpace(name)
-		if who == "" {
-			who = "An agent"
-		}
-		displayLogger.Info("closed the display and browser window of an agent", applog.Session(worker), slog.String("agent", who), slog.String("reason", why))
-		if err := pusher.NotifyWorkerNote(worker, "Screen", who+"'s browser window closed: "+why+"."); err != nil && !errors.Is(err, push.ErrNoRegistration) {
-			displayLogger.Warn("could not tell the person the display closed", applog.Err(err), applog.Session(worker))
-		}
-	}
+	// A display (and the browser window on it) Mewla closes because another
+	// agent needed it is told to the person; one nobody used for an hour goes
+	// into the Work's record only.
+	screenClosed := windowClosed{forget: browserManager.Forget, record: brainService.RecordWindowClosed, notify: pusher.NotifyWorkerNote, logger: displayLogger}.tell
 	displayService.SetIdleClose(displayIdleClose(), screenClosed)
 	// When every display is taken, one whose Worker's turn ended may be given to another agent.
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })

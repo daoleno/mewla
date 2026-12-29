@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.38",
+      "date": "2026-12-29",
+      "highlights": [],
+      "fixes": [
+        "Your phone no longer rings when Mewla closes a browser window nobody used."
+      ]
+    },
+    {
       "version": "0.5.37",
       "date": "2026-12-29",
       "highlights": [],
