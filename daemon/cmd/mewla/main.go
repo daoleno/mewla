@@ -3757,7 +3757,7 @@ func runPair(cfg pairConfig, stderr io.Writer) error {
 		return err
 	}
 	phoneAddress := strings.TrimSpace(cfg.endpoint)
-	links, err := buildPairingLinks(entries, phoneAddress, pairingInfo.DaemonPublicKey, pairing)
+	links, err := buildPairingLinks(entries, phoneAddress, pairingInfo.DaemonPublicKey, transportPinFor(stateDir), pairing)
 	if err != nil {
 		return fmt.Errorf("build pairing links: %w", err)
 	}
@@ -3903,7 +3903,7 @@ func parseDaemonConfig(args []string, stderr io.Writer) (daemonConfig, error) {
 
 	cfg := daemonConfig{}
 	fs.StringVar(&cfg.addr, "addr", "127.0.0.1:9876", "listen on host:port")
-	fs.BoolVar(&cfg.lan, "lan", false, "listen on all networks (plain HTTP; trusted networks only)")
+	fs.BoolVar(&cfg.lan, "lan", false, "listen on all networks (the app encrypts; trusted networks only)")
 	fs.BoolVar(&cfg.loopbackOnly, "loopback-only", false, "reachable from this computer only: no TLS listeners on Wi-Fi/LAN or Tailscale addresses (test daemons)")
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon identity and trusted devices")
 	bindRelayConfigFlags(fs, &cfg.linkConfigPath, "Mewla Relay config (default: <state-dir>/relay.json when present)")
@@ -3996,7 +3996,7 @@ Agents and tools
   gc           What a Session holds and what Mewla collected; why, keep, release, restore
 
 Flags
-  -lan                  listen on all networks (plain HTTP; trusted networks only)
+  -lan                  listen on all networks (the app encrypts; trusted networks only)
   -addr host:port       listen on host:port instead of 127.0.0.1:9876
   -loopback-only        reachable from this computer only: no TLS listeners on Wi-Fi/LAN or Tailscale (test daemons)
   -state-dir dir        state directory (default ~/.mewla)

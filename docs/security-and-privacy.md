@@ -25,8 +25,9 @@ The daemon signs a challenge the app picks for each pairing, device check and
 connection, so a recorded answer proves nothing. A device signature also names
 the host it was made for, checked against TLS the daemon terminates (Mewla
 Relay, the hosted address) or the `Host` a tunnel keeps (Cloudflare Tunnel,
-`tailscale serve`); a plain listener (`--lan`, a Tailscale IP, loopback) or a
-proxy that rewrites `Host` loses that check.
+`tailscale serve`). At a `--lan` or Tailscale address the app names the
+computer's transport key instead, once it knows it. A plain connection there
+or on loopback, or a proxy that rewrites `Host`, loses that check.
 
 There is no long-lived shared secret and no admin role: every paired device can list and
 revoke devices, including itself.
@@ -176,8 +177,13 @@ See [Agents in your browser](your-browser.md).
 ## What to expose
 
 - By default the daemon listens on `127.0.0.1:9876`, this computer only.
-- `mewla --lan` serves plain HTTP on every IPv4 interface: trusted networks
-  only, and firewall port `9876`.
+- `mewla --lan` listens on every IPv4 interface: trusted networks only, and
+  firewall port `9876`. The app encrypts there: its port takes TLS 1.3 with the
+  computer's own transport key, which the pairing code names and the app pins.
+  A phone paired before learns the key from the computer, proved with its
+  signature, and then uses only the encrypted connection. Still plain HTTP: an
+  app from before this, a computer with a Mewla older than 0.4.27, and an
+  `http://` address behind a proxy of your own.
 - Tailscale keeps traffic inside your tailnet and its rules.
 - An HTTPS tunnel or proxy exposes the daemon per that service's settings.
   Only `/health` answers without a pairing code or device signature.

@@ -195,6 +195,14 @@ final class LiveStore {
     WidgetCenter.shared.reloadAllTimelines()
   }
 
+  /// Whether the widgets fetch from an address of their own.
+  func widgetFetches() -> Bool {
+    guard let url = MewlaLiveShared.widgetConfigURL, let data = try? Data(contentsOf: url),
+      let config = try? JSONDecoder().decode([String: String].self, from: data)
+    else { return false }
+    return config["mode"] == "fetch"
+  }
+
   func clearWidget() {
     if let url = MewlaLiveShared.widgetConfigURL { try? FileManager.default.removeItem(at: url) }
     removeRevokedMarker()

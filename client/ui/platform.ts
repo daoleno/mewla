@@ -20,6 +20,8 @@ const secureInStorage: KeyValueStore = {
 const linkTunnels: LinkTunnels = {
   start: async (key, host_, port, pin, mode) => (await host.call("link.start", { key, host: host_, port, pin, mode })) as { port: number; rttMs: number },
   stop: async (key) => void (await host.call("link.stop", { key })),
+  // The Android host's; an older one has no such call and the peek fails as unknown (addressPin.ts then asks no more).
+  ...(device.os === "android" ? { peek: async (host_: string, port: number) => ((await host.call("link.peek", { host: host_, port })) as { pin: string }).pin } : {}),
   events: async (key) => ((await host.call("link.events", { key })) as string[] | null) ?? [],
 };
 

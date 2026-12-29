@@ -1330,6 +1330,28 @@ func VerifyLinkRouteSignature(publicKeyHex string, payload []byte, signatureHex 
 	return ed25519.Verify(ed25519.PublicKey(publicKey), linkRouteSignaturePayload(payload), signature)
 }
 
+// CreateTransportKeySignature signs this computer's transport key for a paired
+// app (link.TransportKeyBindingPayload) with the daemon identity the app pinned.
+func (m *Manager) CreateTransportKeySignature(payload []byte) string {
+	return hex.EncodeToString(ed25519.Sign(m.privateKey, transportKeySignaturePayload(payload)))
+}
+
+func VerifyTransportKeySignature(publicKeyHex string, payload []byte, signatureHex string) bool {
+	publicKey, err := decodeFixedHex(publicKeyHex, ed25519.PublicKeySize)
+	if err != nil {
+		return false
+	}
+	signature, err := decodeFixedHex(signatureHex, ed25519.SignatureSize)
+	if err != nil {
+		return false
+	}
+	return ed25519.Verify(ed25519.PublicKey(publicKey), transportKeySignaturePayload(payload), signature)
+}
+
+func transportKeySignaturePayload(payload []byte) []byte {
+	return append([]byte("mewla-transport-key-v1\x00"), payload...)
+}
+
 func linkRouteSignaturePayload(payload []byte) []byte {
 	const domain = "mewla-link-route-v1\x00"
 	signed := make([]byte, 0, len(domain)+len(payload))

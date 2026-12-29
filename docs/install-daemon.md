@@ -29,7 +29,7 @@ progress bar.
 
 | Flag | Variable | Effect |
 | --- | --- | --- |
-| `--version <tag>` | `MEWLA_VERSION=v0.5.33` | Install this release tag, beta included |
+| `--version <tag>` | `MEWLA_VERSION=v0.5.34` | Install this release tag, beta included |
 | `--install-dir DIR` | `MEWLA_INSTALL_DIR` | Install into this user-owned directory |
 | `--no-path-update` | `MEWLA_NO_PATH_UPDATE=1` | Do not edit your shell profile |
 | `--no-telemetry` | `MEWLA_NO_TELEMETRY=1` | Turn [usage counts](security-and-privacy.md#usage-counts) off before Mewla first starts |
@@ -141,7 +141,7 @@ it again skips finished steps.
 
 | Flag | Effect |
 | --- | --- |
-| `-lan` | Skip sign-in; pair over the local network (plain HTTP, trusted networks only) |
+| `-lan` | Skip sign-in; pair over the local network (the app encrypts; trusted networks only) |
 | `-address https://…` | Pair through an address you set up yourself |
 | `-name <word>` | Word for this computer's address |
 | `-no-wait` | Print the code and return |

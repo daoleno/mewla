@@ -13,6 +13,11 @@ export function verifyLinkRouteSignature(input: { daemonPublicKey: string; bindi
   return verifyDomainSignature("mewla-link-route-v1\u0000", input.daemonPublicKey, input.bindingPayload, input.signatureHex);
 }
 
+/** The daemon key's signature over its transport key (daemon/link TransportKeyBindingPayload, the `transport_key` message). */
+export function verifyTransportKeySignature(input: { daemonPublicKey: string; bindingPayload: Uint8Array; signatureHex: string }): boolean {
+  return verifyDomainSignature("mewla-transport-key-v1\u0000", input.daemonPublicKey, input.bindingPayload, input.signatureHex);
+}
+
 function verifyDomainSignature(
   domainText: string,
   daemonPublicKey: string,

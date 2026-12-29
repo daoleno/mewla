@@ -1,7 +1,10 @@
 import { platform } from "./platform";
+import { directKind } from "./link/directAddresses";
 import {
   mergeStoredServer,
+  normalizeServerURL,
   normalizeStoredServers,
+  plainAddress,
   type StoredServer,
   type StoredServerInput,
   type StoredTransportCandidate,
@@ -73,10 +76,20 @@ export function updateServer(
     const servers = await getServers();
     const existing = servers.find((server) => server.id === serverId);
     if (!existing) return null;
-    const next = mergeStoredServer({ ...existing, ...change }, servers, createServerId);
+    const input = { ...existing, ...change };
+    // A pairing moved by hand to a name keeps no transport key: a proxy may answer there. The computer tells it again
+    // once connected, and it is kept where it works (core/link/addressPin.ts).
+    if (existing.transportKind !== "link" && change.url && !change.transportPin && normalizeServerURL(change.url) !== existing.url && !movedToNetworkAddress(change.url)) input.transportPin = undefined;
+    const next = mergeStoredServer(input, servers, createServerId);
     await store().setItem(SERVER_KEYS.servers, JSON.stringify(next.servers));
     return next.server;
   });
+}
+
+/** An address of a private network, which mewla there answers itself. */
+function movedToNetworkAddress(url: string): boolean {
+  const host = plainAddress(normalizeServerURL(url))?.host;
+  return Boolean(host && directKind(host));
 }
 
 export function removeServer(serverId: string): Promise<void> {

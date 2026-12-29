@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	payloadParam     = "p"
-	payloadVersion   = 1
-	publicKeyBytes   = 32
-	tokenBytes       = 32
-	defaultSocketDir = "/ws"
+	payloadParam      = "p"
+	payloadVersion    = 1
+	publicKeyBytes    = 32
+	tokenBytes        = 32
+	transportPinBytes = 32
+	defaultSocketDir  = "/ws"
 )
 
 // NormalizeEndpoint turns an http(s) or ws(s) address into the daemon
@@ -71,6 +72,20 @@ func ConnectLink(serverURL, daemonPublicKeyHex, tokenHex, name string) (string, 
 		link += "&" + url.Values{"n": {name}}.Encode()
 	}
 	return link, nil
+}
+
+// WithTransportPin adds to a connect link the SHA-256 of this computer's
+// transport key (s=, base64url), for an address this computer itself listens
+// on: its port takes TLS with that key beside plain HTTP, so a phone that
+// knows the key encrypts from the first request on. It stands beside the
+// payload, which older apps take only at its exact length; they and browsers
+// pass over it.
+func WithTransportPin(link, transportPinHex string) string {
+	pin, err := hex.DecodeString(strings.TrimSpace(transportPinHex))
+	if err != nil || len(pin) != transportPinBytes || !strings.Contains(link, "?") {
+		return link
+	}
+	return link + "&s=" + base64.RawURLEncoding.EncodeToString(pin)
 }
 
 // EncodePayload packs the version, server URL, public key and token.

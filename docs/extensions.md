@@ -342,8 +342,8 @@ The phone briefly listens only on its own loopback addresses, on the port
 chosen by `gws`. It checks a random value unique to this sign-in and sends
 the code and granted scopes over the existing connection to your paired
 computer. No hosted OAuth callback receives the code. If you use Mewla
-Relay it forwards encrypted traffic it cannot read. On a direct plain HTTP
-connection use a trusted network. Only `gws` exchanges the code with Google
+Relay it forwards encrypted traffic it cannot read. At a Wi-Fi/LAN address the
+app encrypts too, once it knows the computer's key; use a trusted network. Only `gws` exchanges the code with Google
 and saves the tokens on your computer, each account in its own directory
 (the first one in `gws`'s own, later ones under `~/.mewla/cli/gws/accounts/`).
 

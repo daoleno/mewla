@@ -4,8 +4,9 @@ import { changePhone } from "../../core/phone/api";
 import { phoneLinkTarget, sameTarget, type PhoneLinkTarget } from "../../core/phone/link";
 import { phoneAgentWorking, phoneRowValue } from "../../core/phone/setup";
 import { parsePhoneStatus, type PhoneStatus } from "../../core/phone/status";
+import { addressSettled } from "../../core/link/addressPin";
 import { serverURLNow } from "../../core/link/pinnedTransport";
-import { current, ready, transportPath } from "../session";
+import { addressesAsked, current, ready, transportPath } from "../session";
 
 /**
  * Phone use: an agent on the current computer drives this phone. Android's GitHub APK only: the
@@ -116,6 +117,8 @@ export function startPhoneUse(): void {
     // keeps it through the app's moves; only a host from before that rides the app's tunnel, told again on a new path.
     transportPath();
     const server = current();
+    addressesAsked();
+    if (server && !addressSettled(server)) return;
     const target = server ? phoneLinkTarget(server, serverURLNow(server)) : null;
     untracked(() => {
       if (told !== undefined && sameTarget(told, target)) return;

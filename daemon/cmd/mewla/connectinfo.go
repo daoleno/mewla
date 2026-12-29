@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/addressbook"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/computers"
+	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/pairlink"
 	"github.com/daoleno/mewla/daemon/remote"
 	"github.com/daoleno/mewla/daemon/server"
@@ -164,11 +166,14 @@ func shortBrowserLink(origin, tokenHex string) string {
 
 // buildPairingLinks puts phoneAddress (or the best phone address in the book)
 // in the phone QR, and adds a browser link for this computer and for every
-// HTTPS address, where the daemon serves the web UI.
+// HTTPS address, where the daemon serves the web UI. A phone link to an
+// address this computer listens on itself carries transportPin, its transport
+// key, so the phone encrypts from the first request on.
 func buildPairingLinks(
 	entries []addressbook.Entry,
 	phoneAddress string,
 	daemonPublicKey string,
+	transportPin string,
 	pairing auth.PairingToken,
 ) (pairingLinks, error) {
 	links := pairingLinks{expiresAt: pairing.ExpiresAt}
@@ -184,6 +189,9 @@ func buildPairingLinks(
 		}
 		links.phoneAddress = strings.TrimRight(phoneAddress, "/")
 		links.phoneLink = offers[0].ConnectLink
+		if ownPlainAddress(entries, phoneAddress) {
+			links.phoneLink = pairlink.WithTransportPin(links.phoneLink, transportPin)
+		}
 	}
 	for _, entry := range rankedPhoneAddresses(entries) {
 		if classifyAddress(entry.URL) != kindLAN {
@@ -194,6 +202,9 @@ func buildPairingLinks(
 			return links, err
 		}
 		links.wifiAddress, links.wifiLink = strings.TrimRight(entry.URL, "/"), offers[0].ConnectLink
+		if ownPlainAddress(entries, entry.URL) {
+			links.wifiLink = pairlink.WithTransportPin(links.wifiLink, transportPin)
+		}
 		break
 	}
 	var localSeen time.Time
@@ -223,6 +234,33 @@ func buildPairingLinks(
 		}
 	}
 	return links, nil
+}
+
+// ownPlainAddress says whether address is an http:// address on a network this
+// computer found on itself and listens on, so its own port answers there, which
+// takes TLS too. One the person added may be a proxy's, which would not.
+func ownPlainAddress(entries []addressbook.Entry, address string) bool {
+	normalized, err := addressbook.Normalize(address)
+	if err != nil || !strings.HasPrefix(normalized, "http://") || classifyAddress(normalized) == kindThisComputer {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.Source == addressbook.SourceDiscovered && entry.URL == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+// transportPinFor is this computer's transport key as a pairing link names it,
+// or none when it cannot be read: the phone then learns it once connected.
+func transportPinFor(stateDir string) string {
+	identity, err := link.LoadOrCreateTransportIdentity(stateDir, nil)
+	if err != nil {
+		logger.Warn("could not read the transport key for the pairing code", applog.Err(err))
+		return ""
+	}
+	return identity.SPKISHA256
 }
 
 // buildWebPairingURL carries the connect link in the URL fragment, which
@@ -418,7 +456,7 @@ func printFirstDevicePairing(w io.Writer, manager *auth.Manager, book *addressbo
 	if err != nil {
 		return false, err
 	}
-	links, err := buildPairingLinks(entries, "", manager.PublicKeyHex(), token)
+	links, err := buildPairingLinks(entries, "", manager.PublicKeyHex(), transportPinFor(manager.StorageDir()), token)
 	if err != nil {
 		return false, err
 	}

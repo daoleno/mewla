@@ -2,8 +2,12 @@ package com.daoleno.mewla.live
 
 import android.content.Context
 import android.util.Log
+import com.daoleno.mewla.link.pinnedSSLContext
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
 
 /**
@@ -30,6 +34,14 @@ internal object WidgetSync {
     }
   }
 
+  /** The computer's own certificate: its key is the identity, no name or authority applies to it (link/LinkTransportHost.kt). */
+  internal fun pin(connection: HttpURLConnection, pin: String) {
+    // A pin goes with an https address: anything else would carry the token in plain.
+    val secure = connection as? HttpsURLConnection ?: throw IOException("the pinned address is not https")
+    secure.sslSocketFactory = pinnedSSLContext(pin).socketFactory
+    secure.hostnameVerifier = HostnameVerifier { _, _ -> true }
+  }
+
   fun fetch(context: Context): Result {
     val prefs = LivePrefs(context)
     val base = prefs.widgetBaseUrl
@@ -42,6 +54,7 @@ internal object WidgetSync {
     var connection: HttpURLConnection? = null
     return try {
       connection = (URL(base.trimEnd('/') + PATH).openConnection() as HttpURLConnection).apply {
+        if (prefs.widgetPin.isNotEmpty()) pin(this, prefs.widgetPin)
         requestMethod = "GET"
         connectTimeout = 8_000
         readTimeout = 8_000

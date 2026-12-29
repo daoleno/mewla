@@ -1,15 +1,20 @@
 package com.daoleno.mewla.link
 
+import com.daoleno.mewla.live.WidgetSync
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.BeforeClass
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
@@ -112,6 +117,46 @@ class PinnedProxyTest {
     val (port, _) = echoServer()
     val other = PinnedProxy("127.0.0.1", port, "00".repeat(32), true).also { closers += it }
     assertEquals("Mewla Relay transport certificate pin mismatch.", startFailure(other))
+  }
+
+  @Test
+  fun `a look at an address gives the pin of whoever answers TLS, none for plain HTTP, and fails when nothing answers`() {
+    val (port, _) = echoServer()
+    assertEquals(pin, peekPin("127.0.0.1", port))
+    val plain = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+    closers += plain
+    thread(isDaemon = true) {
+      while (!plain.isClosed) runCatching {
+        plain.accept().use { it.inputStream.read(ByteArray(64)); it.outputStream.write("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray()) }
+      }.getOrElse { return@thread }
+    }
+    assertEquals("", peekPin("127.0.0.1", plain.localPort))
+    val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).let { val at = it.localPort; it.close(); at }
+    assertThrows(IOException::class.java) { peekPin("127.0.0.1", closed) }
+  }
+
+  @Test
+  fun `a widget's fetch takes the computer's own certificate at its pin, no other key and no plain address`() {
+    val server = context.serverSocketFactory.createServerSocket(0, 16, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+    closers += server
+    thread(isDaemon = true) {
+      while (!server.isClosed) {
+        val client = runCatching { server.accept() as SSLSocket }.getOrNull() ?: break
+        runCatching {
+          client.use {
+            val reader = it.inputStream.bufferedReader()
+            while (reader.readLine()?.isNotEmpty() == true) Unit
+            it.outputStream.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+          }
+        }
+      }
+    }
+    val open = { scheme: String -> URL("$scheme://127.0.0.1:${server.localPort}/widget/snapshot").openConnection() as HttpURLConnection }
+    val right = open("https").also { WidgetSync.pin(it, pin) }
+    assertEquals("ok", right.inputStream.bufferedReader().readText())
+    val wrong = open("https").also { WidgetSync.pin(it, "00".repeat(32)) }
+    assertThrows(IOException::class.java) { wrong.responseCode }
+    assertThrows(IOException::class.java) { WidgetSync.pin(open("http"), pin) }
   }
 
   private fun startFailure(tunnel: PinnedProxy): String {
