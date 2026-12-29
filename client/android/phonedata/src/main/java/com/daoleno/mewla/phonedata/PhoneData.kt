@@ -1,6 +1,7 @@
 package com.daoleno.mewla.phonedata
 
 import android.app.ActivityManager
+import android.app.Service
 import android.content.Context
 import android.os.Build
 import android.os.Process
@@ -52,6 +53,7 @@ object PhoneData {
     private val prefs by lazy { app.getSharedPreferences("mewla_phone_data", Context.MODE_PRIVATE) }
     private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "mewla-phone-data").apply { isDaemon = true } }
 
+    private val pushes = Pushes()
     private val lock = Object()
     private var link: PhoneLink? = null
     private var target: LinkTarget? = null
@@ -223,6 +225,9 @@ object PhoneData {
             settle()
         }
     }
+
+    /** While [service] handles a push, Mewla is not ended ([end]): a calendar alert may be in it. */
+    fun handling(service: Service, push: () -> Unit) = pushes.handling(service.javaClass.name, push)
 
     // ---- the link ------------------------------------------------------------------------------
 
@@ -404,7 +409,7 @@ object PhoneData {
         val system = app.getSystemService(ActivityManager::class.java)
         @Suppress("DEPRECATION") // for an app's own services it still answers
         val ours = system.getRunningServices(Int.MAX_VALUE).filter { it.service.packageName == app.packageName && it.service != NotificationListener.name(app) }
-        if (ours.any { it.foreground || it.started || it.clientCount > 0 }) return true
+        if (pushes.atWork(ours.map { Running(it.service.className, it.foreground, it.started, it.clientCount) })) return true
         // A bound notification listener counts as work in front for as long as the person allows it, whatever goes on here.
         if (NotificationListener.current != null) return false
         val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
