@@ -8,6 +8,7 @@
 set -euo pipefail
 id="copy$RANDOM"
 dir="$(mktemp -d "${TMPDIR:-/tmp}/copy-word.XXXXXX")"
+screencap="$(dirname "${BASH_SOURCE[0]}")/../lib/screencap.py"
 
 # Bounds [l, t, r, b] of the last node with this resource id (and text, when given).
 bounds() {
@@ -57,7 +58,7 @@ select_at() {
 # The selection's highlight on the line centred at y (lh: a line's height): its left and right edges, read on the
 # line box's top rows, above the glyphs, where only the highlight's grey is.
 highlight() {
-  adb exec-out screencap > "$dir/hl.raw"
+  python3 -I "$screencap" raw "$dir/hl.raw" || return 1
   python3 -I -c '
 import struct, sys
 data = open(sys.argv[1], "rb").read()
@@ -73,7 +74,7 @@ print(min(xs), max(xs)) if xs else sys.exit("no highlight")
 # selection's top row), pastes into the composer and prints what the composer holds, then empties it (unless KEEP=1).
 copy_paste() {
   local y=$1
-  adb exec-out screencap > "$dir/shot.raw"
+  python3 -I "$screencap" raw "$dir/shot.raw" || return 1  # set -e is off inside $(…)
   local at
   at="$(python3 -I -c '
 import struct, sys

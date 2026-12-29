@@ -5,9 +5,8 @@
 # back to how it looked connected within 7 s (5 s at most between retries, plus the handshake and a screenshot's time).
 # lane-only: stops and starts the lane's own test daemon (never the live one).
 set -euo pipefail
-adb_() { adb -s "${ANDROID_SERIAL:-emulator-5584}" "$@"; }
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/reconnect.XXXXXX")"
-header() { adb_ exec-out screencap -p > "$scratch/$1.png"; }
+header() { ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5584}" python3 -I "$(dirname "${BASH_SOURCE[0]}")/../lib/screencap.py" png "$scratch/$1.png"; }
 # The share of the header's pixels (the top 320 px: status bar excluded) that differ from the connected shot.
 differs() {
   python3 -I - "$scratch/connected.png" "$scratch/$1.png" <<'PY'
