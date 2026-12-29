@@ -1,12 +1,12 @@
 import { effect, lifecycle, openUrl, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import type { PluginAccount } from "../../../core/extensions/connections";
-import { allowedShare, couldShare, isConnected, KINDS, pageKinds, sharedBy, type PhoneKind } from "../../../core/phone/data";
+import { allowedShare, couldShare, isConnected, KINDS, pageKinds, sharedBy, type PhoneAssistant, type PhoneKind } from "../../../core/phone/data";
 import { serverDisplayName } from "../../../core/extensions/serverDisplayName";
 import { confirmDestructive, EmptyState, Notice, PillButton, Row, RowButton, Section, Spinner } from "../../kit/kit";
 import { StateLine, tile } from "../../kit/RowTile";
 import { Sheet, SheetRoom } from "../../kit/Sheet";
-import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds, phoneLooks, wantedKind } from "../../phone/data";
+import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneAssistant, openPhoneData, phoneAssistant, phoneDataHere, phoneKinds, phoneLooks, wantedKind } from "../../phone/data";
 import { appBuild } from "../../appBuild";
 import { daemonName } from "../daemon";
 import { PRIVACY_URL } from "../settings/Settings";
@@ -110,6 +110,7 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
                   </If>
                 </If>
               </Section>
+              <If when={phoneAssistant()}>{(assistant) => <Section><AssistantRow assistant={assistant()} acting={acting} /></Section>}</If>
               <Section>
                 <Row testID="phone-your-data" lead={tile("shield-check")} title="Your data" chevron onPress={() => yourData.set(true)} />
               </Section>
@@ -127,6 +128,22 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
         <YourData />
       </Sheet>
     </View>
+  );
+}
+
+const takesPlace = (assistant: PhoneAssistant | null): string | undefined => (assistant && !assistant.held && assistant.holder ? assistant.holder : undefined);
+
+/** Mewla as the phone's default assistant: chosen, and given back, on Android's own page. */
+function AssistantRow(props: { assistant: PhoneAssistant; acting: Acting }) {
+  const open = () => void props.acting.run("assistant", openPhoneAssistant);
+  // A row takes its press when it is made (KindRow).
+  return (
+    <If when={props.assistant.held} else={
+      <Row testID="phone-assistant" lead={tile("chatbox-dots")} title="Default assistant" subtitle={takesPlace(props.assistant) ? `Takes the place of ${takesPlace(props.assistant)}` : undefined}
+        trailing={<RowButton testID="assistant-choose" label="Choose" accessibilityLabel="Choose the default assistant" busy={props.acting.busy() === "assistant"} onPress={open} />} />
+    }>
+      <Row testID="phone-assistant" lead={tile("chatbox-dots")} title="Default assistant" value="Mewla" chevron onPress={open} />
+    </If>
   );
 }
 
@@ -164,6 +181,7 @@ function fixOf({ kind, state }: PhoneKind): { label: string; run: () => Promise<
   if (state === "off") return { label: "Connect", run: () => connectKind(kind) };
   if (state === "taken_back") return { label: "Allow", run: () => connectKind(kind) };
   if (state === "locked") return { label: "Unlock", run: () => openPhoneData(kind, "permissions") };
+  if (state === "assistant") return { label: "Choose", run: openPhoneAssistant };
   if (state === "update") return { label: "Update", run: () => openPhoneData(kind, "update") };
   return null;
 }
@@ -172,6 +190,7 @@ function troubleOf({ kind, state }: PhoneKind): string | undefined {
   if (state === "taken_back") return "Permission taken back";
   if (state === "old_computer") return `Update Mewla on ${computer()} first`;
   if (state === "locked") return "In App info: ⋮, then Allow restricted settings";
+  if (state === "assistant") return "Needs Mewla as the default assistant";
   return state === "update" ? KINDS[kind]?.update : undefined;
 }
 
@@ -198,6 +217,7 @@ function WantedSheet(props: { kind: PhoneKind; acting: Acting }) {
         <If when={words().acts}>{(acts) => <Row title={acts()} value="Asks first" />}</If>
         <If when={saysFirst()}>
           <If when={!words().onlyActs}><Row title="With Mewla closed" value={props.kind.onlyOpen ? "No" : "Yes"} /></If>
+          <If when={props.kind.state === "assistant" ? takesPlace(phoneAssistant()) : undefined}>{(holder) => <Row title="Takes the place of" value={holder()} />}</If>
           <Row title="Goes to" value={computer()} />
           <Row title="Answers go through" value="Your agent's model" />
         </If>
@@ -236,7 +256,7 @@ function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void })
       value={state() === "unsupported" ? "Not on this phone" : undefined}
       trailing={
         <If when={fix()} else={<If when={state() === "connected"}><StateLine testID={`phone-${id}-state`} tone={empty() ? "warn" : "off"} label={empty() ? "No data yet" : allowedShare(props.kind)} /></If>}>
-          {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={props.acting.busy() === id} onPress={() => (state() === "off" || state() === "taken_back" ? props.acting.connect(id) : void props.acting.run(id, f().run))} />}
+          {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={props.acting.busy() === id} onPress={() => (state() === "off" || state() === "taken_back" || state() === "assistant" ? props.acting.connect(id) : void props.acting.run(id, f().run))} />}
         </If>
       }
       chevron={Boolean(open)}

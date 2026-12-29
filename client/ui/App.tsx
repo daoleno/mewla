@@ -17,6 +17,7 @@ import { isPairingLink } from "../core/pairFlow";
 import { openNotificationLink, startNotifications } from "./push/push";
 import { startShareIn } from "./more/files/shareIn";
 import { goHome } from "./shell/nav";
+import { wantTyping } from "./shell/desktop/keys";
 import { tray } from "./tray/state";
 import { startAppUpdate } from "./update/update";
 import { startMac } from "./mac/mac";
@@ -113,6 +114,13 @@ export function startApp(): void {
     const url = (payload as { url?: string } | null)?.url;
     if (url) void started.then(() => openLink(url));
   });
+  // The phone's assist gesture, with Mewla as its default assistant: Brain's current chat, ready to type.
+  host.on("assist.open", () => void started.then(() => {
+    openedForSomething();
+    openBrainThread(null);
+    goHome();
+    wantTyping();
+  }));
   if (platform.os === "macos") UrlScheme.on("open", ({ url }) => void started.then(() => openLink(url)));
 }
 

@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.41",
+      "date": "2026-12-30",
+      "highlights": [],
+      "fixes": [
+        "On Android, Mewla can be your default assistant: hold the gesture and Brain's chat opens."
+      ]
+    },
+    {
       "version": "0.5.40",
       "date": "2026-12-30",
       "highlights": [],

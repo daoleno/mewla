@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
     // What other apps shared or opened with Mewla: copied now, handed to the app when it asks (share.take).
     shareIn.start(intent, state != null)
     openLink(intent)
+    // Made anew by Android, or opened from the recent apps: the gesture was then.
+    if (state == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openAssist(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
     shareIn.receive(intent)
     channelHosts.onNewIntent(intent)
     openLink(intent)
+    openAssist(intent)
   }
 
   override fun onResume() {
@@ -137,6 +140,11 @@ class MainActivity : ComponentActivity() {
     push.opened(intent)
     val url = intent?.takeIf { it.action == Intent.ACTION_VIEW && it.data?.scheme == "mewla" }?.dataString ?: return
     nsh.send("links.open", mapOf("url" to url))
+  }
+
+  /** The default assistant's gesture. What Android tells with it, the app that was in front, is left unread. */
+  private fun openAssist(intent: Intent) {
+    if (intent.action == Intent.ACTION_ASSIST) nsh.send("assist.open", null)
   }
 
   override fun onDestroy() {

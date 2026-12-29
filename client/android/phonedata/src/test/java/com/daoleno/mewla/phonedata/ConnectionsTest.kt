@@ -40,6 +40,20 @@ class ConnectionsTest {
     }
 
     @Test
+    fun whatHungOnTheAssistantIsGoneFromEveryComputerAndTheRestStays() {
+        val c = open()
+        c.connect("home", "sms", 5)
+        c.connect("home", "contacts", 5)
+        c.connect("work", "sms", 6)
+        c.told("work")
+        assertTrue(c.disconnectEverywhere("sms"))
+        assertFalse(c.anywhere("sms"))
+        assertEquals(setOf("contacts"), c.of("home").keys)
+        assertTrue(c.owesNews("work"))
+        assertFalse(c.disconnectEverywhere("sms"))
+    }
+
+    @Test
     fun aComputerThatWasToldHasToHearOfTheLastDisconnect() {
         val c = open()
         c.connect("home", "health", 5)

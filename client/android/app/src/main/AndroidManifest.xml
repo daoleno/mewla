@@ -98,6 +98,11 @@
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="mewla" />
       </intent-filter>
+      <!-- The assist gesture, once the person made Mewla the default assistant (phonedata/Assistant.kt). -->
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
       <!-- What other apps hand to Mewla, as attachments for Brain (share/ShareIn.kt): the share sheet. -->
       <intent-filter>
         <action android:name="android.intent.action.SEND" />

@@ -12,10 +12,10 @@ const on: Kind = { kind: "health", state: "connected", allowed: everything, back
 const photos: Kind = { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true };
 
 /** A phone that can connect its data (or, with no `kind`, a build that cannot), and the computer's account of it. */
-function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios"; play?: boolean } = {}) {
-  const box = { kind, calls: [] as [string, unknown][], asked: [] as Record<string, unknown>[] };
+function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios"; play?: boolean; assistant?: { held: boolean; holder?: string } } = {}) {
+  const box = { kind, assistant: opts.assistant, calls: [] as [string, unknown][], asked: [] as Record<string, unknown>[] };
   const secure = new Map<string, string>();
-  const status = () => ({ computer: "a", kinds: [box.kind, ...(opts.others ?? [])] });
+  const status = () => ({ computer: "a", assistant: box.assistant ?? null, kinds: [box.kind, ...(opts.others ?? [])] });
   const data = kind
     ? {
         "phoneData.status": status,
@@ -31,6 +31,7 @@ function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accou
           return status();
         },
         "phoneData.look": () => opts.look ?? { sources: [], missing: [], apps: [] },
+        "phoneData.assistant": () => void box.calls.push(["assistant", null]),
         "phoneData.open": (body: unknown) => void box.calls.push(["open", body]),
       }
     : {};
@@ -366,6 +367,55 @@ describe("Extensions, Phone", () => {
     expect(p.box.calls.some(([name]) => name === "connect")).toBe(false);
     await app.press("id:phone-wanted-connect");
     await app.waitFor("id:phone-contacts-state");
+  });
+
+  test("the default assistant: whose place Mewla takes is said before Android's page, and that page also gives it back", async () => {
+    const p = phone(off, { assistant: { held: false, holder: "Google" } });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("text:Takes the place of Google");
+    expect(p.box.calls.some(([name]) => name === "assistant")).toBe(false);
+    await app.press("id:assistant-choose");
+    await app.waitUntil(() => p.box.calls.filter(([name]) => name === "assistant").length === 1);
+    p.box.assistant = { held: true };
+    await app.host.send("phoneData.changed", null);
+    await app.waitFor("text:Mewla");
+    expect(app.shows("id:assistant-choose")).toBe(false);
+    expect(app.texts().some((text) => text.startsWith("Takes the place of"))).toBe(false);
+    await app.press("id:phone-assistant");
+    await app.waitUntil(() => p.box.calls.filter(([name]) => name === "assistant").length === 2);
+  });
+
+  test("a phone or a build that cannot have Mewla as its assistant shows no row for it", async () => {
+    const app = await open(HARNESS, phone(off).options);
+    await app.waitFor("id:health-connect");
+    expect(app.shows("id:phone-assistant")).toBe(false);
+  });
+
+  test("SMS on Google Play needs the assistant first: its sheet says whose place that takes, then Connect", async () => {
+    const sms: Kind = { kind: "sms", state: "assistant", allowed: [], background: true };
+    const p = phone(sms, { play: true, assistant: { held: false, holder: "Google" }, after: { ...sms, state: "connected", allowed: ["messages"] } });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("text:Needs Mewla as the default assistant");
+    await app.press("id:sms-connect");
+    await app.waitFor("id:phone-wanted-connect");
+    expect(app.texts()).toContain("Takes the place of");
+    expect(p.box.calls.some(([name]) => name === "assistant")).toBe(false);
+    await app.press("id:phone-wanted-connect");
+    await app.waitUntil(() => p.box.calls.some(([name]) => name === "assistant"));
+    expect(p.box.calls.some(([name]) => name === "connect")).toBe(false);
+    // Chosen on Android's page, and back.
+    p.box.assistant = { held: true };
+    p.box.kind = { ...sms, state: "off" };
+    await app.host.send("phoneData.changed", null);
+    await app.waitUntil(() => !app.texts().includes("Takes the place of"));
+    await app.press("id:phone-wanted-connect");
+    await app.waitFor("id:phone-sms-state");
+    // Given to another app: gone, and not on again by itself.
+    p.box.assistant = { held: false, holder: "Google" };
+    p.box.kind = sms;
+    await app.host.send("phoneData.changed", null);
+    await app.waitFor("text:Needs Mewla as the default assistant");
+    expect(app.shows("id:phone-sms-state")).toBe(false);
   });
 
   test("an iPhone says that it has none; another phone's account can still be disconnected there", async () => {

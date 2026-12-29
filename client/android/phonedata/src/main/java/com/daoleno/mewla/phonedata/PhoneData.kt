@@ -87,6 +87,8 @@ object PhoneData {
         ) + approvedKinds(named) { connections.first("health") }
         target = readTarget()
         Made.keepOnly(Made.folder(app)) { false }
+        Assistant.watch(app) { timer.execute { runCatching { assistantChanged() } } }
+        Unit
     }
 
     /** The app's one current computer, or null; [paired] are the ids of every computer this phone is paired with. */
@@ -123,9 +125,10 @@ object PhoneData {
 
     /** Every kind and its state on this phone for the current computer; the page's rows. Reads the system: not on the main thread. */
     fun status(): JSONObject {
+        dropWithoutAssistant()
         val computer = synchronized(lock) { target?.daemonId }
         val since = computer?.let(connections::of).orEmpty()
-        return JSONObject().put("computer", computer ?: JSONObject.NULL).put(
+        return JSONObject().put("assistant", Assistant.status(app) ?: JSONObject.NULL).put("computer", computer ?: JSONObject.NULL).put(
             "kinds",
             JSONArray(kinds.map { kind ->
                 val access = access(kind)
@@ -150,6 +153,7 @@ object PhoneData {
         synchronized(lock) {
             if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
         }
+        if (kind.access(app).state == Access.ASSISTANT) throw Refused(Refused.FAILED, "Choose Mewla as the default assistant first")
         // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
         holding { if (kind.access(app).allowed.isEmpty()) kind.ask(activity) }
         if (kind.access(app).allowed.isNotEmpty()) {
@@ -200,6 +204,7 @@ object PhoneData {
      * to [ASK_MS]: on [AskService]'s thread, never the push service's own, which has the calendar's alerts to bring.
      */
     fun answerAsk() {
+        dropWithoutAssistant()
         synchronized(lock) {
             if (!wanted()) return
             asks++
@@ -339,6 +344,10 @@ object PhoneData {
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.NOT_CONNECTED)
         if (name !in connections.of(computer)) throw Refused(Refused.NOT_CONNECTED)
         val access = kind.access(app)
+        if (access.state == Access.ASSISTANT) {
+            dropWithoutAssistant()
+            throw Refused(Refused.NOT_CONNECTED)
+        }
         if (access.state != "ready") throw Refused(Refused.UNSUPPORTED)
         if (access.allowed.isEmpty()) throw Refused(Refused.TAKEN_BACK)
         if (!access.background && !synchronized(lock) { foreground }) throw Refused(Refused.OPEN_APP)
@@ -360,11 +369,26 @@ object PhoneData {
 
     private fun drop(computer: String, names: List<String>) {
         val gone = names.filter { connections.disconnect(computer, it) }
-        if (gone.isEmpty()) return
+        if (gone.isNotEmpty()) dropped(gone)
+    }
+
+    private fun dropped(names: List<String>) {
         Questions.recheck()
         keepOnlyWhatIsInUse()
-        Log.i(TAG, "${gone.joinToString()} disconnected")
+        Log.i(TAG, "${names.joinToString()} disconnected")
         news()
+    }
+
+    /** Mewla became the default assistant, or another app did. */
+    private fun assistantChanged() {
+        dropWithoutAssistant()
+        onChange?.invoke()
+    }
+
+    /** Mewla is not the default assistant any more: what hung on it is disconnected from every computer, and stays so when it is chosen again. */
+    private fun dropWithoutAssistant() {
+        val gone = kinds.filter { connections.anywhere(it.name) && access(it).state == Access.ASSISTANT }.map { it.name }.filter(connections::disconnectEverywhere)
+        if (gone.isNotEmpty()) dropped(gone)
     }
 
     /** What the phone itself keeps for a kind goes when no computer uses it any more, and so does the work of keeping it. */
