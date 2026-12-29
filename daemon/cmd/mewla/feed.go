@@ -137,7 +137,18 @@ type personsFeed struct {
 	guide func()
 }
 
-func (f personsFeed) Seen(round string) error        { return f.Store.Seen(round, time.Now().UTC()) }
+// Waits says whether a scheduled action whose results the feed takes is not to
+// run yet: nobody looked at the last one, or was there since it ran.
+func (f personsFeed) Waits(item calendar.Item) bool {
+	if f.Unread(item.ID) {
+		return true
+	}
+	if len(item.Runs) == 0 {
+		return false
+	}
+	return f.AwaySince(item.Runs[len(item.Runs)-1].StartedAt)
+}
+
 func (f personsFeed) Did(card, what string) error    { return f.Store.Did(card, what, time.Now().UTC()) }
 func (f personsFeed) Say(text, instead string) error { return f.Store.Say(text, instead) }
 func (f personsFeed) Set(on bool) error {
@@ -331,7 +342,8 @@ const feedUsage = `Usage: mewla feed <command>
 
 A stream of things out in the world that matter to the person, made on this
 computer by Brain's own agent while Settings, Labs, Feed is on: a round before
-they usually start, and one when they pull it down.
+they usually start, a small one before 12:00 and before 18:00, and one when they
+pull it down. After a round nobody was there for, it rests until they are back.
 
 feed.md in Brain's workspace decides what it brings and how its cards are
 written. Change that file when they say what they want of it; the next round

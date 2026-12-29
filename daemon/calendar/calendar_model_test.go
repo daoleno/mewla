@@ -147,7 +147,7 @@ func (m *calModel) open() {
 	sched := NewScheduler(store, m.runner)
 	sched.now = func() time.Time { return m.now }
 	store.FeedTakes(func() bool { return true })
-	sched.Unread(func(string) bool { return m.runner.unread })
+	sched.FeedWaits(func(Item) bool { return m.runner.unread })
 	m.store, m.sched = store, sched
 }
 

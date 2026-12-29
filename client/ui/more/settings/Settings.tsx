@@ -1,7 +1,8 @@
-import { computed, effect, host, openUrl, platform, signal, Storage, setColorScheme, untracked, View, lifecycle } from "nsh";
+import { computed, effect, host, openUrl, platform, signal, Storage, setColorScheme, Text, untracked, View, lifecycle } from "nsh";
 import { openWhatsNew } from "../../whatsnew/state";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
 import manifest from "../../nsh.json";
+import { dense } from "../../kit/density";
 import { Page, Row, Section, SwitchRow } from "../../kit/kit";
 import { Sheet } from "../../kit/Sheet";
 import { tile } from "../../kit/RowTile";
@@ -20,7 +21,7 @@ import { chooseFeed, feed, feedOn, feedSwitch, followFeed } from "../../feed/sta
 import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
-import { feedCostLine } from "../../../core/feed/feed";
+import { FEED_SPENDS, feedCostLine } from "../../../core/feed/feed";
 import { offCount } from "../../../core/permissions/items";
 import { isMacApp } from "../../mac/local";
 import { MacConnectionsSection, MacGeneralRows, MacVersionRow, MacWatchRow } from "../../mac/MacSettingsRows";
@@ -181,7 +182,9 @@ export function Settings(props: { nav: PageNav }) {
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
           <If when={feed() !== null}><SwitchRow testID="labs-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
             checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
-          <If when={feed()?.cost}>{(cost) => <Row testID="labs-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={feedCostLine(cost())} />}</If>
+          {/* What it spends stands there before it is turned on (owner 12-30). */}
+          <If when={feed() !== null}><Row testID="labs-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={FEED_SPENDS}
+            below={<If when={feed()?.cost}>{(cost) => <Text testID="labs-feed-spent" class={`mt-0.5 ${dense({ phone: "text-sub", window: "text-mac-sub" })} text-muted-foreground`}>{feedCostLine(cost())}</Text>}</If>} /></If>
         </Section>
       </If>
 

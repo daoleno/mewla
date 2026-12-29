@@ -92,7 +92,7 @@ type Scheduler struct {
 	duties       map[string]OwnerDuty
 	retryAt      map[string]time.Time
 	alerter      Alerter
-	unread       func(itemID string) bool
+	waits        func(Item) bool
 	alertRetries map[string]alertRetry
 	runner       ActionRunner
 	now          func() time.Time
@@ -150,20 +150,21 @@ func (s *Scheduler) Own(owner string, duty OwnerDuty) {
 	s.Wake()
 }
 
-// Unread registers what says that an item's last result waits in the feed and
-// was not looked at: a repeating item then lets its occurrences pass, and Run
-// now still runs it.
-func (s *Scheduler) Unread(unread func(itemID string) bool) {
+// FeedWaits registers what says that an item made for the feed waits for the
+// person: its last result was not looked at, or they were not there since it
+// last ran. A repeating item then lets its occurrences pass, and Run now still
+// runs it.
+func (s *Scheduler) FeedWaits(waits func(Item) bool) {
 	s.dutiesMu.Lock()
-	s.unread = unread
+	s.waits = waits
 	s.dutiesMu.Unlock()
 }
 
-func (s *Scheduler) lastUnread(item Item) bool {
+func (s *Scheduler) waitsForThem(item Item) bool {
 	s.dutiesMu.Lock()
-	unread := s.unread
+	waits := s.waits
 	s.dutiesMu.Unlock()
-	return unread != nil && item.Results == ResultsFeed && item.Recurrence != RecurrenceNone && unread(item.ID)
+	return waits != nil && item.Results == ResultsFeed && item.Recurrence != RecurrenceNone && waits(item)
 }
 
 // Alert registers what tells the user an item is near. Until it is set no
@@ -484,9 +485,9 @@ func (s *Scheduler) tick(ctx context.Context) time.Time {
 				s.failOccurrence(ctx, item.ID, reason)
 				continue
 			}
-			if s.lastUnread(item) {
+			if s.waitsForThem(item) {
 				_, _, err := s.store.SkipOccurrence(item.ID, item.NextAt)
-				s.note("calendar skip-unread "+item.ID, err)
+				s.note("calendar skip-waiting "+item.ID, err)
 				continue
 			}
 			go func(id string) {

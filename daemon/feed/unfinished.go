@@ -27,6 +27,7 @@ type unfinished struct {
 	At time.Time `json:"at"`
 	// Guide is the feed.md the topics were chosen with.
 	Guide string `json:"guide,omitempty"`
+	Small bool   `json:"small,omitempty"`
 	Cost  Cost   `json:"cost"`
 	// Out is how many questions were put and have not come back.
 	Out int `json:"out,omitempty"`
@@ -80,6 +81,14 @@ func (u *unfinished) done(note func()) {
 	if u.keep != nil {
 		u.keep()
 	}
+}
+
+// topics is how many it looks for.
+func (u *unfinished) topics() int {
+	if u.Small {
+		return smallTopics
+	}
+	return topicsRound
 }
 
 // stopped is for a round nobody makes any more: a question that was still out
@@ -191,14 +200,14 @@ func (s *state) lose(cost Cost, at time.Time) {
 }
 
 // resume is the round to make: the unfinished one while it is of use, else a new one.
-func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, error) {
+func (m *Maker) resume(kept state, guide string, small bool, now time.Time) (*unfinished, error) {
 	u := m.Store.readUnfinished()
 	if u != nil && slices.ContainsFunc(kept.Rounds, func(round Round) bool { return round.ID == u.ID && !round.Open }) {
 		// It was finished and kept; only this was left behind.
 		_ = os.Remove(m.Store.unfinishedPath())
 		u = nil
 	}
-	if u != nil && now.Sub(u.At) > unfinishedGood {
+	if u != nil && (now.Sub(u.At) > unfinishedGood || u.Small != small) {
 		if err := m.Store.dropUnfinished(now); err != nil {
 			return nil, err
 		}
@@ -209,7 +218,7 @@ func (m *Maker) resume(kept state, guide string, now time.Time) (*unfinished, er
 		// Before v0.5.41 a search did not say what it looks for: those are made anew.
 		u.Searches = slices.DeleteFunc(u.Searches, func(s *search) bool { return len(s.Lines) == 0 })
 	} else {
-		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Guide: guide}
+		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Guide: guide, Small: small}
 	}
 	if u.Guide != guide && !slices.ContainsFunc(u.Searches, func(s *search) bool { return s.Found }) {
 		// The topics were chosen with another feed.md, and

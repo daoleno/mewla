@@ -10,6 +10,7 @@ import { Icon } from "../kit/Icon";
 import { MaterialTint } from "./materials";
 import { StateControl } from "../tray/StateControl";
 import { Home } from "../home/Home";
+import { personHere } from "../person";
 import { brainChat, current } from "../session";
 import { showMainWindow } from "./local";
 import { goHome, openPage, shown } from "../shell/nav";
@@ -226,6 +227,7 @@ export function togglePerch(item?: Bounds | null): void {
 }
 
 export function openPerch(): void {
+  personHere();
   Window.open(Perch, {
     id: PERCH,
     kind: "popup",

@@ -83,6 +83,12 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// look is the maker's, with the person there; away_test.go has them gone.
+func (r *rig) look(ctx context.Context, wrote func() []time.Time, zone *time.Location) {
+	r.Here()
+	r.Maker.look(ctx, wrote, zone)
+}
+
 func (r *rig) make(t *testing.T) Round {
 	t.Helper()
 	for _, a := range []*agent{r.read, r.hold, r.find, r.check, r.write} {
@@ -268,25 +274,40 @@ func TestWhenARoundIsDue(t *testing.T) {
 	for name, c := range map[string]struct {
 		kept state
 		now  time.Time
-		want bool
+		want string
 	}{
-		"off":                       {state{Asked: true}, at(6, 9, 0), false},
-		"just turned on":            {state{Enabled: true, Asked: true}, at(6, 22, 0), true},
-		"before the usual start":    {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 29), false},
-		"half an hour before":       {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 30), true},
-		"the last one not seen":     {state{Enabled: true, Rounds: round(at(2, 7, 30), false)}, at(6, 9, 0), false},
-		"its end not reached":       {state{Enabled: true, Rounds: append(round(at(5, 7, 30), true), Round{MadeAt: at(5, 9, 0), Follows: "x"})}, at(6, 7, 30), true},
-		"one a day":                 {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(6, 20, 0), false},
-		"the night is the same day": {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(7, 3, 59), false},
-		"asked for, seen or not":    {state{Enabled: true, Asked: true, Rounds: round(at(6, 7, 30), false)}, at(6, 9, 0), true},
-		"failed just now":           {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 0), false},
-		"failed an hour ago":        {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 30), true},
-		"failed twice today":        {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(6, 23, 0), false},
-		"failed, asked for":         {state{Enabled: true, Asked: true, FailedAt: &failed, Failures: 2}, at(6, 7, 31), true},
-		"failed twice yesterday":    {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(7, 7, 30), true},
+		"off":                                {state{Asked: true}, at(6, 9, 0), ""},
+		"just turned on":                     {state{Enabled: true, Asked: true}, at(6, 22, 0), "round"},
+		"before the usual start":             {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 29), ""},
+		"half an hour before":                {state{Enabled: true, Rounds: round(at(5, 7, 30), true)}, at(6, 7, 30), "round"},
+		"the last one not seen":              {state{Enabled: true, Rounds: round(at(2, 7, 30), false)}, at(6, 9, 0), ""},
+		"its end not reached":                {state{Enabled: true, Rounds: append(round(at(5, 7, 30), true), Round{MadeAt: at(5, 9, 0), Follows: "x"})}, at(6, 7, 30), "round"},
+		"the morning's is enough until noon": {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(6, 11, 39), ""},
+		"ready before twelve":                {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(6, 11, 40), "small"},
+		"twelve is long over":                {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(6, 14, 40), ""},
+		"ready before six":                   {state{Enabled: true, Rounds: round(at(6, 11, 41), true)}, at(6, 17, 40), "small"},
+		"noon's was made":                    {state{Enabled: true, Rounds: round(at(6, 11, 41), true)}, at(6, 14, 0), ""},
+		"pulled just before":                 {state{Enabled: true, Rounds: round(at(6, 11, 0), true)}, at(6, 12, 30), ""},
+		"the morning's not seen":             {state{Enabled: true, Rounds: round(at(6, 7, 30), false)}, at(6, 12, 0), ""},
+		"a small one half made":              {state{Enabled: true, Rounds: []Round{{MadeAt: at(6, 11, 41), Open: true, Small: true}}}, at(6, 11, 50), "small"},
+		"nobody there since":                 {state{Enabled: true, Alone: true, Asked: true, Rounds: round(at(5, 7, 30), true)}, at(6, 9, 0), ""},
+		"back after days":                    {state{Enabled: true, Rounds: round(at(3, 7, 30), true)}, at(6, 5, 0), "round"},
+		"the night is the same day":          {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(7, 3, 59), ""},
+		"asked for, seen or not":             {state{Enabled: true, Asked: true, Rounds: round(at(6, 7, 30), false)}, at(6, 9, 0), "round"},
+		"failed just now":                    {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 0), ""},
+		"failed an hour ago":                 {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 30), "round"},
+		"failed twice today":                 {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(6, 23, 0), ""},
+		"failed, asked for":                  {state{Enabled: true, Asked: true, FailedAt: &failed, Failures: 2}, at(6, 7, 31), "round"},
+		"failed twice yesterday":             {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(7, 7, 30), "round"},
 	} {
-		if got := c.kept.due(c.now, time.UTC, usual); got != c.want {
-			t.Errorf("%s: due %v", name, got)
+		got := ""
+		if yes, small := c.kept.due(c.now, time.UTC, usual); yes && small {
+			got = "small"
+		} else if yes {
+			got = "round"
+		}
+		if got != c.want {
+			t.Errorf("%s: due %q", name, got)
 		}
 	}
 }
@@ -795,7 +816,7 @@ func TestWhatIsNoNewsNeedsNoDay(t *testing.T) {
 
 func TestTheReaderIsToldAClockAlsoBeforeAPhoneDid(t *testing.T) {
 	for zone, want := range map[*time.Location]string{time.UTC: "Their clock: UTC.", time.Local: "Their clock: UTC" + noon.In(time.Local).Format("-07:00") + "."} {
-		if got := readerPrompt(Input{}, state{}, "x", nil, noon.In(zone)); !strings.Contains(got, want) {
+		if got := readerPrompt(Input{}, state{}, "x", nil, false, noon.In(zone)); !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
 		}
 	}

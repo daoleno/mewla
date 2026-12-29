@@ -62,6 +62,8 @@ type Round struct {
 	MadeAt time.Time `json:"made_at"`
 	// SeenAt is when the person first looked at it; until then none is made.
 	SeenAt *time.Time `json:"seen_at,omitempty"`
+	// Small: one of the two a day between the morning's (due).
+	Small bool `json:"small,omitempty"`
 	// Open: more cards of it are still to come.
 	Open bool `json:"open,omitempty"`
 	// Follows is only on rounds from before v0.5.41: reading on to the end of a
@@ -173,6 +175,12 @@ type state struct {
 	FailedAt *time.Time `json:"failed_at,omitempty"`
 	Failures int        `json:"failures,omitempty"`
 	Trouble  string     `json:"trouble,omitempty"`
+	// Tried is when the last making of cards began, whatever came of it. Alone:
+	// the person was not there since, and until they are nothing is made. Here is
+	// when they last were, to some minutes.
+	Tried *time.Time `json:"tried,omitempty"`
+	Alone bool       `json:"alone,omitempty"`
+	Here  *time.Time `json:"here,omitempty"`
 }
 
 // Lost is the cost of a round that was given up.
@@ -259,6 +267,7 @@ func (s *Store) SetEnabled(on bool) error {
 			if len(kept.Rounds) == 0 {
 				kept.Asked = true
 			}
+			kept.Alone = false
 		}
 		kept.Enabled = on
 		return nil
@@ -352,7 +361,7 @@ func (s *Store) Seen(id string, at time.Time) error {
 // Ask has the next look make a round on top, seen or not.
 func (s *Store) Ask() error {
 	return s.change(func(kept *state) error {
-		kept.Asked, kept.FailedAt, kept.Failures = true, nil, 0
+		kept.Asked, kept.FailedAt, kept.Failures, kept.Alone = true, nil, 0, false
 		return nil
 	})
 }

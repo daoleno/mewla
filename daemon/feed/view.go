@@ -32,10 +32,11 @@ type SaidView struct {
 }
 
 // CostView is what the feed cost in dollars, at the prices the agents report:
-// the last round, and the last 30 days with the rounds that were not finished.
+// the last round, the last 7 and the last 30 days with the rounds that were not finished.
 type CostView struct {
 	Last float64 `json:"last_usd"`
 	Days float64 `json:"days30_usd"`
+	Week float64 `json:"days7_usd"`
 	// More: a step ran on an agent that reports no price, or was stopped
 	// before it answered, so it was more.
 	More bool `json:"more,omitempty"`
@@ -45,14 +46,17 @@ type CostView struct {
 // that are not finished.
 func (s state) cost(open []*unfinished, now time.Time) *CostView {
 	var out CostView
-	count := func(cost Cost) {
+	count := func(cost Cost, at time.Time) {
 		out.Days += cost.USD
+		if at.After(now.AddDate(0, 0, -7)) {
+			out.Week += cost.USD
+		}
 		out.More = out.More || cost.Unpriced
 	}
 	since := now.AddDate(0, 0, -daysKept)
 	for _, round := range s.Rounds {
 		if round.MadeAt.After(since) {
-			count(round.Cost)
+			count(round.Cost, round.MadeAt)
 		}
 		if round.From == nil {
 			out.Last = round.Cost.USD
@@ -60,11 +64,11 @@ func (s state) cost(open []*unfinished, now time.Time) *CostView {
 	}
 	for _, lost := range s.Lost {
 		if lost.At.After(since) {
-			count(Cost{USD: lost.USD, Unpriced: lost.Unpriced})
+			count(Cost{USD: lost.USD, Unpriced: lost.Unpriced}, lost.At)
 		}
 	}
 	for _, one := range open {
-		count(one.Cost)
+		count(one.Cost, now)
 	}
 	if out == (CostView{}) {
 		return nil
@@ -153,7 +157,7 @@ func (m *Maker) View() (View, error) {
 	if err != nil || !kept.Enabled {
 		return view, err
 	}
-	view.Making = m.Making() || kept.Asked
+	view.Making = m.Making() || kept.Asked && !kept.Alone
 	if guide, err := m.Store.guide(); err == nil {
 		for _, words := range saidIn(guide) {
 			view.Said = append(view.Said, SaidView{words, words})

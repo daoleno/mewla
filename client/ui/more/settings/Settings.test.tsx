@@ -630,16 +630,18 @@ describe("Groups and Phone use", () => {
     await pressWhenEnabled(app, "id:labs-feed");
     await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
     expect(posted).toEqual([{ action: "set", enabled: true }]);
-    expect(app.shows("id:labs-feed-cost")).toBe(false);
+    // What it would spend is there before it is on.
+    await app.waitFor("text:On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.");
+    expect(app.shows("id:labs-feed-spent")).toBe(false);
   });
 
-  test("Labs › Feed says what the last round and the last 30 days cost", async () => {
+  test("Labs › Feed says what the last round and the last days cost", async () => {
     const c = computer({ name: "settings" }, () => null, {
-      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days30_usd: 12.3 } }) },
+      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 } }) },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:labs-feed-cost");
-    await app.waitFor("text:Last round $0.47 · 30 days $12.30");
+    await app.waitFor("id:labs-feed-spent");
+    await app.waitFor("text:Last $0.47 · Week $6.10 · Month $12.30");
   });
 
   test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {

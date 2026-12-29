@@ -80,6 +80,9 @@ func (m *Maker) takeResults(ctx context.Context, kept state, zone *time.Location
 			_ = m.toChat(result.From)
 			continue
 		}
+		if now, err := m.Store.now(); err != nil || now.Alone {
+			continue // it waits until they are there again
+		}
 		if m.takeResult(ctx, result, zone); ctx.Err() != nil {
 			return
 		}

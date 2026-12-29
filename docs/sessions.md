@@ -282,7 +282,7 @@ below. Brain's cat then lies on the message box instead of in the header, and
   under the task's name, checked against its page like the others, instead of a
   message in the chat and a notification. A last line says how many things have
   no card and opens the whole result. The next one waits until you have looked
-  at the last. This is for what is made of public pages: a failure, something
+  at the last, and have been there since. This is for what is made of public pages: a failure, something
   you have to do, a result about your own mail, bookings or accounts, or one no
   card could be made of comes to the chat, and so does what you had not looked
   at when you switch the Feed off.
@@ -291,21 +291,30 @@ below. Brain's cat then lies on the message box instead of in the header, and
   paper, the maker's own post. What is only told at second hand stands last.
 - A site you like to read, such as Hacker News, is read as it is that day when `feed.md` or Brain's notes name it, and a
   card can say in a few words what its discussion is about.
-- A round is there about when you usually start, and another when you pull the
-  stream down; reading on makes none, and neither does a day on which you
-  didn't look at the last. A round with little worth showing is short.
+- A round is there about when you usually start. Two small ones of up to five
+  cards follow before 12:00 and before 18:00 where you are, once you have looked
+  at the one before, with nothing you had that day. Another comes when you pull
+  the stream down; reading on makes none. A round with little worth showing is
+  short.
+- **It rests while you are away.** After each round, whatever came of it, no
+  other is made until you have opened Mewla or the Feed, or written to Brain.
+  Away for a month, you find one round. A computer that runs or a Mewla left
+  open doesn't count as you. When you are back, a round that fell due is made
+  while you look.
 - Pulled down, a line on top says that it is looking, and the cards come one by
   one as each is ready. If you read further down meanwhile, they wait behind
   **New** at the top. You can leave: it goes on, and the cat has the paper
   afterwards. The line also says when nothing was found, or why it failed.
-- A round uses your agent's plan or key. **Feed cost** under the switch has the
-  last round and the last 30 days at the agent's list prices, with the steps
+- A round uses your agent's plan or key. **Feed cost** under the switch says
+  what to expect, and has the last round, the last 7 days and the last 30 days
+  at the agent's list prices, with the steps
   that failed; a plus means that it was more: a step ran on an agent that gives
   no price, or was stopped before it answered. A round cut short by a restart
   goes on from the steps already done. One measured on 28 December 2026 brought
   17 cards in just over three minutes for $0.90 at list prices, and the next
   one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards
-  for $0.23 to $0.45.
+  for $0.23 to $0.45. Three small ones, measured on 30 December, brought 3 to 5
+  cards in under two minutes for $0.36 to $0.44.
 - Searching the web needs Claude Code on the computer. The other steps run on
   Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
   **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and

@@ -82,6 +82,8 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 	if code, _ := request(http.MethodPost, signed(`{"action":"seen"}`), `{"action":"set","enabled":true}`); code == http.StatusOK || fake.view.Enabled {
 		t.Fatalf("a body that was not signed: %d", code)
 	}
+	deeds := 0
+	s.SetPersonHook(func() { deeds++ })
 	for body, want := range map[string]string{
 		`{"action":"set","enabled":true}`:                  "",
 		`{"action":"seen","round":"r1"}`:                   "",
@@ -100,6 +102,9 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 		if _, whole := view["rounds"]; whole == tap {
 			t.Errorf("%s: %v", body, view)
 		}
+	}
+	if _, _ = request(http.MethodGet, feedGetPurpose, ""); deeds != 6 {
+		t.Errorf("%d of them are the person's: a round is told as seen by an app left open, and read by one", deeds)
 	}
 	if !fake.view.Enabled || len(fake.did) != 4 || !slices.Contains(fake.did, "Less tea for No tea") {
 		t.Errorf("%+v", fake)

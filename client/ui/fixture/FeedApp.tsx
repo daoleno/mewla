@@ -50,7 +50,7 @@ let feed = {
     { id: "r2", made_at: at(90), seen: params.seen, cards: TODAY },
     { id: "r1", made_at: at(60 * 31), seen: true, cards: EARLIER },
   ]) as Round[],
-  cost: { last_usd: 0.47, days30_usd: 12.3 },
+  cost: { last_usd: 0.47, days7_usd: 4.35, days30_usd: 12.3 },
   said: [
     { at: at(60 * 90), text: "The best of a site for makers" },
     { at: at(60 * 50), text: "More about trains, less about phones" },
