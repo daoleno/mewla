@@ -297,7 +297,6 @@ function Said(props: { close: () => void; changing: () => string | undefined; on
           <View testID="feed-said" class={`min-h-[44px] flex-row items-center border-t border-border pl-4 ${props.changing() === one().at ? "bg-accent" : ""}`}>
             <Button testID="feed-said-change" accessibilityLabel={`Change: ${one().text}`} onPress={() => props.onChange(untracked(one))} style={PRESS} activeStyle={PRESSED} class="min-w-0 flex-1 gap-0.5 py-2.5 active:opacity-70">
               <Text class="text-body text-foreground">{one().text}</Text>
-              <If when={one().why}><Text testID="feed-said-brain" class="text-caption text-muted-foreground">{`Brain: ${one().why}`}</Text></If>
             </Button>
             <Button testID="feed-unsay" accessibilityLabel={`Take back: ${one().text}`} onPress={() => void takeBack(untracked(one).at)} class="size-11 items-center justify-center active:opacity-70"><Icon name="close" size={16} tone="soft" /></Button>
           </View>

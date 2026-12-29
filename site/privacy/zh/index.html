@@ -64,6 +64,7 @@
 <ul>
 <li><strong>不需要账号。</strong>你用一次性配对码把 App 和电脑配对。<a href="#remote">Mewla 账号</a>是可选的，用于远程访问、Friends 和 Agent Mail；可以在 App 里发起登录，登录的是你的电脑。</li>
 <li><strong>手机上</strong>，App 保存配对过的电脑列表、每次配对的私钥（在 iOS 钥匙串或 Android Keystore 里）和你的设置。卸载 App 就会删除它们。</li>
+<li><strong>App 到你电脑的连接</strong>是加密的，只有两种情况例外：在你自己的网络里，电脑上的 Mewla 太旧（用 Android App 时是 2026 年 11 月 24 日之前的版本，用 iPhone 和 Mac App 时是 0.5.35 之前的版本）；或者你自己设置了一个 <code>http://</code> 地址。</li>
 <li><strong>电脑上</strong>，<code>mewla</code> 把状态保存在你掌控的文件夹里（默认 <code>~/.mewla</code>）：已配对的设备、Brain 的笔记、Work 记录、上传的文件和设置。<a href="../../docs/security/#data-on-your-computer">具体存了什么</a>。</li>
 <li><strong>相机</strong>用来扫描配对二维码，扫码的画面不保存，也不发送到任何地方。你给 agent 拍的照片见<a href="#phone-data">手机数据</a>。在 Android 上，识别由手机上的 Google ML Kit 完成；据 Google 说明，ML Kit 可能向 Google 发送设备、App 和识别性能方面的信息，用于衡量和改进 ML Kit（<a href="https://developers.google.com/ml-kit/android-data-disclosure">Google 的说明</a>）。</li>
 <li><strong>通知。</strong>日历提醒在手机本地安排。如果你的电脑给你发推送通知，它会经过 Expo 的推送服务，再由 Apple 或 Google 送到你的手机。</li>

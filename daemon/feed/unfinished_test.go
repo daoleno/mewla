@@ -149,14 +149,20 @@ func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 	_ = r.Set(true)
 	write := r.Write
 	r.Write = func(ctx context.Context, a, b, c string) (json.RawMessage, watch.Usage, error) {
-		if err := r.Store.Say("no more topics like that", noon, time.Time{}); err != nil {
+		if err := r.Store.Say("no more topics like that", ""); err != nil {
 			t.Error(err)
 		}
 		return write(ctx, a, b, c)
 	}
 	r.look(t.Context(), nobodyWrote, time.UTC)
-	if kept, _ := r.Store.now(); len(kept.Rounds) != 1 || len(kept.Said) != 1 || kept.Next != nil {
-		t.Errorf("%d rounds, next %+v", len(kept.Rounds), kept.Next)
+	kept, _ := r.Store.now()
+	if len(kept.Rounds) != 1 {
+		t.Fatalf("%d rounds", len(kept.Rounds))
+	}
+	_ = r.More(kept.Rounds[0].ID)
+	r.Now = func() time.Time { return noon.Add(time.Minute) }
+	if r.look(t.Context(), nobodyWrote, time.UTC); r.read.calls != 2 {
+		t.Errorf("read %d times", r.read.calls)
 	}
 	// Said while the daemon was down and before anything was looked for, the topics are chosen anew; both readings are paid.
 	r = newRig(t)
@@ -170,7 +176,7 @@ func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 	}
 	r.look(ctx, nobodyWrote, time.UTC)
 	r.Hold = hold
-	_ = r.Store.Say("Less about kettles", noon, time.Time{})
+	_ = r.Store.Say("Less about kettles", "")
 	r.look(t.Context(), nobodyWrote, time.UTC)
 	if kept, _ := r.Store.now(); len(kept.Rounds) != 1 || !strings.Contains(r.read.asked, "Less about kettles") || kept.Rounds[0].Cost.USD != 2 {
 		t.Errorf("%+v", kept.Rounds)

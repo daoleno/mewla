@@ -34,14 +34,19 @@ need() {
   return 1
 }
 chips() { "$PHONE" dump | grep -c '^attachment-upload-[0-9]* | .*, Ready$' || true; }
-until_chips() { for _ in $(seq 1 40); do [[ "$(chips)" == "$1" ]] && return 0; sleep 0.5; done; echo "expected $1 ready chips, saw $(chips)" >&2; return 1; }
+until_chips() { for _ in $(seq 1 40); do [[ "$(chips)" == "$1" ]] && return 0; sleep 0.5; done; echo "expected $1 ready chips, saw $(chips):" >&2; "$PHONE" dump | grep '^attachment-upload' >&2 || true; return 1; }
+
+# "+" until its sheet is open. A tap can land while the composer still moves (after a reset, or back from the photo picker,
+# whose keyboard comes up again: the first run after a boot, 12-29): then once more.
+sheet() {
+  "$PHONE" tap '^Attach$'
+  if ! "$PHONE" shows 'attach-photos' 5; then "$PHONE" tap '^Attach$'; need 'attach-photos' 10; fi
+}
 
 msg="attach$RANDOM"
 "$PHONE" type "$msg"
 shot 1-keyboard
-"$PHONE" tap '^Attach$'
-# Right after a reset the first tap can land while the keyboard still moves the composer: tap again, once.
-if ! "$PHONE" shows 'attach-photos' 5; then "$PHONE" tap '^Attach$'; need 'attach-photos' 10; fi
+sheet
 shot 2-sheet
 "$PHONE" tap '^Photos$'
 need 'Photo taken on' 15
@@ -52,7 +57,7 @@ shot 3-photo-picker
 until_chips 1
 shot 4-photo
 
-"$PHONE" tap '^Attach$'
+sheet
 "$PHONE" tap '^Camera$'
 if "$PHONE" shows 'While using the app' 4; then shot 5-camera-prompt; "$PHONE" tap '^While using the app$'; fi
 need 'Shutter' 15
@@ -62,7 +67,7 @@ shot 6-camera
 "$PHONE" tap '^Done$'
 until_chips 2
 
-"$PHONE" tap '^Attach$'
+sheet
 "$PHONE" tap '^Files$'
 need 'trip-plan.pdf' 15
 shot 7-files
