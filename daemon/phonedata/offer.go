@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -88,16 +89,60 @@ func (m *Manager) offerLocked(kind string) standing {
 	return mayOffer
 }
 
+// Phone is one paired Android phone, as its app described itself when it last connected.
+type Phone struct {
+	SeenAt time.Time
+	// Play: its Mewla came from Google Play, whose build has fewer kinds, or none.
+	Play bool
+	// Has is the kinds its build can connect, joined by dots, or "none"; empty when an older app did not say.
+	Has string
+}
+
+func (p Phone) lacks(kind string) bool {
+	return p.Has != "" && !slices.Contains(strings.Split(p.Has, "."), kind)
+}
+
+// phoneInUse is how lately a phone beside the one in use was seen for it to count: old pairings stay listed.
+const phoneInUse = 30 * 24 * time.Hour
+
+// lacking says why the person's phone cannot connect kind, or "" when one of theirs can or may. The phone seen last is
+// theirs; an older one counts while it is still in use and says that it has the kind.
+func lacking(phones []Phone, kind string, now time.Time) string {
+	if len(phones) == 0 {
+		return ""
+	}
+	last := slices.MaxFunc(phones, func(a, b Phone) int { return a.SeenAt.Compare(b.SeenAt) })
+	if !last.lacks(kind) || slices.ContainsFunc(phones, func(p Phone) bool {
+		return p.Has != "" && !p.lacks(kind) && now.Sub(p.SeenAt) < phoneInUse
+	}) {
+		return ""
+	}
+	which, what := "this phone's version of Mewla", KindName(kind)
+	if last.Play {
+		which = "this phone has the Google Play version of Mewla, which"
+	}
+	if last.Has == "none" {
+		what = "phone data"
+	}
+	return which + " has no " + what
+}
+
 // Off is what an agent that calls a tool of a kind that is off is told: how to offer it, or that it must not.
 func (m *Manager) Off(ctx context.Context, kind string) error {
 	name := KindName(kind)
 	off := name + " is off: the person has not connected it on their Android phone, so nothing was read or done. "
 	where := "in Mewla on the phone: Extensions, Phone, " + name
+	if m.opts.Phones != nil {
+		phones := m.opts.Phones()
+		if len(phones) == 0 && isFromBrain(ctx) {
+			return &Error{CodeNotConnected, "This is on an Android phone, and none with Mewla is paired with this computer. Nothing was read or done. Say so if the person needs to know, and do not ask them to connect anything."}
+		}
+		if lacks := lacking(phones, kind, m.opts.Now()); lacks != "" {
+			return &Error{CodeNotConnected, "Nothing was read or done: " + lacks + ". Say so if it matters to the task and answer without it. Do not ask the person to connect it, and do not say that an update brings it."}
+		}
+	}
 	if !isFromBrain(ctx) {
 		return &Error{CodeNotConnected, off + "Say in your result that " + name + " is missing and what it is needed for. Do not work around it."}
-	}
-	if m.opts.Paired != nil && !m.opts.Paired() {
-		return &Error{CodeNotConnected, "This is on an Android phone, and none with Mewla is paired with this computer. Nothing was read or done. Say so if the person needs to know, and do not ask them to connect anything."}
 	}
 	m.mu.Lock()
 	state := m.offerLocked(kind)

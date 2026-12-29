@@ -145,6 +145,12 @@ type ClientApp struct {
 	AppVersion string `json:"app_version,omitempty"`
 	// AppPlatform is "android", "ios", "web" or "desktop".
 	AppPlatform string `json:"app_platform,omitempty"`
+	// AppChannel is where the build came from: "github", "play", "app-store"
+	// or "testflight"; empty for an app that did not say.
+	AppChannel string `json:"app_channel,omitempty"`
+	// AppPhoneData is the kinds of phone data the build has, joined by dots
+	// ("contacts.sms"), or "none"; empty for an app that did not say.
+	AppPhoneData string `json:"app_phone_data,omitempty"`
 	// AppLegacy is set when the app signed in the Expo app's way, with an
 	// Authorization header instead of the mewla.auth. subprotocol every app
 	// since 0.4.0 uses: an app before 0.4.

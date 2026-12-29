@@ -9,7 +9,7 @@ import { Icon } from "../kit/Icon";
 import { animateLayout } from "../kit/moves";
 import { PRESS, PRESSED } from "../kit/press";
 import { BusyLabel, delayed, linkState } from "../kit/wait";
-import { openPhoneKind, phoneDataHere } from "../phone/data";
+import { openPhoneKind, phoneDataHere, phoneKindHere } from "../phone/data";
 import { connection, current, currentTransport } from "../session";
 import { haptic } from "../shell/haptics";
 import { askDraft } from "./askDraft";
@@ -157,7 +157,7 @@ export const askQuestion = (ask: BrainAsk): Question => ({ id: ask.id, question:
 function ConnectKind(props: { kind: string; class: string; label: string }) {
   const name = () => KINDS[props.kind]?.name ?? "";
   return (
-    <If when={phoneDataHere()} else={<Text testID="ask-connect-elsewhere" class="text-sub text-muted-foreground">{platform.os === "android" ? "Not in this version of Mewla" : `Open Mewla on your Android phone to connect ${name()}`}</Text>}>
+    <If when={phoneKindHere(props.kind)} else={<If when={phoneDataHere() !== null}><Text testID="ask-connect-elsewhere" class="text-sub text-muted-foreground">{platform.os === "android" ? "Not on this phone" : `Open Mewla on your Android phone to connect ${name()}`}</Text></If>}>
       <Button style={PRESS} activeStyle={PRESSED} testID="ask-connect" onPress={() => openPhoneKind(props.kind)}
         class={`${props.class} items-center justify-center bg-primary px-4 active:opacity-70 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Text class={`${props.label} font-semibold text-primary-foreground`}>{`Connect ${name()}`}</Text>

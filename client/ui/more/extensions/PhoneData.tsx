@@ -143,7 +143,8 @@ function SheetBody(props: { children: JSX.Element }) {
 /** This client cannot connect it: where it is done. */
 function Elsewhere() {
   if (platform.os === "ios") return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Not on iPhone yet" />;
-  if (platform.os === "android") return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Not in this version of Mewla yet" />;
+  // Android: a build without it does not offer the page (phoneDataOffered).
+  if (platform.os === "android") return null;
   return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Connect it on your phone" detail="Open Mewla on your Android phone, then Extensions, Phone." />;
 }
 

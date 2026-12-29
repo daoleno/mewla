@@ -25,6 +25,9 @@ func TestClientAppFromRequestReadsTheAppSubprotocol(t *testing.T) {
 	}{
 		{"an app that names itself", "", []string{"mewla.auth.x", "mewla.sessions.tailless", "mewla.app.android.0.4.6"}, auth.ClientApp{AppVersion: "0.4.6", AppPlatform: "android"}},
 		{"a beta on iOS", "", []string{"mewla.auth.x", "mewla.app.ios.0.4.7-beta.1"}, auth.ClientApp{AppVersion: "0.4.7-beta.1", AppPlatform: "ios"}},
+		{"the Google Play build, without phone data", "", []string{"mewla.auth.x", "mewla.app.android.0.5.34", "mewla.channel.play", "mewla.phone-data.none"}, auth.ClientApp{AppVersion: "0.5.34", AppPlatform: "android", AppChannel: "play", AppPhoneData: "none"}},
+		{"the GitHub APK and its kinds", "", []string{"mewla.app.android.0.5.34", "mewla.channel.github", "mewla.phone-data.call_log.sms"}, auth.ClientApp{AppVersion: "0.5.34", AppPlatform: "android", AppChannel: "github", AppPhoneData: "call_log.sms"}},
+		{"a channel and kinds that are none are not kept", "", []string{"mewla.app.android.0.5.34", "mewla.channel.<b>", "mewla.phone-data.SMS"}, auth.ClientApp{AppVersion: "0.5.34", AppPlatform: "android"}},
 		{"an NSH app before it said (0.4.0 to 0.4.5)", "", []string{"mewla.auth.x", "mewla.sessions.tailless"}, auth.ClientApp{}},
 		{"the Expo app: a header and no subprotocol", "Mewla-Device x", nil, auth.ClientApp{AppLegacy: true}},
 		{"an unknown platform is not kept", "", []string{"mewla.auth.x", "mewla.app.toaster.1.0.0"}, auth.ClientApp{}},

@@ -68,6 +68,9 @@ const PLATFORM: Record<string, { word: string; icon: DeviceRow["icon"] }> = {
   desktop: { word: "Mac app", icon: "desktop" },
 };
 
+/** Where a build came from, as people call it (daemon/cmd/mewla `appChannelNames`). */
+const CHANNEL: Record<string, string> = { github: "GitHub APK", play: "Google Play", "app-store": "App Store", testflight: "TestFlight" };
+
 const nameOf = (device: PairedDevice) => (device.name || "Device").trim();
 const timeOf = (iso: string) => {
   const at = Date.parse(iso);
@@ -138,7 +141,7 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
         seen: seen ? agoWords(new Date(seen).toISOString(), now) : "",
         twin,
         kind: browserKind(group, name) || platform?.word || "",
-        version: device.app_version ? `Mewla ${device.app_version}` : "",
+        version: device.app_version ? [`Mewla ${device.app_version}`, CHANNEL[device.app_channel ?? ""]].filter(Boolean).join(" · ") : "",
         paired: [dayOf(device), device.paired_by ? "by an agent" : ""].filter(Boolean).join(" · "),
         from: pairedFromWords(device),
         lastSeen: seen ? exactWords(new Date(seen), now) : "",

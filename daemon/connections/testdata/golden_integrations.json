@@ -442,23 +442,23 @@
     },
     "phone": {
       "credential": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "no_credential": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "spec_on_other": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "trusted": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "unnamed": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       }
     },
@@ -3386,23 +3386,23 @@
         "requests": []
       },
       "native": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "native_custom_endpoint": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "native_operator_secret": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "native_writes_publishers": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "web": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       },
       "web_bad_origin": {
@@ -3410,7 +3410,7 @@
         "requests": []
       },
       "web_writes_publishers": {
-        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. An app without that page needs an update",
+        "error": "Phone data is connected on the phone itself: open Mewla on it, then Extensions, Phone. Where Extensions has no Phone, that version of Mewla has no phone data",
         "requests": []
       }
     },

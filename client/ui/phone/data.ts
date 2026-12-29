@@ -16,6 +16,15 @@ export const phoneKinds = signal<PhoneKind[] | null>(null);
 /** This build can connect the phone's data; null until the host answered. */
 export const phoneDataHere = signal<boolean | null>(null);
 
+/** The kinds this build has, whatever the current computer; null until the host said. */
+const kindsHere = signal<readonly string[] | null>(null);
+
+/** Whether this phone can connect that kind: a build has all of them, some or none. */
+export const phoneKindHere = (kind: string): boolean => phoneDataHere() === true && (kindsHere()?.includes(kind) ?? true);
+
+/** On Android a build without phone data does not offer it. An iPhone and a browser say where it is. */
+export const phoneDataOffered = (): boolean => platform.os !== "android" || phoneDataHere() !== false;
+
 /** Who shares each kind that other apps fill, as last read; `failed` when the system did not let it be read. */
 export const phoneLooks = signal<Record<string, PhoneLook | "failed">>({});
 
@@ -23,6 +32,7 @@ const hosted = () => platform.os === "android" && host.available();
 
 function apply(value: unknown): void {
   const kinds = parsePhoneKinds(value);
+  if (kinds) kindsHere.set(kinds.map((k) => k.kind));
   if (kinds && JSON.stringify(kinds) !== JSON.stringify(phoneKinds())) phoneKinds.set(kinds);
 }
 
@@ -90,9 +100,9 @@ export function setOpenPhoneData(open: () => void): void {
   openPage = open;
 }
 
-/** Opens a kind's sheet on this phone; a name that is no kind opens nothing. */
+/** Opens a kind's sheet on this phone; a name that is no kind, or a kind this build does not have, opens nothing. */
 export function openPhoneKind(kind: string): void {
-  if (!Object.hasOwn(KINDS, kind)) return;
+  if (!Object.hasOwn(KINDS, kind) || !phoneDataOffered() || (phoneDataHere() && !phoneKindHere(kind))) return;
   wantedKind.set(kind);
   openPage?.();
 }

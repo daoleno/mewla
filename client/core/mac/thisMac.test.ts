@@ -103,6 +103,10 @@ describe("This Mac's phones and browsers", () => {
       ["", "iPhone", ""],
     ]);
   });
+  test("a phone says which build it has, beside its version; an older app says nothing", () => {
+    const version = (app_channel?: string) => phonesAndBrowsers([{ id: "p", name: "Pixel", added_at: at(8, 9), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.5.34", ...(app_channel ? { app_channel } : {}) }], "me", now)[0]!.version;
+    expect(["play", "github", "app-store", "testflight", undefined, "elsewhere"].map((channel) => version(channel))).toEqual(["Mewla 0.5.34 · Google Play", "Mewla 0.5.34 · GitHub APK", "Mewla 0.5.34 · App Store", "Mewla 0.5.34 · TestFlight", "Mewla 0.5.34", "Mewla 0.5.34"]);
+  });
   test("earlier today is the time", () => {
     expect(seenWords(at(20, 9, 30), now)).toBe("09:30");
     expect(seenWords("", now)).toBe("");

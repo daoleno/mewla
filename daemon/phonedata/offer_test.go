@@ -118,7 +118,7 @@ func TestANoIsKeptUntilThePersonConnectsItThemselves(t *testing.T) {
 
 func TestWithoutAnAndroidPhoneNothingIsOffered(t *testing.T) {
 	f, off := offers(t)
-	f.m.opts.Paired = func() bool { return false }
+	f.m.opts.Phones = func() []Phone { return nil }
 	if said := off(KindSMS); strings.Contains(said, "mewla-ask") || f.m.MayOffer(KindSMS) {
 		t.Fatal(said)
 	}
@@ -157,5 +157,41 @@ func TestAnOfferBrainClosedRestsForAWhile(t *testing.T) {
 	f.m.PersonSpoke()
 	if said := off(KindSMS); !strings.Contains(said, "connect=sms") {
 		t.Fatal(said)
+	}
+}
+
+// The Google Play build has no phone data (a later one has some kinds): Brain says that, makes no button and promises no
+// update. What an older app has is not known, and an old pairing decides nothing.
+func TestAPhoneWhoseBuildLacksTheKindIsNotAskedToConnectIt(t *testing.T) {
+	f, off := offers(t)
+	at := func(days int) time.Time { return f.now.Add(-time.Duration(days) * 24 * time.Hour) }
+	for _, c := range []struct {
+		name   string
+		phones []Phone
+		want   string // "": offered
+	}{
+		{"Google Play, no phone data", []Phone{{at(0), true, "none"}}, "this phone has the Google Play version of Mewla, which has no phone data"},
+		{"Google Play, some kinds", []Phone{{at(0), true, "contacts.calendar"}}, "this phone has the Google Play version of Mewla, which has no SMS"},
+		{"an old pairing of a phone that had it", []Phone{{at(90), false, "sms"}, {at(0), true, "none"}}, "Google Play version"},
+		{"an old pairing that never said", []Phone{{at(2), false, ""}, {at(0), true, "none"}}, "Google Play version"},
+		{"another phone in use has it", []Phone{{at(2), false, "contacts.sms"}, {at(0), true, "none"}}, ""},
+		{"the APK", []Phone{{at(0), false, "contacts.sms"}}, ""},
+		{"an older app says nothing", []Phone{{at(0), false, ""}}, ""},
+	} {
+		f.m.opts.Phones = func() []Phone { return c.phones }
+		delete(f.m.offered, KindSMS)
+		said := off(KindSMS)
+		if c.want == "" {
+			if !strings.Contains(said, "connect=sms") || !f.m.MayOffer(KindSMS) {
+				t.Errorf("%s: %s", c.name, said)
+			}
+			continue
+		}
+		if !strings.Contains(said, c.want) || strings.Contains(said, "mewla-ask") || f.m.MayOffer(KindSMS) {
+			t.Errorf("%s: %s", c.name, said)
+		}
+		if worker := f.m.Off(context.Background(), KindSMS).Error(); !strings.Contains(worker, c.want) {
+			t.Errorf("%s, to a Worker: %s", c.name, worker)
+		}
 	}
 }

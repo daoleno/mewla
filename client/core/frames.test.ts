@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { deflateRawSync, inflateRawSync } from "zlib";
 import type { StoredServer } from "./storedServerContract";
-import { appSubprotocol, ASKS_SUBPROTOCOL, CARDS_SUBPROTOCOL, FRAME_DEFLATE_SUBPROTOCOL, TAILLESS_SUBPROTOCOL } from "./frames";
+import { appSubprotocol, ASKS_SUBPROTOCOL, CARDS_SUBPROTOCOL, FRAME_DEFLATE_SUBPROTOCOL, frameSubprotocols, TAILLESS_SUBPROTOCOL } from "./frames";
+import type { AppBuild } from "./platform";
 import { FakeSocket, installMemoryPlatform } from "./testing/memoryPlatform";
 import { Transport, type Frame } from "./transport";
 import { AUTH_SUBPROTOCOL_PREFIX } from "./webSocketAuth";
@@ -81,6 +82,17 @@ describe("which app this is", () => {
     const { transport, socket } = await connected();
     expect(socket.protocols.slice(1)).toEqual([FRAME_DEFLATE_SUBPROTOCOL, TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ASKS_SUBPROTOCOL, "mewla.app.test.0.4.6"]);
     transport.close();
+  });
+
+  test("the build is said beside the version, never in it: its channel and the kinds of phone data it has", () => {
+    const said = (build: AppBuild) => {
+      installMemoryPlatform({ appVersion: "0.5.34", appBuild: () => build });
+      return frameSubprotocols().slice(3);
+    };
+    expect(said({ channel: "play", phoneKinds: [] })).toEqual(["mewla.app.test.0.5.34", "mewla.channel.play", "mewla.phone-data.none"]);
+    expect(said({ channel: "github", phoneKinds: ["sms", "call_log"] })).toEqual(["mewla.app.test.0.5.34", "mewla.channel.github", "mewla.phone-data.sms.call_log"]);
+    expect(said({ channel: "testflight" })).toEqual(["mewla.app.test.0.5.34", "mewla.channel.testflight"]);
+    expect(said({})).toEqual(["mewla.app.test.0.5.34"]);
   });
 
   test("a version a subprotocol cannot carry is not offered", () => {

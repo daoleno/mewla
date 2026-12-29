@@ -32,10 +32,21 @@ export interface LinkTunnels {
   events(key: string): Promise<string[]>;
 }
 
+/** Where a build of the app came from. */
+export type AppChannel = "github" | "play" | "app-store" | "testflight";
+
+export interface AppBuild {
+  channel?: AppChannel;
+  /** The kinds of phone data this build can connect (`core/phone/data.ts`); empty: none. Absent: not known. */
+  phoneKinds?: readonly string[];
+}
+
 export interface Platform {
   os: "ios" | "android" | "web" | "desktop" | "test";
   /** The app's version (`nsh.json` `version`), which the connection tells the computer (`core/frames.ts`). */
   appVersion?: string;
+  /** Which build of the app this is, once its host has said (`ui/appBuild.ts`); absent where there is one build only. */
+  appBuild?: () => AppBuild;
   /** The name a computer lists this device under. */
   deviceName(): string;
   randomBytes(length: number): Uint8Array;

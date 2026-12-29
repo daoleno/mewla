@@ -1,5 +1,6 @@
 import { appInfo, host, platform as device, Storage } from "nsh";
 import { inflateRawSync } from "zlib";
+import { appBuild } from "./appBuild";
 import type { KeyValueStore, LinkTunnels, Platform, SocketLike } from "../core/platform";
 
 // The secure store is the host's (Keychain / Keystore). A browser has none: there the
@@ -28,6 +29,7 @@ export function nshPlatform(): Platform {
   return {
     os,
     appVersion: appInfo().version ?? undefined,
+    appBuild,
     deviceName: () => params.deviceName ?? (os === "web" ? "Mewla Web" : "Mewla mobile"),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     randomUUID: () => crypto.randomUUID(),

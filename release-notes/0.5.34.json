@@ -1,0 +1,8 @@
+{
+  "version": "0.5.34",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": [
+    "Extensions lists Phone only where this version of Mewla can connect your phone's data."
+  ]
+}

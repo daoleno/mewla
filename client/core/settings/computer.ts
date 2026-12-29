@@ -289,6 +289,8 @@ export interface PairedDevice {
   app_version?: string;
   /** "android", "ios", "web" or "desktop". */
   app_platform?: string;
+  /** Where its build came from: "github", "play", "app-store" or "testflight"; absent for an app that did not say. */
+  app_channel?: string;
   /** The Session that paired it; absent when the person did. */
   paired_by?: SessionActor;
   /** Where it paired from: a browser let in by its code or a pairing link (its own word). */

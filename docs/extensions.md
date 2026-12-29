@@ -428,9 +428,15 @@ On the computer: `mewla connections add --integration weread`.
 **Phone** lets your agents ask your phone for data that lives there: your
 [contacts, calendar, SMS, call log and location](#phone-people-and-your-day),
 its [notifications, files and apps](#phone-notifications-files-and-apps),
-[what else it can do](#phone-everything-else), your [health](#phone-health) and your [photos](#phone-photos). It needs Android
-and the APK from GitHub; the Google Play version and the iPhone app do not have
-it yet.
+[what else it can do](#phone-everything-else), your [health](#phone-health) and your [photos](#phone-photos).
+
+Phone data needs Android and the APK from
+[mewla.ai](https://mewla.ai/get/android/). The Google Play version does not have
+it yet, so its Extensions list no Phone; nor does the iPhone app. The APK installs
+over the Google Play version, and your pairing and chats stay
+([how, and what Play does then](install-daemon.md#android)).
+[Settings](connect-and-pair.md) and `mewla devices list` show which version a
+paired phone has.
 
 Each kind is one row and is connected by itself. Those wanted less often are
 behind **More** until they are connected. A connected row says what Mewla
