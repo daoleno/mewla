@@ -576,11 +576,14 @@ Off until you turn it on in **Settings → Labs → Feed**. A round has five ste
 and only one of them can use the web.
 
 - **What is read at home:** Brain's notes, what you wrote to Brain lately, your
-  calendar and open Works, the cards you had and what you did with them, and what you said about the feed.
+  calendar and open Works, the cards you had and what you did with them, and `feed.md`, which says what
+  the feed should bring. That file changes what is looked for and how cards are
+  written, never the checks below.
   Your agent reads this without the web and writes down topics to look for, and
   apart from them why each one is for you. It goes to that agent's model
   provider, as any message to Brain does.
-- **What goes out to search:** the topics alone. The agent that searches never
+- **What goes out to search:** the topics, and rules for the search such as "nothing
+  older than a week", held back like a topic when they say something private. The agent that searches never
   gets your notes, your messages or the reasons. Before it starts, a second
   reading of the topics holds back any that says something private about you,
   and Mewla holds back any that carries a name marked private or something

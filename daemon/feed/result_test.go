@@ -66,6 +66,9 @@ func TestAResultBecomesCardsOnceAndNothingOfItGoesToTheWeb(t *testing.T) {
 	if strings.Contains(r.find.asked, "Kettles daily") || strings.Contains(r.find.asked, secretName) {
 		t.Error("the step with the web was given the result: " + r.find.asked)
 	}
+	if !strings.Contains(r.write.asked, "They ordered all of this") {
+		t.Error("feed.md decides what gets a card: " + r.write.asked)
+	}
 	if !r.Unread("i1") || r.Unread("i2") {
 		t.Error("unread")
 	}

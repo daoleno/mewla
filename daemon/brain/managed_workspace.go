@@ -220,6 +220,7 @@ func standardWorkspaceRelativePaths() []string {
 		"memory.md",
 		"profile.md",
 		routingGuideName,
+		FeedGuideName,
 		"policies/delegation.md",
 		"policies/engine.md",
 		"policies/handoff.md",

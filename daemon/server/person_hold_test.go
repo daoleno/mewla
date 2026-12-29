@@ -108,7 +108,6 @@ func TestADraftOrAnOpenSessionHoldsIt(t *testing.T) {
 	srv.drafts.set("worker", true, time.Now().Add(-brain.WaitDefaultEnd-time.Minute))
 	waitHold("")
 
-
 	if err := conn.WriteJSON(clientMessage{Type: "set_active_worker", WorkerID: "worker"}); err != nil {
 		t.Fatal(err)
 	}

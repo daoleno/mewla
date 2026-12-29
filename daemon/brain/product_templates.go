@@ -30,3 +30,12 @@ var productComputersPolicy string
 
 //go:embed templates/policies/watch.md
 var productWatchPolicy string
+
+// FeedGuide is the feed.md everybody starts with: what the feed (daemon/feed)
+// brings and how, until the person or Brain changes it.
+//
+//go:embed templates/feed.md
+var FeedGuide string
+
+// FeedGuideName is its place in the workspace.
+const FeedGuideName = "feed.md"

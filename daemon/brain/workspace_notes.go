@@ -11,7 +11,7 @@ import (
 
 // productWorkspaceRoot lists the top-level entries Mewla owns in the Brain
 // workspace. Anything else visible at the root is user or tool clutter.
-var productWorkspaceRoot = []string{"AGENTS.md", "current.md", "memory.md", "profile.md", routingGuideName, "policies", "playbooks", "worklog"}
+var productWorkspaceRoot = []string{"AGENTS.md", "current.md", "memory.md", "profile.md", routingGuideName, FeedGuideName, "policies", "playbooks", "worklog"}
 
 func (s *Store) unmanagedWorkspaceEntries() ([]string, error) {
 	entries, err := os.ReadDir(s.WorkspacePath())
@@ -43,6 +43,7 @@ var workspaceNoteBudgets = []struct {
 	{"memory.md", 32 << 10},
 	{"profile.md", 8 << 10},
 	{routingGuideName, 4 << 10},
+	{FeedGuideName, 6 << 10},
 }
 
 func (s *Store) WorkspaceNotes() ([]WorkspaceNote, error) {
@@ -55,6 +56,8 @@ func (s *Store) WorkspaceNotes() ([]WorkspaceNote, error) {
 			size = info.Size()
 		case !errors.Is(err, os.ErrNotExist):
 			return nil, err
+		case !s.seedShown(spec.path):
+			continue // while its feature is off nothing says that there is one
 		}
 		notes = append(notes, WorkspaceNote{Path: spec.path, Bytes: size, BudgetBytes: spec.budget, OverBudget: size > spec.budget})
 	}
