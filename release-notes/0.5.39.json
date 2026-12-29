@@ -1,7 +1,15 @@
 {
   "version": "0.5.39",
   "date": "2026-12-29",
-  "highlights": [],
+  "highlights": [
+    {
+      "id": "0.5.39-feed-your-way",
+      "title": "Tell Brain what your Feed brings",
+      "line": "With Labs, Feed on: say it in chat, like \"films at the weekend\", and the Feed follows.",
+      "media": {"scene": "feed-cards"},
+      "try": {"kind": "prompt", "target": "In my Feed: films at the weekend, and less about work."}
+    }
+  ],
   "fixes": [
     "Mewla from Google Play can now connect your phone's contacts, calendar, camera and more."
   ]
