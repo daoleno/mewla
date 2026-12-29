@@ -42,7 +42,7 @@ export function FilmPlayer(props: { card: () => FeedCard }) {
     if (lifecycle() === "background") untracked(() => paused.set(true));
   });
   return (
-    <View class="flex-1" style={{ backgroundColor: "#000000" }}>
+    <View class="flex-1 bg-black">
       <Video testID="feed-film-player" ref={(node) => { small = node; }} src={src()} paused={paused() || large()} class="absolute inset-0" accessibilityLabel="Video"
         onProgress={({ currentTime }) => { if (!untracked(large)) at = currentTime; }} onEnd={stop} onError={failed} />
       <Button testID="feed-film-large" accessibilityLabel="Full screen" onPress={() => large.set(true)} class="absolute inset-0" />
@@ -50,7 +50,7 @@ export function FilmPlayer(props: { card: () => FeedCard }) {
         <Button testID="feed-film-play" accessibilityLabel="Play" onPress={() => paused.set(false)} class="size-14 items-center justify-center rounded-full bg-black/55 active:opacity-70"><Icon name="play" size={26} color="seal-foreground" /></Button>
       </View></If>
       <Button testID="feed-film-stop" accessibilityLabel="Stop the video" hitSlop={6} onPress={stop} class="absolute right-2 top-2 size-8 items-center justify-center rounded-full bg-black/55 active:opacity-70"><Icon name="close" size={16} color="seal-foreground" /></Button>
-      <Dialog testID="feed-film-dialog" open={large()} presentation="fullScreen" animation="fade" onOpenChange={({ open }) => !open && back()} style={{ flex: 1, backgroundColor: "#000000" }}>
+      <Dialog testID="feed-film-dialog" open={large()} presentation="fullScreen" animation="fade" onOpenChange={({ open }) => !open && back()} class="flex-1 bg-black">
         <View class="flex-1">
           <Video ref={(node) => { wide = node; }} src={src()} controls paused={!large()} style={{ flex: 1 }} accessibilityLabel="Video" onLoad={() => wide?.seek(at)} onProgress={({ currentTime }) => { at = currentTime; }} onEnd={stop} />
           <View class="absolute left-0 right-0 top-0 flex-row px-3" style={{ paddingTop: safeArea().top + 8 }}>

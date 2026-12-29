@@ -28,7 +28,7 @@ function Label(props: { label: FeedLabel; dayOf: (at: string) => string }) {
 /** One of a card's small keys: the same four at the same place on every card. */
 function Key(props: { testID: string; icon: IconName; label: string; on?: boolean; onPress: () => void }) {
   return (
-    <Button testID={props.testID} accessibilityLabel={props.label} selected={props.on} onPress={props.onPress} class="h-11 w-[42px] items-center justify-center rounded-full active:opacity-60 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+    <Button testID={props.testID} accessibilityLabel={props.label} selected={props.on} onPress={props.onPress} class="size-11 items-center justify-center rounded-full active:opacity-60 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
       <Icon name={props.icon} size={20} tone={props.on ? "ink" : "soft"} />
     </Button>
   );
@@ -70,12 +70,12 @@ export function StreamCard(props: { row: () => CardRow; opened: () => boolean; o
               accessibilityActions={can().map(({ name, label }) => ({ name, label }))} onAccessibilityAction={({ actionName }) => untracked(can).find((one) => one.name === actionName)?.run()}
               onPress={() => { openSource(untracked(card)); props.onOpened(); }} onLongPress={props.onToggle} onContextMenu={props.onToggle} style={PRESS} activeStyle={PRESSED}
               class={`w-full active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring ${small() ? "gap-0.5 py-2.5" : keys() ? "pt-3.5" : "pb-3.5 pt-3.5"}`}>
-              <Text role="header" class={small() ? "text-[15px] leading-[20px] text-muted-foreground" : "text-body font-semibold leading-[23px] text-foreground"}>{card().headline}</Text>
-              <If when={!small() && card().why}><Text class="mt-1 text-[15px] leading-[22px] text-foreground">{card().why}</Text></If>
+              <Text role="header" class={small() ? "text-sub text-muted-foreground" : "text-body font-semibold text-foreground"}>{card().headline}</Text>
+              <If when={!small() && card().why}><Text class="mt-1 text-sub text-foreground">{card().why}</Text></If>
               <If when={!keys()}><Source from={from} class={small() ? "" : "mt-1.5"} /></If>
             </View>
             <If when={!small() && sees()}><FeedStrip card={card} room={props.room} onOpen={(picture) => props.onPicture(untracked(card), picture)} /></If>
-            <If when={keys()}><View class="-mr-[11px] flex-row items-center">
+            <If when={keys()}><View class="-mr-3 flex-row items-center">
               <Source from={from} class="min-w-0 flex-1" />
               <Key testID={`feed-discuss-${id}`} icon="chat" label="Discuss" onPress={() => props.onDiscuss(untracked(card))} />
               <Key testID={`feed-save-${id}`} icon={card().saved ? "bookmark-fill" : "bookmark"} on={card().saved} label={card().saved ? "Saved" : "Save"} onPress={() => void saveCard(untracked(card))} />
