@@ -180,10 +180,10 @@ See [Agents in your browser](your-browser.md).
 - `mewla --lan` listens on every IPv4 interface: trusted networks only, and
   firewall port `9876`. The app encrypts there: its port takes TLS 1.3 with the
   computer's own transport key, which the pairing code names and the app pins.
-  A phone paired before learns the key, signed by the computer, when it next
-  connects, and then uses only the encrypted connection. The port still takes
-  plain HTTP, for an app or a Mewla from before this and for an address behind
-  a proxy of your own.
+  A phone paired before learns the key from the computer, proved with its
+  signature, and then uses only the encrypted connection. Still plain HTTP: an
+  app from before this, a computer with a Mewla older than 0.4.27, and an
+  `http://` address behind a proxy of your own.
 - Tailscale keeps traffic inside your tailnet and its rules.
 - An HTTPS tunnel or proxy exposes the daemon per that service's settings.
   Only `/health` answers without a pairing code or device signature.

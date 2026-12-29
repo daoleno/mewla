@@ -33,7 +33,7 @@ export function pinnedAddress(server: AddressServer): PinnedAddress | null {
 
 /**
  * What asking each computer's address for its key came to this run (`askAddressKey`): the key it proved, or none (a
- * proxy, a mewla from before 0.5.0). An address that did not answer is not in it, and is asked again.
+ * proxy, a mewla from before 0.4.27). An address that did not answer is not in it, and is asked again.
  */
 const asked = new Map<string, { url: string; pin: string }>();
 const asking = new Map<string, { url: string; done: Promise<string> }>();
@@ -57,7 +57,7 @@ export function addressSettled(server: StoredServer): boolean {
 
 /**
  * Asks a plain address for the computer's transport key before anything else goes there, so that a pairing from before
- * this, or a computer that has not updated (since 0.5.0), is encrypted from its first connection on. The key whoever
+ * this, or a computer that has not updated (since 0.4.27), is encrypted from its first connection on. The key whoever
  * answers TLS there shows is no one's until proved: the app asks through a tunnel pinned to it, with a header bound to
  * it. The computer takes such a header only when the key is its own, and signs this app's challenge; a host in the
  * middle has another key, and what it hands on is refused.

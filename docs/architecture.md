@@ -454,6 +454,13 @@ learns the key
 - from the pairing code: `s=` beside the payload, on addresses this computer
   found on itself and listens on, never on a proxy's. `POST /pair` then goes
   through the tunnel too. Older apps pass over it.
+- from the address itself, on Android, before anything else goes there. The host
+  looks at the key whoever answers TLS shows (`link.peek`); it is no one's until
+  the app has asked `/auth-check` through a tunnel pinned to it, with a header
+  bound to it. The daemon takes such a header only when the key is its own, and
+  signs the app's challenge (since 0.4.27), so a host in the middle can neither
+  answer nor hand it on. A pairing from before, or with a daemon that has not
+  updated, is encrypted from its first connection on.
 - over a connection it has: the `transport_key` message, signed with the daemon
   key (`TransportKeyBindingPayload`), or an older daemon's signed `link_route`,
   which names the same key. The app keeps it only once a tunnel pinned to it
