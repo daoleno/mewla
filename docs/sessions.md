@@ -267,9 +267,8 @@ below. Brain's cat then lies on the message box instead of in the header, and
 - A page's own video stands first, with its length. Nothing of it loads until you tap
   it. A video file then plays there with sound, and a tap on it fills the
   screen; one on YouTube or Bilibili opens in its app or the browser.
-- A card that stood before you for a second, or that you scrolled past, was
-  read. The next time you open the Feed it is its headline alone, under
-  **Earlier**. Hold it (right-click on a computer) to open it where it stands.
+- A card that stood before you for a second was read; one you scrolled past
+  quickly was not. The next time you open the Feed a read card is its headline alone. Hold it (right-click on a computer) to open it where it stands.
 - Tap a card's words to open the page it came from. Its small buttons **discuss** it with Brain
   there, with a picture or a file if you like, save it, share its headline and
   link, or ask for less like it. What you and Brain say stays

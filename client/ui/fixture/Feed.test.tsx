@@ -26,7 +26,7 @@ describe("the cat on the message box", () => {
     expect([app.shows("id:box-cat"), fetched(app), app.shows("id:home-cat")]).toEqual([true, true, false]);
     await openFeed(app);
     expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
-    expect(asked(app)).toEqual([{ action: "seen", round: "r2" }]);
+    expect(asked(app).filter((one) => one.action !== "read")).toEqual([{ action: "seen", round: "r2" }]);
     await app.wait(1_500);
     await app.press("id:page-back");
     await app.wait(500);
@@ -262,6 +262,16 @@ describe("the Feed", () => {
     expect([app.texts().includes("New"), app.texts().includes("Earlier"), app.shows("id:feed-asleep"), app.shows("Yours died twice.")]).toEqual([true, true, true, false]);
   });
 
+  test("a card that flew past is unread still, one the page came to rest on was read", async () => {
+    const app = await scene();
+    await app.press("id:box-cat");
+    await app.waitFor("id:feed-list", { timeout: 5_000 });
+    for (let i = 0; i < 3; i++) await app.scroll("id:feed-list", 350);
+    await app.wait(2_000);
+    const read = asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
+    expect([read.includes("fc-1"), read.includes("fc-2"), read.includes("fc-5")]).toEqual([false, false, true]);
+  });
+
   test("a tap on a picture opens it large among its card's own, and one on a video plays it there, with sound, then large", async () => {
     const opened: string[] = [];
     const app = await scene({}, [], {}, 390, { "links.openUrl": (data: unknown) => { opened.push(JSON.stringify(data)); return null; } });
@@ -415,7 +425,7 @@ describe("the Feed", () => {
     for (let i = 0; i < 3; i++) await app.scroll("id:feed-list", 350);
     await app.wait(500);
     expect(app.shows("Three ways to keep basil through winter")).toBe(true);
-    expect(asked(app)).toEqual([{ action: "seen", round: "r2" }]);
+    expect(asked(app).filter((one) => one.action !== "read")).toEqual([{ action: "seen", round: "r2" }]);
     expect([app.shows("id:feed-line"), app.shows("id:feed-new")]).toEqual([false, false]);
   });
 

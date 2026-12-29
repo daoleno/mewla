@@ -602,8 +602,7 @@ and only one of them can use the web.
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
 - **Who sees your phone:** nobody through a card you look at: its pictures come
-  from your computer, made small there and without what a camera wrote into
-  them. A video you tap is played by the phone or browser itself from the site
+  from your computer. A video you tap is played by the phone or browser itself from the site
   that has it, or opens there.
 - **Results of a scheduled action set to Feed:** the steps without the web read
   them, never the one that searches. Such a result can hold links that do

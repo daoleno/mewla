@@ -145,8 +145,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     const soon = setTimeout(() => untracked(fresh).forEach(sawRound), 0);
     return () => clearTimeout(soon);
   });
-  // A card that stood there for a second was read, and so were those passed on the way to it. Only while somebody looks.
-  let from: number | null = null;
+  // A card that stood there for a second was read, one that flew past was not. Only while somebody looks.
   let rested: string[] = [];
   const tellRested = () => {
     if (!rested.length || !personLooks() || untracked(lifecycle) !== "active" || !untracked(props.onTop)) return;
@@ -154,11 +153,8 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     rested = [];
   };
   const stood = (seen: ReadonlySet<string>) => {
-    const indexes = untracked(rows).flatMap((row, at) => (seen.has(row.id) ? [at] : []));
-    if (!indexes.length || untracked(saved)) return;
-    const [top, bottom] = [Math.min(...indexes), Math.max(...indexes)];
-    from = Math.min(from ?? Math.max(0, start.index), top);
-    rested.push(...untracked(rows).slice(0, bottom + 1).flatMap((row, at) => (row.kind === "card" && at >= from! && (at < top || indexes.includes(at)) ? [row.id] : [])));
+    if (untracked(saved)) return;
+    rested.push(...untracked(rows).flatMap((row) => (row.kind === "card" && seen.has(row.id) ? [row.id] : [])));
     tellRested();
   };
   cleanup(() => {
@@ -269,7 +265,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
           <Toast testID="feed-toast" text={feedNotice()} onPress={() => feedNotice.set("")} />
         </View></If>
         <Each of={foot() ? [foot()!] : []} key={(what) => (what === "steer" ? what : what.card.id)}>{(what) => (
-          <Foot card={() => { const now = what(); return now === "steer" ? null : now.card; }} close={() => foot.set(null)} onAsked={(card) => asked.set(card)} over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} active={props.onTop} />
+          <Foot card={() => { const now = what(); return now === "steer" ? null : now.card; }} close={() => foot.set(null)} onAsked={(card) => { asked.set(card); readCard(card); }} over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} active={props.onTop} />
         )}</Each>
       </View>
     </NavPage>
