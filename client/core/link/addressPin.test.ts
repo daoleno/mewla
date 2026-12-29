@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import nacl from "../vendor/nacl";
 import { resetDaemonProofsForTests } from "../daemonProof";
 import { buildServerAssertionPayload } from "../deviceAuthContract";
+import { createAttachmentUploadOperation, type UploadHost } from "../files/uploads";
 import { alreadyPairedWith, pairingProblem, pairingTarget, pairWith, readPairingLink } from "../pairFlow";
 import { phoneLinkTarget } from "../phone/link";
 import type { LinkTunnels } from "../platform";
@@ -479,5 +480,67 @@ describe("the computer's address changed by hand", () => {
     expect((await updateServer(saved.id, { url: "http://desk.local:8080" }))?.transportPin).toBeUndefined();
     expect((await updateServer(saved.id, { transportPin: PIN }))?.transportPin).toBe(PIN);
     expect((await updateServer(saved.id, { url: "https://mewla.example.com" }))?.transportPin).toBeUndefined();
+  });
+});
+
+describe("a file sent to an encrypted address", () => {
+  const photo = { uri: "content://camera/IMG_1", name: "IMG_1.jpg", mimeType: "image/jpeg", size: 9 };
+  /** The host's upload: `answer` settles each one, by the URL it was asked for. */
+  function uploads(answer: (url: string, count: number) => Promise<void>) {
+    const urls: string[] = [];
+    const host: UploadHost = {
+      upload: async ({ url }) => {
+        urls.push(url);
+        await answer(url, urls.length);
+        return { status: 200, body: JSON.stringify({ path: "/state/uploads/IMG_1.jpg", name: "IMG_1.jpg" }) };
+      },
+      cancel: () => {},
+      onProgress: () => () => {},
+    };
+    return { urls, host };
+  }
+
+  // v0.5.35's release run: the connection dropped while the camera was in front, so its tunnel was closed; the photo went
+  // out in the moment before the next one was up, to the address itself, whose certificate the phone refuses.
+  test("waits for the tunnel after the connection dropped, as a photo just taken does", async () => {
+    const h = fakeTunnels();
+    installMemoryPlatform({ linkTunnels: h.tunnels });
+    const server = desk({ transportPin: PIN });
+    await resolveStoredServerURL(server);
+    await transportFailed(server);
+    const sent = uploads(async () => {});
+    expect((await createAttachmentUploadOperation(photo, server, sent.host).result).path).toBe("/state/uploads/IMG_1.jpg");
+    expect(sent.urls).toEqual(["http://127.0.0.1:4101/upload"]);
+  });
+
+  test("goes once more through the new tunnel when the one it went through was closed under it, and only then", async () => {
+    const h = fakeTunnels();
+    installMemoryPlatform({ linkTunnels: h.tunnels });
+    const server = desk({ transportPin: PIN });
+    await resolveStoredServerURL(server);
+    const dropped = uploads(async (_, count) => {
+      if (count > 1) return;
+      await transportFailed(server);
+      throw new Error("Connection reset");
+    });
+    expect((await createAttachmentUploadOperation(photo, server, dropped.host).result).path).toBe("/state/uploads/IMG_1.jpg");
+    expect(dropped.urls).toEqual(["http://127.0.0.1:4100/upload", "http://127.0.0.1:4101/upload"]);
+
+    const refused = uploads(async () => { throw new Error("The file could not be read"); });
+    await expect(createAttachmentUploadOperation(photo, server, refused.host).result).rejects.toThrow("The file could not be read");
+    expect(refused.urls).toHaveLength(1);
+  });
+
+  test("a cancel while it waits for the tunnel sends nothing", async () => {
+    const h = fakeTunnels();
+    installMemoryPlatform({ linkTunnels: h.tunnels });
+    let up!: () => void;
+    h.state.hold = new Promise((resolve) => (up = resolve));
+    const sent = uploads(async () => {});
+    const operation = createAttachmentUploadOperation(photo, desk({ transportPin: PIN }), sent.host);
+    operation.cancel();
+    up();
+    await expect(operation.result).rejects.toThrow("Attachment upload cancelled.");
+    expect(sent.urls).toEqual([]);
   });
 });
