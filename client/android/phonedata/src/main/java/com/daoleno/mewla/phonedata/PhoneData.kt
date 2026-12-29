@@ -82,9 +82,9 @@ object PhoneData {
         // Names beside numbers only while the contacts are connected to the same computer.
         val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
         kinds = listOf(
-            ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(),
+            ContactsKind(), CalendarKind(), LocationKind(), NotificationsKind(), AppUseKind(),
             CallingKind(named), AudioKind(), CameraKind(), MicrophoneKind(), NowPlayingKind(), AlarmsKind(), QuietKind(),
-        )
+        ) + approvedKinds(named) { connections.first("health") }
         target = readTarget()
         Made.keepOnly(Made.folder(app)) { false }
     }
@@ -137,6 +137,7 @@ object PhoneData {
                     else -> "connected"
                 }
                 JSONObject().put("kind", kind.name).put("state", state).put("allowed", JSONArray(access.allowed)).put("background", access.background)
+                    .apply { if (access.onlyOpen) put("only_open", true) }
             }),
         )
     }

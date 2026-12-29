@@ -78,4 +78,4 @@ Daemon library licenses are those of their packages (`daemon/go.mod`). The root 
 
 | In the repository | Upstream | License |
 | --- | --- | --- |
-| `client/android/phone/src/main/java/com/daoleno/mewla/phone/adb/` (Wireless debugging pairing with SPAKE2, the adb TLS connection, mDNS port discovery) | [wangzan101/mika](https://github.com/wangzan101/mika) `core/adb` and `cap/phone/shell/adb`, commit `7171a707`. Translated comments, renamed package and identity strings; the Android key storage and mDNS finder are adapted. | Apache License 2.0; the notice is in `NOTICE` |
+| `client/android/phone/src/main/java/com/daoleno/mewla/phone/adb/` and `client/android/phonelink/src/main/java/com/daoleno/mewla/phone/adb/` (Wireless debugging pairing with SPAKE2, the adb TLS connection, mDNS port discovery) | [wangzan101/mika](https://github.com/wangzan101/mika) `core/adb` and `cap/phone/shell/adb`, commit `7171a707`. Translated comments, renamed package and identity strings; the Android key storage and mDNS finder are adapted. | Apache License 2.0; the notice is in `NOTICE` |

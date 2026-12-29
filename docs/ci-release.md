@@ -326,8 +326,9 @@ gh workflow run android-play-listing.yml --ref main -f mode=commit
 Every run checks the built AAB with `scripts/verify-aab-play.py` and the pinned bundletool:
 
 - package, `versionName` and `versionCode` match `client/ui/nsh.json` and the derived code; `targetSdkVersion` is 36;
-- no `REQUEST_INSTALL_PACKAGES`, `SYSTEM_ALERT_WINDOW`, `RECORD_AUDIO`, `USE_EXACT_ALARM` or `USE_FULL_SCREEN_INTENT`, and no app-update `FileProvider` in the merged manifest (`SCHEDULE_EXACT_ALARM` stays available without a `maxSdkVersion` cap so users can grant Alarms & reminders);
+- no `REQUEST_INSTALL_PACKAGES`, `SYSTEM_ALERT_WINDOW`, `USE_EXACT_ALARM` or `USE_FULL_SCREEN_INTENT`, and no app-update `FileProvider` in the merged manifest (`SCHEDULE_EXACT_ALARM` stays available without a `maxSdkVersion` cap so users can grant Alarms & reminders);
 - nothing of the GitHub channel: no Phone use service, receiver, accessibility service or `WRITE_SECURE_SETTINGS`, and no in-app update (`-Pmewla.channel=play` links neither module);
+- of the phone's data only the kinds in `PLAY_KINDS` ([below](#the-phones-data-on-play)): no permission, component or class of another kind;
 - only arm64-v8a libraries, every `.so` has 16 KB ELF `LOAD` alignment, and every split APK bundletool generates passes `zipalign -c -P 16`;
 - the universal APK carries the Ghostty notice and passes the native import check;
 - the upload certificate SHA-256 is the Play upload key's (`EXPECTED_CERT` in `scripts/verify-aab-play.py`), not the release key's.
@@ -341,6 +342,14 @@ The build job then prints the planned Play API calls with `scripts/google-play-u
 | `ZEN_ANDROID_KEYSTORE_BASE64`, `ZEN_ANDROID_KEYSTORE_PASSWORD`, `ZEN_ANDROID_KEY_ALIAS`, `ZEN_ANDROID_KEY_PASSWORD` | repository (already set) | The release keystore: signs the GitHub APK, and is Play's app signing key (uploaded once, encrypted) |
 | `MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64`, `MEWLA_PLAY_UPLOAD_KEYSTORE_PASSWORD`, `MEWLA_PLAY_UPLOAD_KEY_ALIAS`, `MEWLA_PLAY_UPLOAD_KEY_PASSWORD` | repository | The Play upload key: signs every AAB `android-play.yml` builds. Made 2026-12-07 with no copy outside the secrets; if lost, Play Console can reset the upload key |
 | `MEWLA_PLAY_SERVICE_ACCOUNT_JSON` | environment `google-play` | The full JSON key of the Play Developer API service account |
+
+### The phone's data on Play
+
+`PHONE_KINDS` in `scripts/verify-aab-play.py` lists what each kind of the phone's data puts into a build, and `PLAY_KINDS` the kinds the Play build has: those Google does not want to approve first. SMS, call log, health and photos each need a declaration in Play Console, and so does location with Mewla closed; files are not asked for there. Their code and manifest entries are in `client/android/phonedata/src/github`, so the Play bundle holds nothing of them. The merged manifest is checked on every pull request that touches the Android host (`client.yml`), the bundle in `android-play.yml`.
+
+- **A bundle with a permission whose declaration is missing or refused blocks every release of the app, on every track**, closed testing too. So a kind goes into the Play build only after Google approved its declaration: move its files from `src/github` to `src/main`, its manifest entries with them, and its name into `PLAY_KINDS`.
+- **The Data safety form has to say what the bundle can read before the bundle is on any track.** What it says for the kinds of now is in `docs/internal/play-listing/listing.md`. Every stable release goes to `alpha` by itself, so a change of `PLAY_KINDS` waits for the form before it is merged.
+- Before Android's own question the Play build shows what is read, whether also with Mewla closed, and where it goes (Google's prominent disclosure): the kind's sheet, `saysFirst` in `client/ui/more/extensions/PhoneData.tsx`.
 
 ### Play Console checklist
 

@@ -7,8 +7,8 @@ import { phoneLinkTarget } from "../../core/phone/link";
 import { addressesAsked, current, ready, servers, transportPath } from "../session";
 
 /**
- * The phone's data for the current computer. Android's GitHub APK only: the host's `phoneData.*`
- * (client/android/phonedata behind src/github's PhoneDataHost) asks the system, keeps what is connected and answers
+ * The phone's data for the current computer. Android only: the host's `phoneData.*`
+ * (client/android/phonedata behind PhoneDataHost, each build with the kinds it may have) asks the system, keeps what is connected and answers
  * the computer, also with the app closed. The app says which computer is current and shows the state.
  */
 
@@ -43,7 +43,7 @@ export async function readPhoneData(): Promise<void> {
     apply(await host.call("phoneData.status"));
     phoneDataHere.set(true);
   } catch {
-    // The Play build has no such call.
+    // A Play build from before 12-29 has no such call.
     if (phoneDataHere() === null) phoneDataHere.set(false);
   }
 }

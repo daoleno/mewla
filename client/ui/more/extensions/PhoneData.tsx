@@ -7,6 +7,7 @@ import { confirmDestructive, EmptyState, Notice, PillButton, Row, RowButton, Sec
 import { StateLine, tile } from "../../kit/RowTile";
 import { Sheet, SheetRoom } from "../../kit/Sheet";
 import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds, phoneLooks, wantedKind } from "../../phone/data";
+import { appBuild } from "../../appBuild";
 import { daemonName } from "../daemon";
 import { PRIVACY_URL } from "../settings/Settings";
 import { dismissAsk } from "../../../core/timeline/asks";
@@ -24,7 +25,12 @@ interface Acting {
   busy: () => string | null;
   error: () => string;
   run: (kind: string, work: () => Promise<unknown>) => Promise<void>;
+  /** The person tapped Connect or Allow, on the kind's row or its sheet. */
+  connect: (kind: string) => void;
 }
+
+/** Google Play has an app say what it reads and where that goes right before Android asks, so there every Connect goes through the kind's sheet. */
+const saysFirst = () => appBuild().channel === "play";
 
 /**
  * Extensions, Phone: the kinds of data on this phone the current computer may ask about, one row each, the ones wanted most in front. A row connects
@@ -48,6 +54,11 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
       } finally {
         busy.set(null);
       }
+    },
+    connect: (kind) => {
+      if (!saysFirst()) return void acting.run(kind, () => connectKind(kind));
+      show(null);
+      wanted.set(kind);
     },
   };
   const opened = signal<string | null>(null);
@@ -185,6 +196,11 @@ function WantedSheet(props: { kind: PhoneKind; acting: Acting }) {
       <Section flush sheet footer={troubleOf(props.kind) ?? words().note}>
         <If when={!words().onlyActs}><Row title="Agents may read" value={`Your ${words().name}`} /></If>
         <If when={words().acts}>{(acts) => <Row title={acts()} value="Asks first" />}</If>
+        <If when={saysFirst()}>
+          <If when={!words().onlyActs}><Row title="With Mewla closed" value={props.kind.onlyOpen ? "No" : "Yes"} /></If>
+          <Row title="Goes to" value={computer()} />
+          <Row title="Answers go through" value="Your agent's model" />
+        </If>
       </Section>
       <If when={fixOf(props.kind)}>{(fix) => (
         <View class="pt-4"><PillButton testID="phone-wanted-connect" title={fix().label} filled busy={props.acting.busy() === props.kind.kind} onPress={() => void props.acting.run(props.kind.kind, fix().run)} /></View>
@@ -220,7 +236,7 @@ function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void })
       value={state() === "unsupported" ? "Not on this phone" : undefined}
       trailing={
         <If when={fix()} else={<If when={state() === "connected"}><StateLine testID={`phone-${id}-state`} tone={empty() ? "warn" : "off"} label={empty() ? "No data yet" : allowedShare(props.kind)} /></If>}>
-          {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={props.acting.busy() === id} onPress={() => void props.acting.run(id, f().run)} />}
+          {(f) => <RowButton testID={`${id}-connect`} label={f().label} accessibilityLabel={`${f().label} ${words.name}`} busy={props.acting.busy() === id} onPress={() => (state() === "off" || state() === "taken_back" ? props.acting.connect(id) : void props.acting.run(id, f().run))} />}
         </If>
       }
       chevron={Boolean(open)}
@@ -244,10 +260,10 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
   return (
     <SheetBody>
       <If when={props.acting.error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
-      <If when={on()} else={<If when={props.kind.state === "taken_back"}><Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => act(() => connectPhoneKind(id))} /></Section></If>}>
+      <If when={on()} else={<If when={props.kind.state === "taken_back"}><Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => props.acting.connect(id)} /></Section></If>}>
         <Section flush sheet footer={words.note}>
           <Row testID={`phone-${id}-allowed`} title={words.onlyActs ? "Allowed" : "Mewla may read"} value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
-          <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => act(() => openPhoneData(id, "background"))} /></If>
+          <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron={!props.kind.onlyOpen} onPress={props.kind.onlyOpen ? undefined : () => act(() => openPhoneData(id, "background"))} /></If>
           <If when={words.acts}>{(acts) => <Row testID={`phone-${id}-acts`} title={acts()} value="Asks first" />}</If>
         </Section>
       </If>

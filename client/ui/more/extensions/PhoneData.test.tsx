@@ -5,14 +5,14 @@ const catalog = [{ id: "phone", name: "Phone", available: true, setup_url: "", d
 const account = { id: "p1", integration: "phone", name: "Phone", identity: "Pixel 8 · Health", enabled: true, status: "connected", history: [], access: { read: "allowed", write: "none", allowed: 1, tools: 1 } };
 const everything = ["steps", "distance", "active_calories", "sleep", "heart_rate", "oxygen", "workouts"];
 
-type Kind = { kind: string; state: string; allowed: string[]; background: boolean };
+type Kind = { kind: string; state: string; allowed: string[]; background: boolean; only_open?: boolean };
 const off: Kind = { kind: "health", state: "off", allowed: [], background: false };
 const on: Kind = { kind: "health", state: "connected", allowed: everything, background: true };
 
 const photos: Kind = { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true };
 
 /** A phone that can connect its data (or, with no `kind`, a build that cannot), and the computer's account of it. */
-function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios" } = {}) {
+function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accounts?: unknown[]; after?: Kind; platform?: "android" | "ios"; play?: boolean } = {}) {
   const box = { kind, calls: [] as [string, unknown][], asked: [] as Record<string, unknown>[] };
   const secure = new Map<string, string>();
   const status = () => ({ computer: "a", kinds: [box.kind, ...(opts.others ?? [])] });
@@ -45,6 +45,7 @@ function phone(kind: Kind | null, opts: { others?: Kind[]; look?: unknown; accou
           "secure.set": ({ key, value }: { key: string; value: string }) => void secure.set(key, value),
           "secure.remove": ({ key }: { key: string }) => void secure.delete(key),
           ...data,
+          ...(opts.play ? { "update.info": () => ({ distribution: "play-store" }) } : {}),
           "app.daemon": ({ type, body }: { type: string; body: Record<string, unknown> }) => {
             if (type !== "connections") return { error: `unexpected ${type}` };
             const request = body.connection_request as Record<string, unknown>;
@@ -326,6 +327,45 @@ describe("Extensions, Phone", () => {
     shown.onDialog(() => "Disconnect");
     await shown.press("text:Disconnect");
     await shown.waitUntil(() => others.box.asked.some((asked) => asked.action === "disconnect" && asked.id === "p1"));
+  });
+
+  test("the Play build lists only the kinds it has, and says what is read and where it goes before Android asks", async () => {
+    const calendar: Kind = { kind: "calendar", state: "off", allowed: [], background: true };
+    const p = phone(calendar, { play: true, others: [{ kind: "contacts", state: "off", allowed: [], background: true }], after: { ...calendar, state: "connected", allowed: ["events"] } });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:calendar-connect");
+    expect(app.shows("id:phone-contacts")).toBe(true);
+    expect(app.shows("id:phone-sms")).toBe(false);
+    await app.press("id:calendar-connect");
+    await app.waitFor("id:phone-wanted-connect");
+    expect(p.box.calls.some(([name]) => name === "connect")).toBe(false);
+    for (const said of ["Your Calendar", "With Mewla closed", "Goes to", "Your agent's model"]) expect(app.texts()).toContain(said);
+    await app.press("id:phone-wanted-connect");
+    await app.waitFor("id:phone-calendar-state");
+    expect(p.box.calls.filter(([name]) => name === "connect")).toEqual([["connect", { kind: "calendar" }]]);
+  });
+
+  test("the Play build reads the place only while Mewla is open: it says so and leads nowhere for more", async () => {
+    const p = phone({ kind: "location", state: "connected", allowed: ["exact"], background: false, only_open: true }, { play: true });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-location-state");
+    await app.press("id:phone-location");
+    await app.waitFor("text:Not allowed");
+    await app.press("text:Not allowed").catch(() => {});
+    expect(p.box.calls.some(([name]) => name === "open")).toBe(false);
+  });
+
+  test("the Play build asks again for a permission taken back the same way", async () => {
+    const p = phone({ kind: "contacts", state: "taken_back", allowed: [], background: true }, { play: true, after: { kind: "contacts", state: "connected", allowed: ["contacts"], background: true } });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-contacts");
+    await app.press("id:phone-contacts");
+    await app.waitFor("id:phone-contacts-allow");
+    await app.press("id:phone-contacts-allow");
+    await app.waitFor("id:phone-wanted-connect");
+    expect(p.box.calls.some(([name]) => name === "connect")).toBe(false);
+    await app.press("id:phone-wanted-connect");
+    await app.waitFor("id:phone-contacts-state");
   });
 
   test("an iPhone says that it has none; another phone's account can still be disconnected there", async () => {

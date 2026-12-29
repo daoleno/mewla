@@ -22,11 +22,6 @@
   </queries>
 
   <application>
-    <!-- The app's device key for the link's signature, read with no screen (link/DeviceAuth.kt DeviceKeys). -->
-    <meta-data
-      android:name="com.daoleno.mewla.phone.DEVICE_KEYS"
-      android:value="com.daoleno.mewla.phone.AppDeviceKeys" />
-
     <!-- Leaving the app while an agent works floats its screen (picture-in-picture): the GitHub APK only. -->
     <activity
       android:name="com.daoleno.mewla.MainActivity"

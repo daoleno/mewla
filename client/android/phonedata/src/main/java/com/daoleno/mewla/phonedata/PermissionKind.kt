@@ -47,6 +47,10 @@ abstract class PermissionKind(final override val name: String, private val part:
 
 }
 
+/** Whether this build names [permission] in its manifest: one it does not name, Android neither asks for nor offers in its settings. */
+internal fun declares(context: Context, permission: String): Boolean =
+    context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().contains(permission)
+
 internal fun has(context: Context, permission: String): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 /**

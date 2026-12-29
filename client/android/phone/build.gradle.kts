@@ -8,13 +8,15 @@ android {
   compileSdk = 36
   defaultConfig {
     minSdk = 28
-    // The helper is started by class name from a shell command, and the device key by the class name in the manifest.
+    // The helper is started by class name from a shell command.
     consumerProguardFiles("consumer-rules.pro")
   }
   testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
+  // The signed link to the computer; it lives in the foreground service, so it survives the app being swiped away.
+  implementation(project(":phonelink"))
   implementation("androidx.core:core-ktx:1.17.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
   // The /phone/device WebSocket: it lives in the foreground service, so it survives the app being swiped away.

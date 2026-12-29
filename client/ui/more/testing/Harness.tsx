@@ -3,6 +3,7 @@ import { createNavStack, NavStack } from "nsh/base";
 import { PageStack } from "../../shell/NavPage";
 import { installPlatform } from "../../../core/platform";
 import type { ConnectionState, Frame } from "../../../core/transport";
+import { readAppBuild } from "../../appBuild";
 import { nshPlatform } from "../../platform";
 import { MenuHost } from "../../kit/Menu";
 import { bindDaemon } from "../daemon";
@@ -21,6 +22,7 @@ import type { StoredServer } from "../../../core/storedServerContract";
  * (`codedRequest`) is answered by the same handler; its answer names its `reply` type. `host.params.page` is the route.
  */
 installPlatform(nshPlatform());
+void readAppBuild();
 host.on<{ url?: string }>("links.open", ({ url }) => { if (url) openPluginReturn(url); });
 
 const params = host.params as { page?: MorePage; below?: MorePage; pageStack?: boolean; state?: ConnectionState; server?: Partial<StoredServer> };

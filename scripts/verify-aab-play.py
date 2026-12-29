@@ -5,11 +5,12 @@ Checks, all on the built AAB (client/android, -Pmewla.channel=play):
   - bundletool validate
   - merged base manifest: package / versionName / versionCode from
     client/ui/nsh.json (scripts/lib/release_identity.py), targetSdk 36, no
-    REQUEST_INSTALL_PACKAGES, SYSTEM_ALERT_WINDOW or RECORD_AUDIO, no
-    self-update FileProvider
+    REQUEST_INSTALL_PACKAGES or SYSTEM_ALERT_WINDOW, no self-update FileProvider
   - nothing of the GitHub channel: no Phone use services, receivers or
-    permissions (WRITE_SECURE_SETTINGS, the accessibility service), no health permissions and no
-    GitHub self-update, so the Play build has neither (its update is Google Play's In-App Updates, ChannelHosts in src/play)
+    permissions (WRITE_SECURE_SETTINGS, the accessibility service) and no GitHub self-update
+    (its update is Google Play's In-App Updates, ChannelHosts in src/play)
+  - of the phone's data (client/android/phonedata) only the kinds in PLAY_KINDS: each kind's permissions, components
+    and code are listed in PHONE_KINDS, and those of a kind Google has not approved are refused
   - arm64-v8a native libraries only; every .so has 16 KB ELF LOAD alignment
   - every split APK bundletool generates passes `zipalign -c -P 16`
   - the universal APK carries the Ghostty notice and no forbidden imports
@@ -21,6 +22,7 @@ Requires: java, keytool, a pinned bundletool jar, Android build-tools >= 35
 
 Usage:
   ./scripts/verify-aab-play.py --bundletool bundletool-all.jar app.aab
+  ./scripts/verify-aab-play.py --manifest AndroidManifest.xml   # only the merged manifest, as Gradle left it (client.yml)
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from typing import NamedTuple
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,55 +53,97 @@ ALLOWED_ABIS = {"arm64-v8a"}
 FORBIDDEN_PERMISSIONS = (
     "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.SYSTEM_ALERT_WINDOW",
-    "android.permission.RECORD_AUDIO",
     # Phone use grants it to itself over Wireless debugging (client/android/phone).
     "android.permission.WRITE_SECURE_SETTINGS",
     # Restricted Play declarations (Play build uses user-granted SCHEDULE_EXACT_ALARM and heads-up notifications).
     "android.permission.USE_EXACT_ALARM",
     "android.permission.USE_FULL_SCREEN_INTENT",
-    # The phone's photos (client/android/phonedata): Play wants a declaration of why its photo picker is not enough.
-    "android.permission.READ_MEDIA_IMAGES",
-    "android.permission.READ_MEDIA_VIDEO",
-    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
-    "android.permission.ACCESS_MEDIA_LOCATION",
-    "android.permission.READ_EXTERNAL_STORAGE",
-    # People and the day (client/android/phonedata): Play wants a declaration for each, and takes no SMS or call log
-    # from an app that is not the phone's own for them.
-    "android.permission.READ_CONTACTS",
-    "android.permission.WRITE_CONTACTS",
+    # No kind of the phone's data asks for these, and Play wants a declaration for most of them.
     "android.permission.GET_ACCOUNTS",
-    "android.permission.READ_SMS",
     "android.permission.RECEIVE_SMS",
-    "android.permission.SEND_SMS",
-    "android.permission.READ_CALL_LOG",
     "android.permission.WRITE_CALL_LOG",
-    "android.permission.READ_CALENDAR",
-    "android.permission.WRITE_CALENDAR",
-    "android.permission.ACCESS_COARSE_LOCATION",
-    "android.permission.ACCESS_FINE_LOCATION",
-    "android.permission.ACCESS_BACKGROUND_LOCATION",
-    # The phone's files, apps and how they are used: each a declaration of its own on Play.
-    "android.permission.MANAGE_EXTERNAL_STORAGE",
-    "android.permission.PACKAGE_USAGE_STATS",
     "android.permission.QUERY_ALL_PACKAGES",
     "com.android.permission.GET_INSTALLED_APPS",
-    # The rest of Extensions, Phone. CAMERA stays: both channels scan the pairing code with it.
-    "android.permission.CALL_PHONE",
-    "android.permission.READ_MEDIA_AUDIO",
-    "com.android.alarm.permission.SET_ALARM",
-    "android.permission.ACCESS_NOTIFICATION_POLICY",
     "android.permission.BLUETOOTH",
     "android.permission.BLUETOOTH_CONNECT",
     "android.permission.WRITE_SETTINGS",
 )
-# The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
-# apps declaration with these data types: an undeclared one gets the app refused.
-FORBIDDEN_PERMISSION_PREFIX = "android.permission.health."
+HEALTH_PREFIX = "android.permission.health."
+
+
+class Kind(NamedTuple):
+    """What one kind of the phone's data (client/android/phonedata) puts into a build."""
+
+    permissions: tuple[str, ...] = ()
+    components: tuple[str, ...] = ()
+    # Its code: a class the bundle must not hold while the kind is not in it.
+    code: tuple[str, ...] = ()
+
+
+_A = "android.permission."
+_DATA = "com.daoleno.mewla.phonedata."
+# Every kind, by its name on the wire (daemon/phonedata). A permission two kinds share stands with both.
+PHONE_KINDS = {
+    "notifications": Kind(components=(_DATA + "NotificationListener",)),
+    "contacts": Kind((_A + "READ_CONTACTS", _A + "WRITE_CONTACTS")),
+    "calendar": Kind((_A + "READ_CALENDAR", _A + "WRITE_CALENDAR")),
+    "location": Kind((_A + "ACCESS_COARSE_LOCATION", _A + "ACCESS_FINE_LOCATION")),
+    "calling": Kind((_A + "CALL_PHONE",)),
+    "audio": Kind((_A + "READ_MEDIA_AUDIO", _A + "READ_EXTERNAL_STORAGE")),
+    # CAMERA is in both channels for the pairing code as well.
+    "camera": Kind((_A + "CAMERA",), (_DATA + "CaptureProvider",)),
+    "microphone": Kind((_A + "RECORD_AUDIO",)),
+    "alarms": Kind(("com.android.alarm.permission.SET_ALARM",)),
+    "quiet": Kind((_A + "ACCESS_NOTIFICATION_POLICY",)),
+    "now_playing": Kind(components=(_DATA + "NotificationListener",)),
+    "app_use": Kind((_A + "PACKAGE_USAGE_STATS",)),
+    # Each wants its own approval of Google's first (a declaration in Play Console).
+    "sms": Kind((_A + "READ_SMS", _A + "SEND_SMS"), code=(_DATA + "SmsKind",)),
+    "call_log": Kind((_A + "READ_CALL_LOG",), code=(_DATA + "CallLogKind",)),
+    "health": Kind(
+        tuple(
+            HEALTH_PREFIX + name
+            for name in (
+                "READ_STEPS", "READ_DISTANCE", "READ_ACTIVE_CALORIES_BURNED", "READ_SLEEP", "READ_HEART_RATE",
+                "READ_OXYGEN_SATURATION", "READ_EXERCISE", "READ_HEALTH_DATA_IN_BACKGROUND", "READ_HEALTH_DATA_HISTORY",
+            )
+        ),
+        (_DATA + "HealthPrivacyActivity", _DATA + "HealthPermissionUsage"),
+        (_DATA + "HealthKind",),
+    ),
+    "photos": Kind(
+        (_A + "READ_MEDIA_IMAGES", _A + "READ_MEDIA_VIDEO", _A + "READ_MEDIA_VISUAL_USER_SELECTED", _A + "ACCESS_MEDIA_LOCATION"),
+        code=(_DATA + "PhotosKind",),
+    ),
+    # Location with Mewla closed: a declaration with a video of its own, beside the kind that has it only while open.
+    "location_closed": Kind((_A + "ACCESS_BACKGROUND_LOCATION",)),
+    "files": Kind((_A + "MANAGE_EXTERNAL_STORAGE",), code=(_DATA + "FilesKind",)),
+}
+# The kinds the Play build has. An undeclared one blocks every release of the app on every track, testing too, so a kind
+# comes in here only once Google has approved its declaration (docs/ci-release.md#google-play), with its code and
+# manifest entries moved from phonedata/src/github to src/main.
+PLAY_KINDS = (
+    "notifications", "contacts", "calendar", "location", "calling", "audio", "camera", "microphone", "alarms", "quiet",
+    "now_playing", "app_use",
+)
+# What every kind goes through: a question from the computer while Mewla is closed.
+PHONE_DATA_COMPONENTS = (_DATA + "AskService",)
+
+
+def play_kinds(part: str) -> set[str]:
+    return {item for kind in PLAY_KINDS for item in getattr(PHONE_KINDS[kind], part)}
+
+
+def withheld(part: str) -> dict[str, str]:
+    """Each permission, component or class (`part`) of a kind the Play build does not have, and that kind."""
+    allowed = play_kinds(part)
+    return {item: name for name, kind in PHONE_KINDS.items() if name not in PLAY_KINDS for item in getattr(kind, part) if item not in allowed}
+
+
 UPDATE_PROVIDER = "com.daoleno.mewla.appupdate.AppUpdateFileProvider"
-# Components only the GitHub channel merges in (client/android/phone, phonedata and appupdate).
+# Components only the GitHub channel merges in (client/android/phone and appupdate).
 GITHUB_COMPONENT_PREFIXES = (
     "com.daoleno.mewla.phone.",
-    "com.daoleno.mewla.phonedata.",
     "com.daoleno.mewla.appupdate.",
     "expo.modules.mewlaphone.",
 )
@@ -135,8 +180,12 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
     for permission in FORBIDDEN_PERMISSIONS:
         if permission in permissions:
             errors.append(f"forbidden permission in Play manifest: {permission}")
-    for permission in sorted(p for p in permissions if p and p.startswith(FORBIDDEN_PERMISSION_PREFIX)):
-        errors.append(f"health permission in Play manifest: {permission}")
+    not_approved = withheld("permissions")
+    for permission in sorted(p for p in permissions if p):
+        if permission in not_approved:
+            errors.append(f"permission of the phone's {not_approved[permission]}, which Google has not approved, in Play manifest: {permission}")
+        elif permission.startswith(HEALTH_PREFIX) and permission not in play_kinds("permissions"):
+            errors.append(f"health permission in Play manifest: {permission}")
     for item in permission_elements:
         if android_attr(item, "name") == "android.permission.SCHEDULE_EXACT_ALARM" and android_attr(item, "maxSdkVersion") is not None:
             errors.append(
@@ -149,14 +198,17 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
         if name == UPDATE_PROVIDER or any(a.endswith(".appupdate") for a in authorities.split(";")):
             errors.append(f"self-update FileProvider in Play manifest: {name} ({authorities})")
 
+    phone_data = play_kinds("components") | set(PHONE_DATA_COMPONENTS)
     for tag in ("service", "receiver", "provider", "activity", "activity-alias"):
         for component in root.iter(tag):
             name = android_attr(component, "name") or ""
             if name.startswith(GITHUB_COMPONENT_PREFIXES):
                 errors.append(f"GitHub-channel {tag} in Play manifest: {name}")
+            if name.startswith(_DATA) and name not in phone_data:
+                errors.append(f"{tag} of a kind of phone data the Play build does not have: {name}")
             if android_attr(component, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE":
                 errors.append(f"accessibility service in Play manifest: {name}")
-            if android_attr(component, "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
+            if android_attr(component, "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" and name not in phone_data:
                 errors.append(f"notification listener in Play manifest: {name}")
     return errors
 
@@ -176,6 +228,25 @@ def manifest_summary(xml_text: str) -> dict[str, object]:
             for item in root.findall(tag)
         ),
     }
+
+
+def check_code(bundle: zipfile.ZipFile) -> list[str]:
+    """No code of a kind of phone data the Play build does not have: Play refuses hidden features too.
+
+    Mewla's own classes keep their names through R8 (client/android/app/proguard-rules.pro), so a class is there or not.
+    """
+    dex = [bundle.read(name) for name in bundle.namelist() if name.endswith(".dex")]
+    if not dex:
+        return ["the bundle holds no code"]
+    names = {**withheld("code"), **({} if "health" in PLAY_KINDS else {"androidx.health.connect.client.HealthConnectClient": "health"})}
+
+    def held(name: str) -> bool:
+        return any(f"L{name.replace('.', '/')};".encode() in part for part in dex)
+
+    errors = [f"code of the phone's {kind} in the Play bundle: {name}" for name, kind in names.items() if held(name)]
+    if not held(_DATA + "PhoneData"):
+        errors.append("the phone's data is not in the Play bundle, or its classes lost their names, so the check above says nothing")
+    return errors
 
 
 def elf_load_alignments(data: bytes) -> list[int]:
@@ -266,17 +337,24 @@ def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("aab", type=Path)
-    parser.add_argument("--bundletool", type=Path, required=True, help="pinned bundletool-all jar")
+    parser.add_argument("aab", type=Path, nargs="?")
+    parser.add_argument("--bundletool", type=Path, help="pinned bundletool-all jar")
+    parser.add_argument("--manifest", type=Path, help="check only this merged manifest of a production release build")
     args = parser.parse_args()
-    aab = args.aab.resolve()
-    if not aab.is_file():
-        raise SystemExit(f"error: AAB not found: {aab}")
 
     tracked = release_identity.identity(release_identity.read_version(ROOT))
     package = tracked["package"]
     version_name = tracked["version"]
     version_code = int(tracked["version_code"])
+    if args.manifest:
+        errors = check_manifest(args.manifest.read_text(), package, version_name, version_code)
+        print("\n".join(["FAIL: Play manifest", *(f"  - {error}" for error in errors)]) if errors else f"ok: Play manifest, phone data: {', '.join(PLAY_KINDS)}")
+        return 1 if errors else 0
+    if not args.aab or not args.bundletool:
+        parser.error("an AAB and --bundletool, or --manifest")
+    aab = args.aab.resolve()
+    if not aab.is_file():
+        raise SystemExit(f"error: AAB not found: {aab}")
     bundletool = ["java", "-jar", str(args.bundletool)]
     zipalign = find_build_tool("zipalign")
     errors: list[str] = []
@@ -289,6 +367,7 @@ def main() -> int:
     print("manifest:", json.dumps(manifest_summary(manifest), indent=2))
 
     with zipfile.ZipFile(aab) as bundle:
+        errors += check_code(bundle)
         lib_errors, lib_report = check_native_libraries(bundle)
         errors += lib_errors
         print("\n".join(lib_report))
@@ -331,7 +410,8 @@ def main() -> int:
             print(f"  - {error}", file=sys.stderr)
         return 1
     print(f"ok: AAB package={package} versionName={version_name} versionCode={version_code} targetSdk={TARGET_SDK}")
-    print("ok: no REQUEST_INSTALL_PACKAGES / SYSTEM_ALERT_WINDOW / RECORD_AUDIO, no update FileProvider")
+    print("ok: no REQUEST_INSTALL_PACKAGES / SYSTEM_ALERT_WINDOW, no update FileProvider")
+    print(f"ok: phone data: {', '.join(PLAY_KINDS)}; nothing of {', '.join(sorted(set(PHONE_KINDS) - set(PLAY_KINDS)))}")
     print("ok: no Phone use or GitHub self-update component (Play channel)")
     print("ok: arm64-v8a only; every .so 16 KB LOAD-aligned; split APKs pass zipalign -P 16")
     print("ok: upload certificate SHA-256 matches public identity")
