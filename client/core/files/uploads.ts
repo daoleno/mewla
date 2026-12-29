@@ -1,4 +1,4 @@
-import { serverURLNow } from "../link/pinnedTransport";
+import { resolveStoredServerURL } from "../link/pinnedTransport";
 import { deviceAuthorization } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 
@@ -99,6 +99,10 @@ export async function buildUploadHeaders(server: StoredServer, asset: UploadDocu
   };
 }
 
+/** How long an upload waits for a way to its computer, and how long between two tries (tests shorten them). */
+export const uploadTiming = { reachMs: 15_000, againMs: 500 };
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 let uploadSequence = 0;
 
 export function createAttachmentUploadOperation(
@@ -107,8 +111,7 @@ export function createAttachmentUploadOperation(
   host: UploadHost,
   options: AttachmentUploadOperationOptions = {},
 ): AttachmentUploadOperation {
-  const uploadUrl = buildUploadUrl(serverURLNow(server));
-  if (!uploadUrl) throw new Error("Server URL is not configured.");
+  if (!buildUploadUrl(server.url)) throw new Error("Server URL is not configured.");
   if (typeof asset.size === "number" && asset.size > V1_MAX_UPLOAD_FILE_BYTES) throw new Error("File exceeds the 2 GiB upload limit.");
   const originalName = asset.name || "upload";
   // Checked before anything is signed or sent.
@@ -123,10 +126,37 @@ export function createAttachmentUploadOperation(
   let startedAt = 0;
   let stopProgress: (() => void) | null = null;
 
+  const send = async (url: string) => {
+    const headers = await buildUploadHeaders(server, asset, url);
+    if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
+    started = true;
+    return host.upload({
+      uploadId,
+      url,
+      fileUri: asset.uri,
+      expectedSize: typeof asset.size === "number" && Number.isFinite(asset.size) ? asset.size : null,
+      headers,
+    });
+  };
+  // Waited for, not taken as it is now: a file picked while the camera or the picker was in front comes back before the
+  // connection does. Its tunnel closed with the connection, and Android, which hands the file over before the app counts
+  // as in front, may still refuse it the network: a computer not reached is asked again, as the connection does.
+  const deadline = Date.now() + uploadTiming.reachMs;
+  const uploadURL = async (): Promise<string> => {
+    for (;;) {
+      try {
+        return buildUploadUrl(await resolveStoredServerURL(server))!;
+      } catch (error) {
+        if (cancelRequested || Date.now() >= deadline) throw error;
+      }
+      await sleep(uploadTiming.againMs);
+    }
+  };
+
   const result = (async (): Promise<UploadedAttachment> => {
     try {
-      const headers = await buildUploadHeaders(server, asset, uploadUrl);
-      if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
+      const url = await uploadURL();
+      if (cancelRequested) throw new AttachmentUploadCancelledError();
       stopProgress = host.onProgress(uploadId, (progress) => {
         if (cancelRequested || settled) return;
         projected = projectUploadProgress(projected, progress);
@@ -134,13 +164,13 @@ export function createAttachmentUploadOperation(
         options.onProgress?.(projected);
       });
       startedAt = options.now?.() ?? Date.now();
-      started = true;
-      const answer = await host.upload({
-        uploadId,
-        url: uploadUrl,
-        fileUri: asset.uri,
-        expectedSize: typeof asset.size === "number" && Number.isFinite(asset.size) ? asset.size : null,
-        headers,
+      const answer = await send(url).catch(async (error: unknown) => {
+        // Its tunnel was closed under it, for a new one: once more through that (a moment later: the app may hear of the
+        // drop after the upload does). Any other failure is the person's to see.
+        await sleep(uploadTiming.againMs);
+        const next = cancelRequested ? url : await uploadURL();
+        if (next === url) throw error;
+        return send(next);
       });
       if (cancelRequested) throw cancelFailure ?? new AttachmentUploadCancelledError();
       if (answer.status < 200 || answer.status >= 300) throw new Error(answer.body.trim() || `Upload failed (${answer.status})`);

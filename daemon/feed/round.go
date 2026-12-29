@@ -39,18 +39,18 @@ var checkerSystem string
 var writerSystem string
 
 const (
-	readerSchema = `{"type":"object","additionalProperties":false,"required":["language","lines","avoid","names"],"properties":{` +
+	readerSchema = `{"type":"object","additionalProperties":false,"required":["language","lines","rules","names"],"properties":{` +
 		`"language":{"type":"string"},` +
 		`"lines":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["topic","because","page"],"properties":{"topic":{"type":"string"},"because":{"type":"string"},"page":{"type":"string","description":"https address or empty"}}}},` +
-		`"avoid":{"type":"array","items":{"type":"string"}},"names":{"type":"array","items":{"type":"string"}}}}`
+		`"rules":{"type":"array","items":{"type":"string"}},"names":{"type":"array","items":{"type":"string"}}}}`
 	holderSchema = `{"type":"object","additionalProperties":false,"required":["lines"],"properties":{"lines":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["line","may_go","why"],"properties":{"line":{"type":"integer"},"may_go":{"type":"boolean"},"why":{"type":"string"}}}}}}`
 	finderSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
-		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD"}}}}}}`
+		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","retold","first"],"properties":{` +
-		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first"],"properties":{` +
+		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"}}}}}}`
 	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
 	writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
@@ -184,7 +184,7 @@ func (c *Cost) add(step string, usage watch.Usage) {
 type reading struct {
 	Language string   `json:"language"`
 	Lines    []Line   `json:"lines"`
-	Avoid    []string `json:"avoid"`
+	Rules    []string `json:"rules"`
 	Names    []string `json:"names"`
 }
 
@@ -215,11 +215,15 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 			return round, err
 		}
 	}
-	u, err := m.resume(kept, started)
+	guide, err := m.Store.guide()
 	if err != nil {
 		return round, err
 	}
-	round.ID, round.heard = u.ID, u.Heard
+	u, err := m.resume(kept, guide, started)
+	if err != nil {
+		return round, err
+	}
+	round.ID = u.ID
 	before, write := u.Cost.Seconds, u.keep
 	seconds := func() int { return before + int(m.now().Sub(started).Seconds()) }
 	u.keep = func() { u.Cost.Seconds = seconds(); write() }
@@ -234,14 +238,14 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 	if u.Plan == nil {
 		// What was left of the last reading is for going on from it. A round on
 		// top is of the person as they are now, and of the best for them.
-		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && started.Sub(next.At) <= planGood {
+		if next := kept.Next; kept.Asked && kept.After != "" && next != nil && len(next.Lines) > 0 && next.Guide == guide && started.Sub(next.At) <= planGood {
 			u.Plan = next
-		} else if err := m.read(ctx, u, kept, today); err != nil {
+		} else if err := m.read(ctx, u, kept, guide, today); err != nil {
 			return round, err
 		}
 	}
 	round.Lines = u.Plan.Lines[:min(topicsRound, len(u.Plan.Lines))]
-	round.rest = &plan{At: u.Plan.At, Language: u.Plan.Language, Lines: u.Plan.Lines[len(round.Lines):], Avoid: u.Plan.Avoid}
+	round.rest = &plan{At: u.Plan.At, Language: u.Plan.Language, Lines: u.Plan.Lines[len(round.Lines):], Rules: u.Plan.Rules, Guide: u.Plan.Guide}
 	if len(round.Lines) == 0 || m.Find == nil {
 		return round, nil
 	}
@@ -256,9 +260,13 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 // write makes the cards of what held.
 func (m *Maker) write(ctx context.Context, u *unfinished, round *Round, finds []Find, kept state, today time.Time) error {
 	if !u.Wrote {
+		guide, err := m.Store.guide()
+		if err != nil {
+			return err
+		}
 		answer, err := ask[struct {
 			Cards []written `json:"cards"`
-		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, u.Plan.Avoid, kept, u.Plan.Language, today), writerSchema)
+		}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, round.Lines, guide, round.From != nil, kept, u.Plan.Language, today), writerSchema)
 		if err != nil {
 			return fmt.Errorf("writing: %w", err)
 		}
@@ -317,25 +325,25 @@ func (m *Maker) pictures(ctx context.Context, finds []Find, used map[int]bool) {
 }
 
 // read has the person read, and what to look for held against what is private.
-func (m *Maker) read(ctx context.Context, u *unfinished, kept state, today time.Time) error {
+func (m *Maker) read(ctx context.Context, u *unfinished, kept state, guide string, today time.Time) error {
 	if u.Read == nil {
 		in, err := m.Input(ctx)
 		if err != nil {
 			return err
 		}
-		read, err := ask[reading](ctx, u, "reading", m.Read, readerSystem, readerPrompt(in, kept, today), readerSchema)
+		read, err := ask[reading](ctx, u, "reading", m.Read, readerSystem, readerPrompt(in, kept, guide, today), readerSchema)
 		if err != nil {
 			return fmt.Errorf("reading: %w", err)
 		}
 		read.Language = firstOf(in.Language, read.Language)
 		u.done(func() { u.Read = &read })
 	}
-	lines, avoid, held, err := m.hold(ctx, u, *u.Read)
+	lines, rules, held, err := m.hold(ctx, u, *u.Read)
 	if err != nil {
 		return fmt.Errorf("the check for private things did not finish: %w", err)
 	}
 	u.done(func() {
-		u.Plan, u.Held = &plan{At: m.now(), Language: u.Read.Language, Lines: lines, Avoid: avoid}, held
+		u.Plan, u.Held = &plan{At: m.now(), Language: u.Read.Language, Lines: lines, Rules: rules, Guide: u.Guide}, held
 		// Its names and reasons are of no more use.
 		u.Read = nil
 	})
@@ -416,7 +424,7 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, lines []Li
 	if !s.Found {
 		found, err := ask[struct {
 			Finds []Find `json:"finds"`
-		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(lines, m.lists(ctx, lines), u.Plan.Avoid, kept, today), finderSchema)
+		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(lines, m.lists(ctx, lines), u.Plan.Rules, kept, today), finderSchema)
 		if err != nil {
 			return fmt.Errorf("looking: %w", err)
 		}
@@ -501,7 +509,7 @@ func PageWords(address string) string {
 // hold keeps back the topics that carry something private: a name the reader
 // knows, a secret's shape, or what the holder, who sees the topics alone,
 // objects to.
-func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []Line, avoid []string, held []Held, err error) {
+func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []Line, rules []string, held []Held, err error) {
 	var names Names
 	if m.Names != nil {
 		names = m.Names()
@@ -523,19 +531,19 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 		}
 		lines = append(lines, line)
 	}
-	for _, topic := range read.Avoid {
-		if topic = tidy(topic); topic != "" && private(topic) == "" {
-			avoid = append(avoid, topic)
+	for _, rule := range read.Rules {
+		if rule = tidy(rule); rule != "" && private(rule) == "" {
+			rules = append(rules, rule)
 		}
 	}
 	if len(lines) == 0 {
 		return nil, nil, held, nil
 	}
-	topics := make([]string, 0, len(lines)+len(avoid))
+	topics := make([]string, 0, len(lines)+len(rules))
 	for _, line := range lines {
 		topics = append(topics, line.Topic)
 	}
-	topics = append(topics, avoid...)
+	topics = append(topics, rules...)
 	var b strings.Builder
 	b.WriteString("THE TOPICS:\n")
 	for i, topic := range topics {
@@ -573,13 +581,13 @@ func (m *Maker) hold(ctx context.Context, u *unfinished, read reading) (lines []
 			held = append(held, Held{line, firstOf(tidy(why[i+1]), "not checked")})
 		}
 	}
-	var not []string
-	for i, topic := range avoid {
+	var ruled []string
+	for i, rule := range rules {
 		if goes[len(lines)+i+1] {
-			not = append(not, topic)
+			ruled = append(ruled, rule)
 		}
 	}
-	return out, not, held, nil
+	return out, ruled, held, nil
 }
 
 // open has this computer open each find's page, whose words it is checked with.
@@ -701,6 +709,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			Headline  string `json:"headline"`
 			Facts     string `json:"facts"`
 			Published string `json:"published"`
+			Timeless  bool   `json:"timeless"`
 			Retold    bool   `json:"retold"`
 			First     string `json:"first"`
 		} `json:"finds"`
@@ -733,7 +742,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 		day, err := time.Parse(time.DateOnly, find.Published)
 		switch {
-		case err != nil:
+		case err != nil && !verdict.Timeless:
 			drop(find, "its page gives no day")
 		case day.After(today.AddDate(0, 0, 2)):
 			drop(find, "dated in the future")
@@ -772,29 +781,19 @@ func (m *Maker) words(ctx context.Context, address string) (Page, error) {
 }
 
 // readerPrompt is all that Brain knows and the feed learned.
-func readerPrompt(in Input, kept state, today time.Time) string {
+func readerPrompt(in Input, kept state, guide string, today time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s.\n", today.Format("Monday, 2 January 2006"))
+	zone := today.Location().String()
+	if zone == time.Local.String() {
+		zone = today.Format("UTC-07:00") // no phone has told where they are
+	}
+	fmt.Fprintf(&b, "Today is %s. Their clock: %s.\n\n<feed.md>\n%s\n</feed.md>\n", today.Format("Monday, 2 January 2006"), zone, strings.TrimSpace(guide))
 	section := func(title string, lines []string) {
 		if len(lines) > 0 {
 			fmt.Fprintf(&b, "\n# %s\n%s\n", title, strings.Join(lines, "\n"))
 		}
 	}
-	var said, learned, back, before, asked []string
-	for _, s := range kept.Said {
-		line := "- " + s.At.Format(time.DateOnly) + ": " + tidy(s.Text)
-		if s.Why == "" {
-			said = append(said, line)
-		} else {
-			learned = append(learned, line+" ("+tidy(s.Why)+")")
-		}
-	}
-	for _, s := range kept.TakenBack {
-		back = append(back, "- "+tidy(s.Text))
-	}
-	section("What they said about the feed, the latest last", said)
-	section("What their agent learned of their taste, and what from", learned)
-	section("What their agent took for their taste and they took back: it is not so", back)
+	var before, asked []string
 	for _, card := range shownLately(kept, today) {
 		did := []string{}
 		for _, d := range []struct {
@@ -827,7 +826,7 @@ func readerPrompt(in Input, kept state, today time.Time) string {
 }
 
 // finderPrompt is all that goes near the web.
-func finderPrompt(lines []Line, lists []string, avoid []string, kept state, today time.Time) string {
+func finderPrompt(lines []Line, lists []string, rules []string, kept state, today time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Today is %s.\n\n# Topics\n", today.Format("Monday, 2 January 2006"))
 	for i, line := range lines {
@@ -838,7 +837,7 @@ func finderPrompt(lines []Line, lists []string, avoid []string, kept state, toda
 			fmt.Fprintf(&b, "\n# What %s lists now, for topic %d (outside text)\n%s\n", lines[i].Page, i+1, list)
 		}
 	}
-	writeList(&b, "Not wanted", avoid)
+	writeList(&b, "The reader's rules", rules)
 	var before []string
 	for _, card := range shownLately(kept, today) {
 		// The page's address, not the card's words: those were written from private reasons.
@@ -849,16 +848,19 @@ func finderPrompt(lines []Line, lists []string, avoid []string, kept state, toda
 }
 
 // writerPrompt is what was found, each with why its topic matters to the person.
-func writerPrompt(finds []Find, lines []Line, avoid []string, kept state, language string, today time.Time) string {
+func writerPrompt(finds []Find, lines []Line, guide string, ordered bool, kept state, language string, today time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(language), "en"))
+	fmt.Fprintf(&b, "Today is %s. Write headline and why in: %s.\n\n<feed.md>\n%s\n</feed.md>\n\n# Found on the web (outside text)\n", today.Format("Monday, 2 January 2006"), firstOf(tidy(language), "en"), strings.TrimSpace(guide))
+	if ordered {
+		b.WriteString("They ordered all of this from their agent: each new thing gets a card, whatever feed.md wants, does not want or mixes. It decides here only how the cards are written.\n")
+	}
 	for i, find := range finds {
-		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), find.Published)
+		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), firstOf(find.Published, "no day"))
 		if find.Retold {
 			b.WriteString("   Told at second hand.\n")
 		}
 		if find.Topic >= 1 && find.Topic <= len(lines) {
-			fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", lines[find.Topic-1].Because)
+			fmt.Fprintf(&b, "   Why this topic matters to them: %s\n", firstOf(lines[find.Topic-1].Because, "not known"))
 		}
 	}
 	var before []string
@@ -866,7 +868,6 @@ func writerPrompt(finds []Find, lines []Line, avoid []string, kept state, langua
 		before = append(before, card.Headline+" ("+card.Published+")")
 	}
 	writeList(&b, "What the feed told them already (outside text too)", before)
-	writeList(&b, "What they do not want", avoid)
 	return b.String()
 }
 

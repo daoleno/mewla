@@ -53,7 +53,7 @@ let feed = {
   ]) as Round[],
   cost: { last_usd: 0.47, days30_usd: 12.3 },
   said: [
-    { at: at(60 * 90), text: "The best of a site for makers", why: "asked for it every morning, and never opened the digest" },
+    { at: at(60 * 90), text: "The best of a site for makers" },
     { at: at(60 * 50), text: "More about trains, less about phones" },
   ],
 };

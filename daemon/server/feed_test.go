@@ -28,16 +28,12 @@ func (f *fakeFeed) Again() error                { return feed.ErrOff }
 func (f *fakeFeed) More(string) error           { return nil }
 func (f *fakeFeed) Seen(round string) error     { f.did = append(f.did, "seen "+round); return nil }
 func (f *fakeFeed) Did(card, what string) error { f.did = append(f.did, what+" "+card); return nil }
-func (f *fakeFeed) Say(text string, instead time.Time) error {
-	if text != "" {
-		f.did = append(f.did, text+" "+instead.Format(time.RFC3339))
+func (f *fakeFeed) Say(text, instead string) error {
+	if text+instead != "" {
+		f.did = append(f.did, text+" for "+instead)
 		return nil
 	}
 	return errors.New("Say what the feed should do differently.")
-}
-func (f *fakeFeed) Unsay(at time.Time) error {
-	f.did = append(f.did, at.Format(time.RFC3339))
-	return nil
 }
 func (f *fakeFeed) Discuss(card, message string) (string, string, bool) {
 	for _, round := range f.view.Rounds {
@@ -88,13 +84,13 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 		t.Fatalf("a body that was not signed: %d", code)
 	}
 	for body, want := range map[string]string{
-		`{"action":"set","enabled":true}`:                                "",
-		`{"action":"seen","round":"r1"}`:                                 "",
-		`{"action":"card","card":"fc-1","did":"save"}`:                   "",
-		`{"action":"unsay","at":"2030-03-05T00:00:00Z"}`:                 "",
-		`{"action":"say","text":"Less tea","at":"2030-03-04T00:00:00Z"}`: "",
-		`{"action":"again"}`:                                             feed.ErrOff.Error(),
-		`{"action":"say","text":""}`:                                     "Say what the feed should do differently.",
+		`{"action":"set","enabled":true}`:                  "",
+		`{"action":"seen","round":"r1"}`:                   "",
+		`{"action":"card","card":"fc-1","did":"save"}`:     "",
+		`{"action":"unsay","at":"More tea"}`:               "",
+		`{"action":"say","text":"Less tea","at":"No tea"}`: "",
+		`{"action":"again"}`:                               feed.ErrOff.Error(),
+		`{"action":"say","text":""}`:                       "Say what the feed should do differently.",
 	} {
 		code, view := request(http.MethodPost, signed(body), body)
 		if said, _ := view["error"].(string); code != http.StatusOK || said != want || view["ok"] != (want == "") {
@@ -106,7 +102,7 @@ func TestFeedRequestsAreSignedAndAnswerWithTheFeed(t *testing.T) {
 			t.Errorf("%s: %v", body, view)
 		}
 	}
-	if !fake.view.Enabled || len(fake.did) != 4 || !slices.Contains(fake.did, "Less tea 2030-03-04T00:00:00Z") {
+	if !fake.view.Enabled || len(fake.did) != 4 || !slices.Contains(fake.did, "Less tea for No tea") {
 		t.Errorf("%+v", fake)
 	}
 	for _, body := range []string{`{"action":"set"}`, `{"action":"dance"}`, `{}`} {

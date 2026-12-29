@@ -276,8 +276,9 @@ returns it.
 A page left for you stays after its Worker closes, listed under the page's
 name, until you **Close** it or nobody has used it for an hour. Other agent
 windows go when their Worker closes, when you close them, or after an hour
-unused; you get a notification. `mewla screen list` at the computer shows what
-Screen lists.
+unused, which the record of its Work notes and no phone rings for. A window
+closed because another agent needed its display sends you a notification.
+`mewla screen list` at the computer shows what Screen lists.
 
 Restarting or updating Mewla on a Mac keeps the agents' windows where they are,
 off your screen, with their pages and sign-ins: the agent display stays while

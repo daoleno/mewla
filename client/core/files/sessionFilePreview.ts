@@ -1,4 +1,4 @@
-import { serverURLNow } from "../link/pinnedTransport";
+import { resolveStoredServerURL } from "../link/pinnedTransport";
 import { signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 
@@ -234,7 +234,7 @@ export async function buildSessionFileBinarySource(
   server: StoredServer,
   request: SessionFileBinaryRequest,
 ): Promise<SessionFileBinarySource> {
-  const uri = buildSessionFileBinaryUrl(serverURLNow(server), request);
+  const uri = buildSessionFileBinaryUrl(await resolveStoredServerURL(server), request);
   if (!uri) {
     throw new Error("Server file stream URL is unavailable.");
   }
