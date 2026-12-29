@@ -1,6 +1,7 @@
 package work
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,15 @@ var processEnvCache struct {
 	entries map[processEnvKey]processEnvEntry
 }
 
+// environNotThereYet is whether pid's environment reads as empty, as it does
+// for a moment after exec: a process counts as started before the kernel shows
+// its environment (about 2 ms, longer on a busy computer). Remembered, that
+// moment made Brain take its own fresh host for an unproven one for 20 s.
+func environNotThereYet(pid int) bool {
+	env := workerproc.Environ(pid)
+	return env != nil && strings.Join(env, "") == ""
+}
+
 // cachedProcessTreeEnvironValue is firstProcessTreeEnvironValue for callers on
 // a poll path. The answer, an unset variable included, is reused for the same
 // process (pid and start time, so pid reuse is a miss) until it is processEnvTTL
@@ -52,6 +62,9 @@ func cachedProcessTreeEnvironValue(processID int, key string) string {
 		return entry.value
 	}
 	value := firstProcessTreeEnvironValue(processID, key)
+	if value == "" && environNotThereYet(processID) {
+		return ""
+	}
 	processEnvCache.Lock()
 	defer processEnvCache.Unlock()
 	if processEnvCache.entries == nil {

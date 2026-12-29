@@ -7,12 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/work"
+	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
 func TestClaudeHostRecoveryAndConcurrentResumeFence(t *testing.T) {
@@ -30,6 +33,12 @@ func TestClaudeHostRecoveryAndConcurrentResumeFence(t *testing.T) {
 			}
 			defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
 			pid := child.Process.Pid
+			// Start returns a moment before the kernel shows the child's environment, which is the proof read here.
+			for deadline := time.Now().Add(10 * time.Second); !slices.Contains(workerproc.Environ(pid), "CLAUDE_CONFIG_DIR="+root); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the child never showed its environment")
+				}
+			}
 			stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 			if err != nil {
 				t.Fatal(err)
