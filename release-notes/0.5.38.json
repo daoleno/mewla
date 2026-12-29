@@ -1,7 +1,15 @@
 {
   "version": "0.5.38",
   "date": "2026-12-29",
-  "highlights": [],
+  "highlights": [
+    {
+      "id": "0.5.38-feed-your-way",
+      "title": "Tell Brain what your Feed brings",
+      "line": "With Labs, Feed on: say it in chat, like \"films at the weekend\", and the Feed follows.",
+      "media": {"scene": "feed-cards"},
+      "try": {"kind": "prompt", "target": "In my Feed: films at the weekend, and less about work."}
+    }
+  ],
   "fixes": [
     "Your phone no longer rings when Mewla closes a browser window nobody used."
   ]
