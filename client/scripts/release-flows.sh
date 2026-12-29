@@ -210,6 +210,9 @@ for name in $FLOWS; do
     if why=$(emulator_lost "$OUT/lane/flow-$name.log"); then
       cp "$OUT/lane/flow-$name.log" "$OUT/lost-flow-$name.log" 2>/dev/null || true
       go_on_fresh "$why"
+      # No phone any more: the flows after this one would each wait for it in vain.
+      log "FAIL: the emulator was lost in $name; not run after it:${LEFT#"$name"}"
+      stop
     fi
     FLOWS_FAILED="${FLOWS_FAILED:-} $name"
   fi

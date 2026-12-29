@@ -90,6 +90,7 @@ class FreshEmulator(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertEqual(sum(line.startswith("start ") for line in did), 1)
         self.assertIn("lost a second time", run.stdout)
+        self.assertNotIn("c", did)  # no phone, no more flows
 
     def test_a_link_that_dropped_and_came_back_counts_as_lost(self):
         self.flow("b", f'[[ -e "$FAKE/lost" ]] || {{ touch "$FAKE/lost"; printf "0017{SERIAL}\\toffline\\n" >> "$FAKE/link"; '
