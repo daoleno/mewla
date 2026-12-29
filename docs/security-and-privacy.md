@@ -594,13 +594,17 @@ and only one of them can use the web.
 - **What is not recognized:** something private that both readings miss.
 - **Who sees the topics:** the searching runs in Claude Code, so Anthropic and
   the search it uses do.
-- **Who sees your computer:** it opens each page a card comes from, the page's
-  picture, a page where people discuss it, and the front page of a site you
+- **Who sees your computer:** it opens each page a card comes from, up to four of the page's
+  pictures, the still of its video, a page where people discuss it, and the front page of a site you
   follow, such as Hacker News, itself. For a paper whose journal shows it no page, it asks
   the public register of papers, Crossref, for the abstract. The address of such a front page is
   checked like a topic, and one with a query is never used. Those sites see its address, as when you open them in
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
+- **Who sees your phone:** nobody through a card you look at: its pictures come
+  from your computer, made small there and without what a camera wrote into
+  them. A video you tap is played by the phone or browser itself from the site
+  that has it, or opens there.
 - **Results of a scheduled action set to Feed:** the steps without the web read
   them, never the one that searches. Such a result can hold links that do
   something when opened, so your computer opens an address from it only when it
@@ -618,8 +622,8 @@ and only one of them can use the web.
   it. When a site shows this computer no page, there is no card. The site named
   on a card is the address it opens.
 - **What is kept:** the cards under `<state>/feed` on your computer, only for
-  your user, with what they cost. Each new round drops cards older than 30 days,
-  but for the ones you saved, and the topics and reasons of rounds older than 7
+  your user, with their pictures, when you read each and what they cost. Each new round drops cards older than 30 days,
+  but for the ones you saved, with their pictures, and the topics and reasons of rounds older than 7
   days. The topics that start from a site you follow, and up to three a
   round had no room for, are kept from one reading to the next: a round you
   ask for begins with them. With the feed off no round comes, so what is there stays. The app and

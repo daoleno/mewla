@@ -1,0 +1,16 @@
+{
+  "version": "0.5.42",
+  "date": "2026-12-30",
+  "highlights": [
+    {
+      "id": "0.5.42-feed-pictures",
+      "title": "Your Feed shows its pictures",
+      "line": "With Labs, Feed on: each new card whole, with its page's own pictures and video.",
+      "media": {"scene": "feed-cards"},
+      "try": {"kind": "open", "target": "brain"}
+    }
+  ],
+  "fixes": [
+    "In your Feed, a card you have read is its headline alone. Hold it to read it again."
+  ]
+}

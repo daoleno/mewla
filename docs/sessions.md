@@ -259,11 +259,21 @@ below. Brain's cat then lies on the message box instead of in the header, and
 
 - While something new is unread, the cat has fetched a newspaper and reads it,
   also while Brain works or you write. When Brain asks you something it pats the
-  box first. Once you have looked, it puts the paper away.
-- Tap a card to open the page it came from. **Discuss** asks Brain about it
-  there, with a picture or a file if you like, and the words and the answer stay
-  under the card; they are in Brain's chat too. The other buttons save the card, share its headline and link, or ask
-  for less like it.
+  box first. Once you have had each card of the last three days before you, it
+  puts the paper away.
+- An unread card shows all of it: its headline, what it means for you, and up to
+  four of its page's own pictures. A tap on a picture opens it large; swipe on to
+  the next. A card without good pictures is words alone.
+- A page's own video stands first, with its length. Nothing of it loads until you tap
+  it. A video file then plays there with sound, and a tap on it fills the
+  screen; one on YouTube or Bilibili opens in its app or the browser.
+- A card that stood before you for a second, or that you scrolled past, was
+  read. The next time you open the Feed it is its headline alone, under
+  **Earlier**. Hold it (right-click on a computer) to open it where it stands.
+- Tap a card's words to open the page it came from. Its small buttons **discuss** it with Brain
+  there, with a picture or a file if you like, save it, share its headline and
+  link, or ask for less like it. What you and Brain say stays
+  under the card and is in Brain's chat too. Hold a card without pictures to see its buttons.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. Tap a line there to say it another way; its × takes
   it back.
