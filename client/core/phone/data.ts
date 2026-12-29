@@ -15,14 +15,21 @@ export interface PhoneKind {
    * `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone.
    * `old_computer`: connected, but the computer's Mewla is from before this kind and never asks for it.
    * `locked`: Android keeps this from an app that came from no store until the person unlocks it in the app's settings.
+   * `assistant`: Google Play lets an app read it only as the phone's default assistant, which Mewla is not now.
    */
-  state: "off" | "connected" | "taken_back" | "old_computer" | "locked" | "update" | "unsupported";
+  state: "off" | "connected" | "taken_back" | "old_computer" | "locked" | "assistant" | "update" | "unsupported";
   /** The parts the system lets Mewla read. */
   allowed: string[];
   /** Also with Mewla closed. */
   background: boolean;
   /** This build cannot be allowed that: there is no page of the system's that leads there. */
   onlyOpen?: true;
+}
+
+/** The phone's default assistant: Mewla, or the app whose place it would take (none on a phone that has no assistant). */
+export interface PhoneAssistant {
+  held: boolean;
+  holder: string;
 }
 
 /** Who shares a kind with the phone, and which apps could. */
@@ -100,7 +107,7 @@ export const KINDS: Record<string, KindWords> = {
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record).filter((item) => item !== null) : []);
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const STATES: readonly string[] = ["off", "connected", "taken_back", "old_computer", "locked", "update", "unsupported"];
+const STATES: readonly string[] = ["off", "connected", "taken_back", "old_computer", "locked", "assistant", "update", "unsupported"];
 
 /** The kind a `mewla://phone-data/<kind>` link opens on the Phone page; null for any other link. Anyone can open such a link: it shows the kind, and connects nothing. */
 export function phoneKindOfLink(url: string): string | null {
@@ -121,6 +128,12 @@ export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
       background: k.background === true,
       ...(k.only_open === true ? { onlyOpen: true as const } : {}),
     }));
+}
+
+/** Null on a phone, or from a build, that cannot make Mewla the default assistant. */
+export function parsePhoneAssistant(value: unknown): PhoneAssistant | null {
+  const assistant = record(record(value)?.assistant);
+  return assistant && typeof assistant.held === "boolean" ? { held: assistant.held, holder: text(assistant.holder) } : null;
 }
 
 export function parsePhoneLook(value: unknown): PhoneLook | null {

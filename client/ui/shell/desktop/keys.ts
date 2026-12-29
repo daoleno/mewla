@@ -27,6 +27,9 @@ export function registerComposer(composer: ComposerHandle): () => void {
   return () => void composers.delete(composer);
 }
 
+/** Brain's message box is to take the keyboard once it is there and open: the app may only be starting. */
+export const typingWanted = signal(false);
+
 /** `/`: the message box of the chat on screen, if there is one. */
 export function focusComposer(): void {
   for (const composer of composers) {

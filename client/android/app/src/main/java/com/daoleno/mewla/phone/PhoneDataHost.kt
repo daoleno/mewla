@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.daoleno.mewla.MainActivity
+import com.daoleno.mewla.phonedata.Assistant
 import com.daoleno.mewla.phonedata.PhoneData
 import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
@@ -46,6 +47,8 @@ class PhoneDataHost(private val activity: MainActivity, private val nsh: NshView
     handle("phoneData.disconnect") { data -> background { PhoneData.disconnect(text(data, "kind")) } }
     // Who shares this kind, and which apps could: read from the system, so asked for only while the page shows it.
     handle("phoneData.look") { data -> background { PhoneData.look(text(data, "kind")) } }
+    // The system's page where the person makes Mewla the default assistant, or another app.
+    handle("phoneData.assistant") { Assistant.open(activity); null }
     handle("phoneData.open") { data -> PhoneData.open(activity, text(data, "kind"), text(data, "page"), data["app"] as? String); null }
   }
 

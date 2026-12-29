@@ -19,7 +19,7 @@ import type { PictureLoader } from "../chat/ChatImage";
 import { ChangeComicChip, ComicShareSheet } from "../chat/comic/ComicSheets";
 import { askChange, changingComic, comicNotice, comicsOn, startComic } from "../chat/comic/state";
 import type { ComicSource } from "../../core/comics/api";
-import { focusComposer } from "../shell/desktop/keys";
+import { focusComposer, typingWanted } from "../shell/desktop/keys";
 import { feedOn } from "../feed/state";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
@@ -663,6 +663,15 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   };
   effect(() => {
     if (changingComic()) untracked(focusComposer);
+  });
+  effect(() => {
+    if (props.perch || !typingWanted() || !homeShown() || trayOpen() || block()) return;
+    // The field itself comes a moment after this.
+    const soon = setTimeout(() => {
+      typingWanted.set(false);
+      focusComposer();
+    }, 50);
+    cleanup(() => clearTimeout(soon));
   });
   effect(() => {
     const row = comicComing() && `comic:${comicComing()}`;
