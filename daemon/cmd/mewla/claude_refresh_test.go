@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -141,10 +142,15 @@ func TestLiveMenuNeverBorrowsFromTheNewCaskWhenItsFileIsGone(t *testing.T) {
 		t.Fatalf("old Claude did not start: %q, %v", line, err)
 	}
 	c := newClaudeModels(nil, nil)
-	c.read = func(_ context.Context, cmd, _ string) ([]work.ClaudeModel, error) {
+	c.read = func(_ context.Context, cmd, _ string, env []string) ([]work.ClaudeModel, error) {
 		version := "new"
 		if cmd == old {
 			version = "old"
+			// The person's shell profile exports a pinned model or a provider
+			// to the Session's Claude, not to the daemon (12-29).
+			if !slices.Contains(env, "MEWLA_TEST_CLAUDE_MENU_CHILD=1") {
+				t.Error("the list was not read with the running Claude's own environment")
+			}
 		}
 		return []work.ClaudeModel{{Value: version}}, nil
 	}
