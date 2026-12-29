@@ -29,6 +29,7 @@ import { leftShown } from "../layout";
 import { canSwitch, lastComputerLabel, numberLabel, quickSwitch, targets } from "../../computer/quickSwitch";
 import { computerTwins } from "../../computer/computers";
 import { serverKey } from "../../../core/computer/reach";
+import { bindZoomInKey } from "../../mac/zoom";
 
 /** The ⌘K palette and the `?` cheat sheet are open. */
 export const paletteOpen = signal(false);
@@ -82,6 +83,7 @@ function pressed(keystroke: string) {
  * (`notEditing`). None while a focused terminal owns the keys (keys.ts).
  */
 function bindKeys() {
+  bindZoomInKey();
   effect(() => {
     if (terminalOwnsKeys()) return;
     keymap.bind("mod+k", () => paletteOpen.set(!untracked(paletteOpen)));

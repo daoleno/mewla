@@ -39,6 +39,12 @@ describe("Mewla for Mac's zoom", () => {
     await shown(0.8);
     await press(app, "mod+0");
     await shown(1);
+    // "⌘+" as it is read, with Shift, from the message box too.
+    await press(app, "mod+shift+plus");
+    await shown(1.1);
+    await app.type("id:composer", "hello");
+    await press(app, "mod+shift+plus");
+    await shown(1.25);
   }, 40_000);
 
   test("the next start is drawn at it from the first page; zoomed in far enough the window is the narrower layout", async () => {
@@ -51,10 +57,12 @@ describe("Mewla for Mac's zoom", () => {
 
   test("what stands after the traffic lights follows them: they keep the system's size", async () => {
     const app = await start();
-    const x = () => Math.round(app.layout("id:pane-toggle-left")!.x);
-    expect(x()).toBe(92);
+    const toggle = () => app.layout("id:pane-toggle-left")!;
+    expect([toggle().x, toggle().width]).toEqual([92, 28]);
     await press(app, "mod+plus", "mod+plus");
-    await app.waitUntil(() => x() === 84, { timeout: 5_000 });
+    // On the screen, as `layout` reads: 28 drawn 35 wide, and 84 of the strip's own points in (core/mac/strip.ts).
+    await app.waitUntil(() => toggle().width === 35, { timeout: 5_000 });
+    expect(toggle().x).toBe(105);
   }, 40_000);
 
   test("Quick Chat opens as large on the screen as it is drawn, and follows the zoom while open", async () => {
