@@ -94,8 +94,8 @@
   }
 
   /**
-   * What a key press does with the clipboard: `native` lets the browser copy or paste (the
-   * terminal stays out), `copy` copies the selection, `swallow` keeps the key from the program,
+   * What a key press does with the clipboard and the page: `native` lets the browser copy or paste (the
+   * terminal stays out), `browser` is the browser's own (Ctrl+plus, Ctrl+minus and Ctrl+0 zoom the page), `copy` copies the selection, `swallow` keeps the key from the program,
    * `pass` is the terminal's. ⌘C copies on a Mac; elsewhere Ctrl+Shift+C always belongs to the
    * terminal and plain Ctrl+C copies only while text is selected (so with nothing selected it
    * still interrupts), dropping the selection so the next one interrupts. Ctrl+Shift+V pastes.
@@ -109,6 +109,8 @@
       return pass;
     }
     if (!event.ctrlKey || event.metaKey) return pass;
+    // Ctrl+Shift+minus types "_": the program's undo, as in every terminal.
+    if (key === "+" || key === "=" || key === "-" || key === "0") return { kind: "browser", clear: false };
     if (key === "v" && event.shiftKey) return { kind: "native", clear: false };
     if (key !== "c") return pass;
     if (event.shiftKey) return hasSelection ? { kind: "copy", clear: false } : { kind: "swallow", clear: false };
@@ -1087,7 +1089,7 @@
       return;
     }
     // ⌘ shortcuts on a Mac are the browser's and the app's (⌘K, ⌘N...), not the program's.
-    if (mac && e.metaKey) return;
+    if (action.kind === "browser" || (mac && e.metaKey)) return;
     if (keys.keydown(e)) e.preventDefault();
   });
 

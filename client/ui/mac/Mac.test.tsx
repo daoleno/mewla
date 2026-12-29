@@ -1240,7 +1240,7 @@ describe("Mewla for Mac", () => {
   }, 40_000);
 
   test("a Mac window: the left toggle after the traffic lights (92, in the 52 strip) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
-    // The window's hidden title bar, as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given.
+    // The window's hidden title bar, as mac.ts asks for it (macTitleBar): headless draws none, so its area is given.
     const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }),
       modules: { "nsh/desktop": { titleBar: { height: 52, left: 79, right: 0 } } } });
     await app.waitFor("id:left-pane", { timeout: 15_000 });

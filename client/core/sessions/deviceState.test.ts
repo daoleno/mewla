@@ -91,7 +91,7 @@ describe("Terminal text size", () => {
     expect(terminalFontSize("9")).toBe(9);
   });
 
-  test("on a Mac: 13 until ⌘+ or ⌘− sets one, kept whole within 9–24", async () => {
+  test("on a Mac: 13 until the View menu sets one, kept whole within 9–24", async () => {
     const storage = memoryStore({});
     expect(await getTerminalFontSize(storage, DESKTOP_TERMINAL_FONT)).toBe(13);
     expect(await setTerminalFontSize(storage, 18, DESKTOP_TERMINAL_FONT)).toBe(18);

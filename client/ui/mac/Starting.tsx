@@ -5,6 +5,7 @@ import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { Icon } from "../kit/Icon";
 import { current } from "../session";
 import { joinLocalDaemon, localProblem, macLightsRow, thisMacChosen } from "./local";
+import { windowZoom } from "./zoom";
 import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 
 /**
@@ -31,7 +32,7 @@ export function MacStarting() {
   const text = createComposerText(() => null);
   return (
     <View testID="mac-starting" class="flex-1 bg-background text-foreground">
-      <View class="flex-row items-center" style={{ height: STRIP.height, paddingLeft: macLightsRow() > 0 ? afterLights() : 16, paddingRight: stripCorner() }}>
+      <View class="flex-row items-center" style={{ height: STRIP.height, paddingLeft: macLightsRow() > 0 ? afterLights(windowZoom()) : 16, paddingRight: stripCorner() }}>
         {/* Chosen in the computers list while another computer is current: back to that one. */}
         <If when={thisMacChosen() && current()}><Button testID="mac-starting-back" accessibilityLabel={`Back to ${current()?.name || "the computer"}`} onPress={() => thisMacChosen.set(false)}
             class="mr-1 size-7 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="soft" /></Button></If>

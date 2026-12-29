@@ -140,7 +140,7 @@ export async function setInterfaceRenderMode(
  * sets 8–14, remembered on this device. Its line height is 1.4 times it, in whole points (10/14, 9/13).
  */
 export const TERMINAL_FONT = { default: 10, min: 8, max: 14 } as const;
-/** Mewla for Mac's terminal text: 13 by default, ⌘+ and ⌘− step it within 9–24. */
+/** Mewla for Mac's terminal text: 13 by default, the View menu steps it within 9–24. */
 export const DESKTOP_TERMINAL_FONT = { default: 13, min: 9, max: 24 } as const;
 export type TerminalFontRange = { readonly default: number; readonly min: number; readonly max: number };
 

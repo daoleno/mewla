@@ -13,4 +13,13 @@ describe("Mewla for Mac's strip (CHROME-SPEC 12-17)", () => {
     expect(onGrid(91)).toBe(92);
     expect(onGrid(92)).toBe(92);
   });
+
+  test("zoomed, the lights keep the system's size: still centred in the strip, the row after them a corner on", () => {
+    for (const zoom of [0.8, 1.25, 2]) {
+      // On the screen: the lights' middle on the strip's.
+      expect(lightsInset(zoom) * zoom + 7).toBeCloseTo((STRIP.height * zoom) / 2);
+      expect(afterLights(zoom) - lightsEnd(zoom)).toBeGreaterThanOrEqual(stripCorner());
+    }
+    expect([afterLights(0.8), afterLights(1.25), afterLights(2)]).toEqual([108, 84, 68]);
+  });
 });

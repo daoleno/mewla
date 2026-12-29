@@ -1,4 +1,4 @@
-import { colorScheme, computed, effect, signal, Text, token, untracked, View, type JSX } from "nsh";
+import { colorScheme, computed, effect, platform, signal, Text, token, untracked, View, type JSX } from "nsh";
 import { cardHtmlPage } from "../../../core/genui/htmlPage";
 import { cardBlocks, cardErrorMessage, cardId, cardOrdinal, cardTitle, isCardAnswer, type CardAnswer, type CardThread } from "../../../core/genui/card";
 import { Shimmer } from "../../kit/Shimmer";
@@ -7,6 +7,7 @@ import { TextView } from "nsh/base";
 import { daemon } from "../../more/daemon";
 import { CardHtmlView, GenuiCardView } from "./contract";
 import { askPicture, askVersion, cardSlot, cardsOn, cardsRunHere, cardStopped, keepCardState, keepCardStopped, readCardState } from "./state";
+import { windowZoom } from "../../mac/zoom";
 
 /** What a chat gives the cards in a reply. */
 export interface CardHost {
@@ -151,7 +152,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
               </If>
               <If when={bundle()}>
                 <GenuiCardView testID="genui-card-view" scheme={colorScheme() === "dark" ? "dark" : "light"}
-                  params={params()} answered={answered()} pictures={slot.pictures()} htmlPage={htmlPage()} slot={slotKey} source={bundle()}
+                  params={params()} answered={answered()} pictures={slot.pictures()} zoom={platform.os === "macos" ? windowZoom() : undefined} htmlPage={htmlPage()} slot={slotKey} source={bundle()}
                   style={{ alignSelf: "stretch", minHeight: Math.max(1, height()), opacity: ready() ? 1 : 0, position: ready() ? "relative" : "absolute", left: 0, right: 0 }}
                   onReady={() => ready.set(true)}
                   onSize={(e) => {

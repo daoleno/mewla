@@ -634,8 +634,16 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    measure at the zoomed width and boxes with their own width (buttons, key
    caps) would be too wide. A phone, a tablet and a laptop (≤ 1440) never get a
    zoom: the root is untouched. A browser without `currentCSSZoom` (an older Safari) keeps
-   the app at its size: its legacy `zoom` was not proven here. The Mac window and the apps are native hosts
-   that never load the page host, so they keep their sizes.
+   the app at its size: its legacy `zoom` was not proven here. The phone apps are native hosts
+   that never load the page host, so they keep their sizes. **Mewla for Mac** never scales by itself; the person does
+   (`ui/mac/zoom.ts`): ⌘+ and ⌘− step every window through 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2, ⌘0 is the actual
+   size, and the Mac remembers it. NSH draws the whole app at it (`setUiScale`): text is set at the size it is drawn, frames sit on
+   device pixels, and `windowSize()` and the gates read the zoomed window. No size, font or token is multiplied in the
+   app, but for what is not in the app's points: the frames of Quick Chat, its run card and the shortcut's offer
+   (`zoomedFrame`), the traffic lights, which keep the system's size (`lightsInset`, `afterLights`), and the two views
+   that draw themselves, the terminal (its text size times the zoom) and a card's engine (`genui.rs`). The terminal's
+   own size (View menu, no keys) stays what it was set to. The system's menus and alerts, and pages in a web view (an
+   HTML file, a PDF), keep their size.
 10. **What else moves.** An agent's screen on wide has a slot of its own
    (`core/screen/dock.ts`, `ui/shell/screenSlot.ts`; owner 12-09: a preview
    and Screen together left the preview 272 beside the strip, and the screen a

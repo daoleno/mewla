@@ -1,8 +1,10 @@
-import { keymap, signal, Storage, Text, untracked, View } from "nsh";
+import { effect, keymap, signal, Storage, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { GlobalShortcut, Window } from "nsh/desktop";
 import { heldBy, knownHolder, normalise, shortcutOf, takeShortcut, type HeardKey } from "../../core/mac/shortcut";
+import { zoomedFrame } from "../../core/mac/zoom";
 import { underItem } from "./Perch";
+import { windowZoom } from "./zoom";
 
 /**
  * The quick chat's shortcut (DESIGN-MAC.md §2.2, §2.4): ⌥Space until the person records another, ⇧⌘Space while another
@@ -102,6 +104,10 @@ export function ShortcutRecorder(props: { recording: () => boolean; onRecording:
 function ShortcutOffer() {
   const recording = signal(false);
   const close = () => untracked(() => Window.get(SHORTCUT_OFFER))?.close();
+  effect(() => {
+    const size = zoomedFrame(OFFER, windowZoom());
+    untracked(() => Window.get(SHORTCUT_OFFER)?.setBounds({ size }));
+  });
   return (
     <View testID="shortcut-offer" class="flex-1 overflow-hidden text-foreground" style={{ borderRadius: 16, padding: 16, gap: 0 }}
       macos={{ backdrop: { material: "popover", blending: "behindWindow" } }}>
@@ -121,12 +127,13 @@ function ShortcutOffer() {
 }
 
 export function openShortcutOffer(): void {
+  const size = untracked(() => zoomedFrame(OFFER, windowZoom()));
   Window.open(ShortcutOffer, {
     id: SHORTCUT_OFFER,
     kind: "popup",
     title: "Quick chat",
-    defaultSize: OFFER,
-    defaultPosition: underItem(OFFER.width),
+    defaultSize: size,
+    defaultPosition: underItem(size.width),
     resizable: false,
     workspaces: "all",
     level: "floating",

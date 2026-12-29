@@ -6,6 +6,7 @@ import { isMacApp } from "../mac/app";
 import { Icon } from "../kit/Icon";
 import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 import { macLightsRow } from "../mac/local";
+import { windowZoom } from "../mac/zoom";
 import { tray } from "../tray/state";
 import { floatWidth, inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, paneWidth, previewWidths, stackWidth, usableWidth } from "./layout";
 import { besideShown, shown } from "./nav";
@@ -15,7 +16,7 @@ import { screenAsking, screenSlot, screenTucked } from "./screenSlot";
 import { SCREEN_SLOT } from "../../core/screen/dock";
 
 /** Where a row starts after the Mac's traffic lights, from the window's left edge (core/mac/strip.ts `afterLights`). */
-const AFTER_LIGHTS = afterLights();
+const pastLights = () => afterLights(windowZoom());
 
 /**
  * The toggle's size and its margin from the window's edge: on the Mac a control of the strip (core/mac/strip.ts, client/
@@ -33,7 +34,7 @@ const GAP = MAC ? STRIP.group : undefined;
  * toggle, a window under 1024), whatever the panes show; its width as laid out, which a header it reaches gives way to.
  */
 const devMarkWidth = signal(0);
-const devMarkX = computed(() => AFTER_LIGHTS + (paneState().leftToggle ? SIZE + (GAP ?? 8) : 0));
+const devMarkX = computed(() => pastLights() + (paneState().leftToggle ? SIZE + (GAP ?? 8) : 0));
 
 /** The left pane is hidden and its toggle stands in the main stack's header (with the traffic lights, on a Mac window). */
 const leftInHeader = computed(() => paneState().leftToggle && !leftShown());
@@ -49,13 +50,14 @@ export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right
   const left = stack === "main" && leftInHeader();
   const right = stack === "main" ? rightInMain() : paneState().rightToggle && paneState().right && rightHolds() === "preview";
   const lights = macLightsRow() > 0;
-  const edge = (l: boolean, r: boolean) => Math.max(headerEdge({ left: l, right: false, lights, size: SIZE, margin: MARGIN, gap: GAP }), headerEdge({ left: false, right: r, lights, size: SIZE, margin: MARGIN, gap: GAP }));
+  const zoom = windowZoom();
+  const edge = (l: boolean, r: boolean) => Math.max(headerEdge({ left: l, right: false, lights, zoom, size: SIZE, margin: MARGIN, gap: GAP }), headerEdge({ left: false, right: r, lights, zoom, size: SIZE, margin: MARGIN, gap: GAP }));
   // The Mac's rail with no left toggle (a window under 1024): the traffic lights still reach past the rail into the
   // main stack's top bar, so its row starts after them, where the one-column header starts.
-  const pastLights = stack === "main" && lights && !left && macRail() ? AFTER_LIGHTS : 0;
+  const pastRail = stack === "main" && lights && !left && macRail() ? pastLights() : 0;
   // The test copy's mark after them, while the left pane does not hold it.
   const pastMark = stack === "main" && lights && devMarkWidth() > 0 && !leftShown() ? devMarkX() + devMarkWidth() + (GAP ?? 8) : 0;
-  return { left: Math.max(edge(left, false), pastLights, pastMark), right: edge(false, right) };
+  return { left: Math.max(edge(left, false), pastRail, pastMark), right: edge(false, right) };
 }
 
 /** What an agent's screen in its strip (beside the thread, no preview) takes from the main stack: its handle and its width. */
@@ -94,7 +96,7 @@ export function paneHeaderToggleRoom(): number {
 const toggleY = () => paneToggleY({ lightsRow: macLightsRow(), toolbar: toolbarHeight(), size: SIZE });
 // Shown on a browser (or in the Mac's full screen) it stands at the pane header's far end, MARGIN from the pane's edge; the
 // pane hidden, at the window's left edge, in the main stack's header. On a Mac window it is after the lights either way.
-const leftFrame = computed(() => ({ x: macLightsRow() === 0 && leftShown() ? paneWidth() - MARGIN - SIZE : leftToggleX(macLightsRow() > 0, MARGIN), y: toggleY() }));
+const leftFrame = computed(() => ({ x: macLightsRow() === 0 && leftShown() ? paneWidth() - MARGIN - SIZE : leftToggleX(macLightsRow() > 0, MARGIN, windowZoom()), y: toggleY() }));
 const rightFrame = computed(() => ({ x: usableWidth() - MARGIN - SIZE, y: toggleY() }));
 
 /** Something waits for the person while the left pane is hidden: its toggle carries the seal dot, as the tray's count would. */

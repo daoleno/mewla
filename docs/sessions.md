@@ -100,8 +100,9 @@ the header reads **Ended**.
   place. On Android, a program that redraws its screen as one update (Codex) is
   shown only once the update is complete.
 - **Text size**: pinch, between 8 and 14 (10 by default). On Mewla for Mac,
-  **View › Bigger Terminal Text** (⌘+) and **Smaller Terminal Text** (⌘−),
-  between 9 and 24 (13 by default). The device remembers it.
+  **View › Bigger Terminal Text** and **Smaller Terminal Text**, between 9 and
+  24 (13 by default); **Zoom In** (⌘+), **Zoom Out** (⌘−) and **Actual Size**
+  (⌘0) scale every window, the terminal included. The device remembers both.
 - **Scroll**: drag one finger to scroll back, flick to keep going. Scroll up
   for **Search history**, **Previous prompt**, **Next prompt** and **Scroll to
   bottom**. In a full-screen program (Claude Code, Codex, `less`) the drag

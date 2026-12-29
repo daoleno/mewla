@@ -7,6 +7,8 @@ import { connection, current } from "../session";
 import { isThisMac } from "./local";
 import { quickRun, readQuickScreenState, stopBrainOnScreen } from "./glance";
 import { PERCH } from "./Perch";
+import { windowZoom } from "./zoom";
+import { zoomedFrame } from "../../core/mac/zoom";
 
 /** The run card's id among the app's windows. */
 export const RUN_CARD = "quick-run";
@@ -44,7 +46,7 @@ function RunCard() {
   );
 }
 
-/** Where the outline is now; null while Brain acts on nothing it named. */
+/** Where the outline is now, in the screen's points; null while Brain acts on nothing it named. */
 const outline = signal<OutlineFrame | null>(null);
 
 /** The blue frame round what Brain acts on, with its "Brain" tag: drawn over the app, every click goes through it. */
@@ -57,17 +59,20 @@ function Outline() {
           <Text class="text-mac-small font-semibold text-white">Brain</Text>
         </View>
       </View>
-      <View class="absolute" style={{ left: 0, right: 0, bottom: 0, top: frame()?.boxTop ?? 0, borderWidth: 2, borderRadius: 6, borderColor: OUTLINE_BLUE }} />
+      <View class="absolute" style={{ left: 0, right: 0, bottom: 0, top: (frame()?.boxTop ?? 0) / windowZoom(), borderWidth: 2, borderRadius: 6, borderColor: OUTLINE_BLUE }} />
     </View>
   );
 }
+
+/** The run card's window, in the screen's points: its layout at the zoom. */
+const cardSize = () => zoomedFrame(SIZE, windowZoom());
 
 function corner(): { x: number; y: number } | "center" {
   const screens = displays();
   const display = screens.find((d) => d.primary) ?? screens[0];
   if (!display) return "center";
   const area = display.visibleBounds;
-  return { x: Math.round(area.origin.x + area.size.width - SIZE.width - 12), y: Math.round(area.origin.y + 8) };
+  return { x: Math.round(area.origin.x + area.size.width - cardSize().width - 12), y: Math.round(area.origin.y + 8) };
 }
 
 /** The least y a window starts at on the display holding a point: under its menu bar. */
@@ -101,12 +106,19 @@ export function startRunCard(): void {
       wasActing = show;
       if (show && !open) {
         Window.open(RunCard, {
-          id: RUN_CARD, kind: "popup", activate: false, focusable: false, title: "Brain", defaultSize: SIZE, defaultPosition: corner(),
+          id: RUN_CARD, kind: "popup", activate: false, focusable: false, title: "Brain", defaultSize: cardSize(), defaultPosition: corner(),
           resizable: false, workspaces: "all", level: "floating", closeOnBlur: false, closeOnEscape: false, transparent: true, shadow: true,
         });
       } else if (!show && open) {
         open.close();
       }
+    });
+  });
+  effect(() => {
+    const size = cardSize();
+    untracked(() => {
+      const at = corner();
+      Window.get(RUN_CARD)?.setBounds({ ...(at === "center" ? {} : { origin: at }), size });
     });
   });
   const target = computed(() => {
@@ -115,6 +127,7 @@ export function startRunCard(): void {
   });
   effect(() => {
     const key = target();
+    const zoom = windowZoom();
     untracked(() => {
       const box = quickRun()?.target;
       const open = Window.get(OUTLINE);
@@ -123,7 +136,7 @@ export function startRunCard(): void {
         open?.close();
         return;
       }
-      const frame = outlineFrame(box, topAt(box.x, box.y));
+      const frame = outlineFrame(box, topAt(box.x, box.y), zoom);
       outline.set(frame);
       console.log(`quick chat: outline ${box.x},${box.y} ${box.width}x${box.height}`);
       if (open) {

@@ -73,6 +73,7 @@ import { MacNoAgent } from "../mac/NoAgent";
 import { MacReady } from "../mac/Ready";
 import { MacWaking } from "../mac/Starting";
 import { macLightsRow } from "../mac/local";
+import { windowZoom } from "../mac/zoom";
 import { StateControl } from "../tray/StateControl";
 import { ChatUpdateRow, chatUpdate } from "../update/ChatUpdateRow";
 import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
@@ -393,7 +394,7 @@ function HomeHeader() {
 function MacColumnHeader() {
   const head = headerSize();
   return (
-    <View testID="home-header" class="bg-background" style={{ paddingLeft: macLightsRow() > 0 ? afterLights() : 16, paddingRight: stripCorner(), paddingTop: homeHeaderInset() }}
+    <View testID="home-header" class="bg-background" style={{ paddingLeft: macLightsRow() > 0 ? afterLights(windowZoom()) : 16, paddingRight: stripCorner(), paddingTop: homeHeaderInset() }}
       onContextMenu={() => menuOpen.set(true)}>
       <View class="flex-row items-center gap-2" style={{ height: STRIP.height }}>
         {/* While Brain wakes (m-waking) the row says only "Brain": the cat and the words are the page's. */}

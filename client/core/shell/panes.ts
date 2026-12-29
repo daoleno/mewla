@@ -113,6 +113,8 @@ export interface HeaderEdgeInput {
   right: boolean;
   /** The window has the traffic lights' row (a Mac window, not full screen). */
   lights: boolean;
+  /** The Mac window's zoom (default 1): the lights keep the system's size. */
+  zoom?: number;
   /** The toggle's size and its margin from the window's edge. */
   size: number;
   margin: number;
@@ -120,9 +122,9 @@ export interface HeaderEdgeInput {
   gap?: number;
 }
 
-/** Where the left toggle stands from the header's left edge: after the traffic lights on a Mac window. */
-export function leftToggleX(lights: boolean, margin: number): number {
-  return lights ? PANE_TOGGLE_AFTER_LIGHTS : margin;
+/** Where the left toggle stands from the header's left edge: the strip's first place after the traffic lights on a Mac window (core/mac/strip.ts). */
+export function leftToggleX(lights: boolean, margin: number, zoom = 1): number {
+  return lights ? afterLights(zoom) : margin;
 }
 
 /**
@@ -136,13 +138,10 @@ export function paneToggleY(input: { lightsRow: number; toolbar: number; size: n
   return (row - input.size) / 2;
 }
 
-/** The left toggle's x after the Mac's traffic lights: the strip's first place after them (core/mac/strip.ts). */
-export const PANE_TOGGLE_AFTER_LIGHTS = afterLights();
-
 /** The padding each end of the header takes: the same at both, so a column centred on a wide pane stays over its content. */
 export function headerEdge(input: HeaderEdgeInput): number {
   const gap = input.gap ?? 8;
-  const left = input.left ? leftToggleX(input.lights, input.margin) + input.size + gap : 0;
+  const left = input.left ? leftToggleX(input.lights, input.margin, input.zoom) + input.size + gap : 0;
   const right = input.right ? input.margin + input.size + gap : 0;
   return Math.max(left, right);
 }

@@ -128,6 +128,14 @@ describe("the page's helpers (terminal.js)", () => {
     expect(page.keyAction({ ...key("c", { ctrl: true }), type: "keyup" }, true, false).kind).toBe("pass");
   });
 
+  test("Ctrl+plus, Ctrl+minus and Ctrl+0 stay the browser's zoom; Ctrl+_ is the program's", () => {
+    for (const name of ["+", "=", "-", "0"]) expect(page.keyAction(key(name, { ctrl: true, shift: name === "+" }), false, false).kind).toBe("browser");
+    expect(page.keyAction(key("_", { ctrl: true, shift: true }), false, false).kind).toBe("pass");
+    expect(page.keyAction(key("-", { ctrl: true, alt: true }), false, false).kind).toBe("pass");
+    // A Mac's browser zooms with ⌘, which the page never takes; ⌃− there is the program's.
+    expect(page.keyAction(key("-", { ctrl: true }), false, true).kind).toBe("pass");
+  });
+
   test("keys: KeyboardEvent.code as libghostty-vt's key, the text a key types, its modifiers", () => {
     expect(page.keyCode("KeyA")).toBe(20);
     expect(page.keyCode("Enter")).toBe(58);

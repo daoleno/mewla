@@ -6,7 +6,8 @@
 //! `genui.image {query}` (a picture for its words: the app sends pictures as `genui.images`) and `genui.error` (what its
 //! error boundary caught). An `<Html>` part (`genui.html`) is not drawn on the Mac yet: its place says so.
 //!
-//! Props: `scheme`, `params` (`{state, answered, images}`, read at load), `answered`, `pictures`, `htmlPage`, `slot` and
+//! Props: `scheme`, `params` (`{state, answered, images}`, read at load), `answered`, `pictures`, `zoom` (the windows'
+//! zoom, which NSH gives this engine no share of: it is a view of its own), `htmlPage`, `slot` and
 //! `source` (the bundle's JS, last). A new `source` is a newer version of a card still being written: it loads behind
 //! the one shown, starts from the state the person left, and takes its place once it has laid out. Events: `size`,
 //! `send`, `state`, `image`, `ready {ms}` (load to the first size), `error {message}`.
@@ -57,6 +58,7 @@ mod component {
         params: Value,
         pictures: Value,
         scheme: String,
+        zoom: f32,
         sized: bool,
         started: Instant,
         /// The card's state as its engines last told it: a new version starts from it.
@@ -101,7 +103,7 @@ mod component {
             if self.shown.is_none() {
                 self.started = Instant::now();
                 if !self.sized {
-                    self.ctx.set_size(0.0, PLACEHOLDER);
+                    self.ctx.set_size(0.0, PLACEHOLDER * self.zoom);
                 }
                 self.shown = Some(engine);
             } else {
@@ -127,6 +129,7 @@ mod component {
                 ..AppOptions::default()
             };
             let app = AppView::new(mtm, options);
+            app.set_ui_scale(self.zoom);
             let host = app.host();
             let (id, serial) = (self.id, SERIALS.fetch_add(1, Ordering::Relaxed));
             host.handle("genui.size", move |call| {
@@ -229,7 +232,8 @@ mod component {
         }
 
         fn shown_size(&mut self, height: f32) {
-            self.ctx.set_size(0.0, height);
+            // The card says its height in its own points; its row takes the platform's.
+            self.ctx.set_size(0.0, height * self.zoom);
             if !self.sized {
                 self.sized = true;
                 self.ctx.emit("ready", json!({ "ms": self.started.elapsed().as_millis() as u64 }));
@@ -328,6 +332,16 @@ mod component {
                     card.params = value.cloned().unwrap_or(Value::Null);
                     return;
                 }
+                "zoom" => {
+                    card.zoom = value.and_then(Value::as_f64).unwrap_or(1.0) as f32;
+                    for engine in card.engines() {
+                        engine.app.set_ui_scale(card.zoom);
+                    }
+                    if let Some(height) = card.shown.as_ref().filter(|e| e.laid_out).map(|e| e.height) {
+                        card.shown_size(height);
+                    }
+                    return;
+                }
                 "scheme" => {
                     card.scheme = if value.and_then(Value::as_str) == Some("dark") { "dark".into() } else { "light".into() };
                     let dark = card.scheme == "dark";
@@ -375,6 +389,7 @@ mod component {
                     params: Value::Null,
                     pictures: Value::Null,
                     scheme: "light".into(),
+                    zoom: 1.0,
                     sized: false,
                     started: Instant::now(),
                     kept: Map::new(),
