@@ -440,6 +440,30 @@ stream. After enrollment it stores stable relay candidates on the same
 `StoredServer`. Re-importing Relay for the same daemon updates/reuses that server
 record instead of creating a region-specific duplicate.
 
+### A plain LAN or Tailscale address
+
+`mewla --lan` (or `-addr <Tailscale IP>`) serves plain HTTP and TLS 1.3 on one
+port: the listener reads a connection's first byte (`tls_listener.go`), and TLS
+is answered with the same transport key as through the relay. An app that knows
+that key's SHA-256 reaches the address only through its pinned tunnel, with
+`pin:` device headers, and never in plain again: whoever is in between could
+otherwise ask for that (`client/core/link/addressPin.ts`). The pairing stays
+paired by address (`transportKind: "manual"`, now with a `transportPin`). It
+learns the key
+
+- from the pairing code: `s=` beside the payload, on addresses this computer
+  found on itself and listens on, never on a proxy's. `POST /pair` then goes
+  through the tunnel too. Older apps pass over it.
+- over a connection it has: the `transport_key` message, signed with the daemon
+  key (`TransportKeyBindingPayload`), or an older daemon's signed `link_route`,
+  which names the same key. The app keeps it only once a tunnel pinned to it
+  reached that address, so an address behind a plain proxy goes on as it was,
+  and the open connection moves onto the tunnel make-before-break.
+
+Phone use, the phone's data and Android's widgets pin the same key on sockets of
+their own; iOS widgets show what the app and pushes bring, as on the relay. A
+browser cannot pin a key; the web UI is not served at these addresses anyway.
+
 ## Request authentication and revocation
 
 After enrollment, HTTP and WebSocket operations keep the current `Device`

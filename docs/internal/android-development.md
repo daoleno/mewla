@@ -76,7 +76,7 @@ Wiring (source of truth for packaging):
 3. Open Settings in the app.
 4. Paste the `mewla://...` link, scan the QR, or import a QR photo.
 
-The app allows cleartext HTTP (`usesCleartextTraffic` in `client/android/app/src/main/AndroidManifest.xml`) so dynamic LAN and Tailscale IPs work. Keeping `http://` to private addresses is the daemon address book's job (`addressbook.Normalize`). Use HTTP only on a trusted private network; use an HTTPS endpoint on shared or untrusted networks.
+The app allows cleartext HTTP (`usesCleartextTraffic` in `client/android/app/src/main/AndroidManifest.xml`) so dynamic LAN and Tailscale IPs work before the app knows the computer's transport key (an older mewla, the first connection of a pairing from before this), and behind a plain proxy; with the key it goes through a pinned tunnel ([architecture](../architecture.md)). Keeping `http://` to private addresses is the daemon address book's job (`addressbook.Normalize`). Use HTTP only on a trusted private network; use an HTTPS endpoint on shared or untrusted networks.
 
 Remote push works in official builds: `client/android/app/google-services.json` is the public Firebase client config for `ai.mewla`, which `build.gradle.kts` turns into the resources Firebase reads. FCM delivery needs the FCM V1 key uploaded to Mewla's Expo project (see [Notifications](../notifications.md)). A variant whose package has no entry in the file builds without push (the preview identity); a production release build without its entry fails (`checkProductionReleasePush`). A fork with its own package replaces `google-services.json` and uploads its own key.
 

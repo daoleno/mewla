@@ -141,7 +141,7 @@ it again skips finished steps.
 
 | Flag | Effect |
 | --- | --- |
-| `-lan` | Skip sign-in; pair over the local network (plain HTTP, trusted networks only) |
+| `-lan` | Skip sign-in; pair over the local network (the app encrypts; trusted networks only) |
 | `-address https://…` | Pair through an address you set up yourself |
 | `-name <word>` | Word for this computer's address |
 | `-no-wait` | Print the code and return |

@@ -30,8 +30,9 @@ start. What each exposes: [Security and privacy](security-and-privacy.md).
 mewla --lan
 ```
 
-Plain HTTP on every IPv4 interface, port `9876`: use it only on a network you
-trust. A firewall or Wi-Fi client isolation can block the phone.
+Listens on every IPv4 interface, port `9876`: use it only on a network you
+trust. The app encrypts its connection with the computer's own key; with an
+older app or Mewla it is plain HTTP. A firewall or Wi-Fi client isolation can block the phone.
 
 ### Tailscale
 

@@ -12,9 +12,11 @@ import {
   LINK_UNREACHABLE_MESSAGE,
   PAIRING_CODE_USED_MESSAGE,
   PairingCodeRejectedError,
+  pairingNetworkError,
   PairingUnreachableError,
 } from "./pairing";
-import { normalizeServerURL, type StoredServerInput } from "./storedServerContract";
+import { pairingAddressTunnel, pinnedAddress } from "./link/addressPin";
+import { addressPin, normalizeServerURL, type ServerTransportKind, type StoredServerInput } from "./storedServerContract";
 
 /** Whether an opened link is a pairing code, also one that expired: it goes to pairing, which says why. */
 export function isPairingLink(text: string): boolean {
@@ -47,11 +49,16 @@ export async function pairingTarget(payload: ConnectionImportPayload): Promise<P
   const url = link ? (pinned ? stableURLOf(payload, link) : await pageCandidateOf(payload, link)) : payload.url;
   return {
     url,
-    transportPin: pinned ? link!.transportPin : undefined,
+    transportPin: pinned ? link!.transportPin : codeAddressPin(payload),
     candidates: pinned ? link!.candidates.map((candidate) => candidate.url) : [],
     name: displayName(payload.name),
     host: hostOf(url) || url,
   };
+}
+
+/** The transport key a code at a plain address names, where this host carries tunnels; else none, and the address is used in plain. */
+function codeAddressPin(payload: ConnectionImportPayload): string | undefined {
+  return payload.link ? undefined : pinnedAddress({ url: payload.url, transportPin: payload.transportPin })?.pin;
 }
 
 /** The code's name for the computer as the confirmation shows it: chosen by whoever made the link, so one short line. */
@@ -83,7 +90,7 @@ export function pairingScopeCopy(device: "phone" | "browser" | "Mac" = "phone", 
 }
 
 type DaemonIdentity = { daemonId?: string; daemonPublicKey: string };
-type HeldServer = DaemonIdentity & { url: string; transportPin?: string; transportCandidates?: readonly { kind: string; url: string }[] };
+type HeldServer = DaemonIdentity & { url: string; transportKind?: ServerTransportKind; transportPin?: string; transportCandidates?: readonly { kind: string; url: string }[] };
 
 /**
  * A code this app may pair with no confirmation: one from a computer already paired here, at an address this app
@@ -101,7 +108,8 @@ export function alreadyPairedWith(servers: readonly HeldServer[], code: DaemonId
   const pin = target?.transportPin?.trim().toLowerCase() || "";
   return servers.some((server) => {
     if (server.daemonPublicKey.trim().toLowerCase() !== key || (id && server.daemonId?.trim().toLowerCase() !== id)) return false;
-    if ((server.transportPin?.trim().toLowerCase() || "") !== pin) return false;
+    // A code that names no key at a plain address (an older mewla's) leaves the key held there (mergeStoredServer).
+    if ((server.transportPin?.trim().toLowerCase() || "") !== pin && !(pin === "" && addressPin(server) !== "")) return false;
     // The pairing's own address, and its other Relay addresses (signed with the route; never a heard LAN address).
     const held = [server.url, ...(server.transportCandidates ?? []).filter((candidate) => candidate.kind !== "direct").map((candidate) => candidate.url)];
     return held.some((address) => normalizeServerURL(address) === url);
@@ -202,21 +210,34 @@ export async function pairWith(payload: ConnectionImportPayload, onProgress?: (m
     return platform().linkTunnels ? pairThroughLink(payload, payload.link, onProgress) : pairAtStableAddress(payload, payload.link, onProgress);
   }
   await refuseAnotherPage(payload.url);
-  const pairing = await enrollWithDaemon({
-    serverUrl: payload.url,
-    daemonId: payload.daemonId,
-    daemonPublicKey: payload.daemonPublicKey,
-    enrollmentToken: payload.enrollmentToken,
-    transport: "direct",
-    computerName: payload.name?.trim() || hostOf(payload.url),
-  });
-  return {
-    name: payload.name || "",
-    url: payload.url,
-    daemonId: pairing.daemonId,
-    daemonPublicKey: pairing.daemonPublicKey,
-    transportKind: "manual",
-  };
+  const pin = codeAddressPin(payload);
+  let tunnel: Awaited<ReturnType<typeof pairingAddressTunnel>> | null = null;
+  try {
+    tunnel = pin ? await pairingAddressTunnel(payload.url, pin) : null;
+  } catch (error) {
+    throw pairingNetworkError(payload.url, error);
+  }
+  try {
+    const pairing = await enrollWithDaemon({
+      serverUrl: tunnel?.url ?? payload.url,
+      address: payload.url,
+      daemonId: payload.daemonId,
+      daemonPublicKey: payload.daemonPublicKey,
+      enrollmentToken: payload.enrollmentToken,
+      transport: "direct",
+      computerName: payload.name?.trim() || hostOf(payload.url),
+    });
+    return {
+      name: payload.name || "",
+      url: payload.url,
+      daemonId: pairing.daemonId,
+      daemonPublicKey: pairing.daemonPublicKey,
+      transportKind: "manual",
+      ...(pin ? { transportPin: pin } : {}),
+    };
+  } finally {
+    await tunnel?.close();
+  }
 }
 
 // The stable URL every later connection uses: the candidate whose admission this code names.

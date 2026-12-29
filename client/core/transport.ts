@@ -14,7 +14,7 @@ import {
 } from "./link/pinnedTransport";
 import { platform, type SocketLike } from "./platform";
 import { frameSubprotocols, frameText } from "./frames";
-import type { StoredServer } from "./storedServerContract";
+import { addressPin, type StoredServer } from "./storedServerContract";
 import { authSubprotocol } from "./webSocketAuth";
 
 const OPEN = 1;
@@ -540,7 +540,7 @@ export class Transport {
       ready = (async () => {
         const [url, proves] = await Promise.all([this.resolveURL(this.server), daemonProves(this.server.daemonPublicKey)]);
         // Bound to where it goes once the computer signs challenges (older mewla refuses a bound header).
-        const binding = proves ? await bindingFor(this.server, url) : null;
+        const binding = await bindingFor(this.server, url);
         const authorization = await buildAuthorizationHeader({ daemonId: this.server.daemonId, purpose: "mewla-connect", nonceHex, binding });
         return [authorization, url, proves];
       })();
@@ -891,9 +891,20 @@ export class Transport {
   /**
    * The computer's pairing became a Mewla Relay route under this connection (`linkRouteChange`): from now on it is
    * reached as one, and the open socket counts as on the relay, so it moves onto a direct path as any Relay connection.
+   * Or a pairing at a plain address learned the computer's transport key (`provenAddressPin`): the open socket, still in
+   * plain, moves onto the tunnel at once.
    */
   adopt(server: StoredServer): void {
-    if (server.id !== this.server.id || server.transportKind !== "link") return;
+    if (server.id !== this.server.id) return;
+    if (server.transportKind !== "link") {
+      if (!addressPin(server)) return;
+      this.server = server;
+      if (this.state !== "connected" || !this.socket) return;
+      this.openedPath = "plain";
+      this.healthyChecks = transportTiming.moveHealthyChecks - 1;
+      this.moveWaitMs = 0;
+      return this.scheduleMoveCheck();
+    }
     this.server = server;
     if (this.state !== "connected" || !this.socket) return;
     adoptRelayConnection(server);
@@ -929,6 +940,11 @@ export class Transport {
     this.endRetired();
   }
 
+  /** Whether the live socket is on a path a better one is looked for beside: the relay, or a plain address whose key was just learned. */
+  private movable(): boolean {
+    return this.openedPath === "relay" || this.openedPath === "plain";
+  }
+
   /*
    * Make-before-break. A connection on the relay checks, beside it, whether the computer answers on a direct path
    * (`moveCheckMs`, longer apart while none does). After `moveHealthyChecks` in a row it opens a second socket there,
@@ -941,7 +957,7 @@ export class Transport {
    */
   private scheduleMoveCheck(): void {
     if (this.moveTimer || this.moving || this.moveChecking || this.away) return;
-    if (this.state !== "connected" || !this.socket || this.openedPath !== "relay") return;
+    if (this.state !== "connected" || !this.socket || !this.movable()) return;
     const wait = Math.max(this.moveWaitMs, this.moveBackoffUntil - Date.now());
     this.moveTimer = setTimeout(() => {
       this.moveTimer = null;
@@ -951,7 +967,7 @@ export class Transport {
 
   private async checkMove(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.state !== "connected" || this.openedPath !== "relay" || this.away || this.moving) return;
+    if (!socket || this.state !== "connected" || !this.movable() || this.away || this.moving) return;
     this.moveChecking = true;
     let found: { url: string; path: string } | null = null;
     try {

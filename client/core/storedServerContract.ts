@@ -33,6 +33,27 @@ export interface StoredServerInput {
   transportCandidates?: StoredTransportCandidate[];
 }
 
+/**
+ * A plain address (ws://) off this device, and what a socket to it needs; null for an encrypted one, and for loopback,
+ * where nothing leaves the device. Read as text where it matters: an IPv6 host comes without its brackets.
+ */
+export function plainAddress(url: string): { host: string; port: number; path: string } | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (parsed.protocol !== "ws:" || !host || host === "localhost" || host === "::1" || /^127\./.test(host)) return null;
+    return { host, port: parsed.port ? Number(parsed.port) : 80, path: parsed.pathname || "/ws" };
+  } catch {
+    return null;
+  }
+}
+
+/** The transport key a pairing at a plain address holds (core/link/addressPin.ts); empty when it holds none, or is no such pairing. */
+export function addressPin(server: Partial<Pick<StoredServer, "url" | "transportKind" | "transportPin">>): string {
+  if (server.transportKind === "link" || !server.transportPin || !plainAddress(server.url ?? "")) return "";
+  return normalizeHex(server.transportPin, 64) ?? "";
+}
+
 export function normalizeStoredServers(value: unknown): StoredServer[] {
   if (!Array.isArray(value)) return [];
 
@@ -56,7 +77,7 @@ export function normalizeStoredServers(value: unknown): StoredServer[] {
     const transportPin =
       transportKind === "link"
         ? normalizeHex(candidate.transportPin, 64)
-        : undefined;
+        : addressPin({ url: rawURL, transportPin: String(candidate.transportPin ?? "") }) || undefined;
     const linkRouteId =
       transportKind === "link"
         ? normalizeHex(candidate.linkRouteId, 32)
@@ -102,14 +123,8 @@ export function mergeStoredServer(
 
   const transportKind: ServerTransportKind =
     input.transportKind === "link" ? "link" : "manual";
-  const transportPin =
-    transportKind === "link" ? normalizeHex(input.transportPin, 64) : undefined;
   const linkRouteId =
     transportKind === "link" ? normalizeHex(input.linkRouteId, 32) : undefined;
-  if (transportKind === "link" && (!transportPin || !linkRouteId)) {
-    throw new Error("Missing Mewla Relay transport identity.");
-  }
-
   const existingMatch = input.id?.trim()
     ? null
     : servers.find(
@@ -118,6 +133,14 @@ export function mergeStoredServer(
           server.daemonPublicKey === daemonPublicKey &&
           (transportKind === "link" || server.url === normalizedURL),
       );
+  // A code that names no key (an older mewla's) at an address this app reaches encrypted leaves the key it holds.
+  const transportPin =
+    transportKind === "link"
+      ? normalizeHex(input.transportPin, 64)
+      : addressPin({ url: normalizedURL, transportPin: input.transportPin }) || (existingMatch && addressPin(existingMatch)) || undefined;
+  if (transportKind === "link" && (!transportPin || !linkRouteId)) {
+    throw new Error("Missing Mewla Relay transport identity.");
+  }
   const server: StoredServer = {
     id: input.id?.trim() || existingMatch?.id || createServerID(),
     name:

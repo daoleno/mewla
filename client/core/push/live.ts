@@ -1,4 +1,5 @@
-import { serverAddressForDisplay, type StoredServer } from "../storedServerContract";
+import { secureAddressURL } from "../link/addressPin";
+import { addressPin, serverAddressForDisplay, type StoredServer } from "../storedServerContract";
 import type { ParsedLink } from "./links";
 
 /** The answer a live notification's chip or a widget carries: `mewla://live/answer?q=<question>&c=<choice 0-3>`. */
@@ -21,11 +22,13 @@ export function liveAnswerRequestId(answer: LiveAnswer): string {
 }
 
 /**
- * Where a widget fetches its snapshot: only a plain address works. A relay (Mewla Relay)
- * has no URL a widget can reach; those widgets show the states the app and pushes apply.
+ * Where a widget fetches its snapshot, and the transport key it pins there: a plain address whose key is known is fetched
+ * encrypted, as the app reaches it. A relay (Mewla Relay) has no URL a widget can reach; those widgets show the states
+ * the app and pushes apply.
  */
-export function widgetBaseUrl(server: Pick<StoredServer, "url" | "transportKind">): string | null {
+export function widgetAddress(server: Pick<StoredServer, "url" | "transportKind" | "transportPin">): { baseUrl: string; pin: string } | null {
   if (server.transportKind === "link") return null;
-  const address = serverAddressForDisplay(server.url);
-  return /^https?:\/\//.test(address) ? address : null;
+  const pin = addressPin(server);
+  const address = serverAddressForDisplay(pin ? secureAddressURL(server.url) : server.url);
+  return /^https?:\/\//.test(address) ? { baseUrl: address, pin } : null;
 }

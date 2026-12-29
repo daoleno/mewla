@@ -25,8 +25,8 @@ on the sign-in page, and the Mac turns on remote access through Mewla Relay and
 shows the code.
 
 **This Wi‑Fi** is for a phone on the same network only. The first time, it
-offers **Allow trusted LAN**. Choose it only on a network you trust: it serves
-plain HTTP on the Mac's network until **Settings → Connections → Turn off LAN**,
+offers **Allow trusted LAN**. Choose it only on a network you trust: the Mac
+listens on its network (the app encrypts there) until **Settings → Connections → Turn off LAN**,
 across restarts. **Settings → Connections** names the address behind each;
 **Anywhere** is **Off** while none reaches a phone outside this Wi‑Fi, and **This
 Wi‑Fi** is **Off** while LAN access is. Other ways: [Connect and pair](connect-and-pair.md).

@@ -48,9 +48,25 @@ class LiveHost(private val activity: ComponentActivity, nsh: NshView) {
       answer(reply) {
         val prefs = LivePrefs(context)
         prefs.widgetBaseUrl = field(data, "baseUrl").trim()
+        prefs.widgetPin = ((data as? Map<*, *>)?.get("pin") as? String).orEmpty()
         prefs.widgetTokenSealed = SecretBox.seal(field(data, "token"))
         prefs.widgetRevoked = false
         WidgetSync.refreshAsync(context)
+        null
+      }
+    }
+    // The app reaches the same computer at another address, or encrypted now that it knows its key: so do the widgets,
+    // with the token they have.
+    nsh.handle("live.widgetAddress") { data, reply ->
+      answer(reply) {
+        val prefs = LivePrefs(context)
+        val base = field(data, "baseUrl").trim()
+        val pin = ((data as? Map<*, *>)?.get("pin") as? String).orEmpty()
+        if (prefs.widgetTokenSealed.isNotEmpty() && prefs.widgetMode != WIDGET_PUSHED && (prefs.widgetBaseUrl != base || prefs.widgetPin != pin)) {
+          prefs.widgetBaseUrl = base
+          prefs.widgetPin = pin
+          WidgetSync.refreshAsync(context)
+        }
         null
       }
     }

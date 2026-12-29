@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { memoryStore } from "../testing/memoryPlatform";
 import { parseLink, pushLink } from "./links";
-import { liveAnswerOf, liveAnswerRequestId, widgetBaseUrl } from "./live";
+import { liveAnswerOf, liveAnswerRequestId, widgetAddress } from "./live";
 import { askForReminders, ensurePermission, expoPushToken, PERMISSION_ASKED_KEY, registerPushMessage, reminderPermission, type PushHost } from "./registration";
 import { NotificationReporter } from "./report";
 
@@ -45,9 +45,11 @@ describe("live links", () => {
     expect(liveAnswerRequestId({ questionId: "q", choiceIndex: 1 })).toBe("live:q:1");
   });
   test("plain computers give the widget an http(s) base, relays give none", () => {
-    expect(widgetBaseUrl({ url: "ws://10.0.2.2:5560/ws", transportKind: "manual" })).toBe("http://10.0.2.2:5560");
-    expect(widgetBaseUrl({ url: "wss://mewla.example.com/ws" })).toBe("https://mewla.example.com");
-    expect(widgetBaseUrl({ url: "wss://relay.example.com/ws", transportKind: "link" })).toBeNull();
+    expect(widgetAddress({ url: "ws://10.0.2.2:5560/ws", transportKind: "manual" })).toEqual({ baseUrl: "http://10.0.2.2:5560", pin: "" });
+    expect(widgetAddress({ url: "wss://mewla.example.com/ws" })).toEqual({ baseUrl: "https://mewla.example.com", pin: "" });
+    expect(widgetAddress({ url: "wss://relay.example.com/ws", transportKind: "link" })).toBeNull();
+    // Its transport key known, the same address is fetched only encrypted.
+    expect(widgetAddress({ url: "ws://10.0.2.2:5560/ws", transportKind: "manual", transportPin: "4".repeat(64) })).toEqual({ baseUrl: "https://10.0.2.2:5560", pin: "4".repeat(64) });
   });
 });
 

@@ -29,7 +29,9 @@ import javax.net.ssl.X509TrustManager
 /**
  * Mewla Relay's pinned tunnels (ported from the Expo app's link-transport module): a loopback
  * listener per key whose every connection is bridged to TLS 1.3 at host:port, trusting only a
- * leaf whose SubjectPublicKeyInfo SHA-256 is the pin the computer's QR code carried.
+ * leaf whose SubjectPublicKeyInfo SHA-256 is the pin the computer's QR code carried. A computer paired at a plain LAN
+ * or Tailscale address is reached through the same tunnels once its key is known (core/link/addressPin.ts, which
+ * says these failures in the address's words).
  * - `link.start {key, host, port, pin, mode}` → `{port, rttMs}`; mode `measure` first does one
  *   pinned handshake and reports its time, and that connection carries the first local one
  *   (`PinnedProxy.spare`); `on-demand` only listens. The same key with the same endpoint returns
@@ -288,7 +290,7 @@ internal fun pumpSocket(source: Socket, destination: Socket, done: CountDownLatc
   }
 }
 
-private fun pinnedSSLContext(pinHex: String): SSLContext {
+internal fun pinnedSSLContext(pinHex: String): SSLContext {
   val expected = pinHex.lowercase().chunked(2).map { it.toInt(16).toByte() }.toByteArray()
   val trustManager = object : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()

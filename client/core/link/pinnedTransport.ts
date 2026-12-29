@@ -1,13 +1,15 @@
 import { bytesToHex } from "../auth";
 import { platform, type LinkTunnels } from "../platform";
 import type { StoredServer, StoredTransportCandidate } from "../storedServerContract";
+import { addressTunnelAfresh, addressTunnelURL, addressURLNow, closeAddressTunnel, pinnedAddress, resetAddressTunnelsForTests } from "./addressPin";
 import { directAddressesFor, forgetLearnedDirectAddressesForTests, verifyHealthChallenge, type DirectAddress, type DirectKind } from "./directAddresses";
 
 /**
  * How the phone reaches a computer paired through Mewla Relay: over the relay, or straight to an
  * address the computer announced (LAN, Tailscale), always inside a TLS stream pinned to the
  * computer's transport key that the host opens on a loopback port. Every caller asks
- * `resolveStoredServerURL` for the URL to use; a computer paired by address gets its own URL.
+ * `resolveStoredServerURL` for the URL to use; a computer paired by address gets its own URL, or a tunnel to it once
+ * its transport key is known (addressPin.ts).
  * (Ported from v0.3.1's app/services/pinnedTransport.ts.)
  */
 export type TransportPath = "relay" | DirectKind;
@@ -137,8 +139,10 @@ export function subscribeTransportPath(listener: () => void): () => void {
   return () => void pathListeners.delete(listener);
 }
 
-/** The URL to reach a computer at now: its own address, or a pinned tunnel's loopback port for Mewla Relay. */
+/** The URL to reach a computer at now: its own address, or a pinned tunnel's loopback port. */
 export async function resolveStoredServerURL(server: StoredServer): Promise<string> {
+  const address = pinnedAddress(server);
+  if (address) return addressTunnelURL(server, address);
   if (server.transportKind !== "link") return server.url;
   if (!/^[0-9a-f]{64}$/i.test(server.transportPin || "") || !/^[0-9a-f]{32}$/i.test(server.linkRouteId || "")) {
     throw new Error("Mewla Relay needs setup. Scan a fresh Mewla Relay QR code; the saved route or transport pin is missing.");
@@ -179,6 +183,8 @@ export async function resolveStoredServerURL(server: StoredServer): Promise<stri
  * The connection resolves before any of them runs, so on Mewla Relay this is the tunnel's port.
  */
 export function serverURLNow(server: StoredServer): string {
+  const address = pinnedAddress(server);
+  if (address) return addressURLNow(server, address);
   if (server.transportKind !== "link") return server.url;
   const entry = paths.get(server.id);
   const selection = entry ? currentSelection(entry) : undefined;
@@ -416,11 +422,14 @@ function stillListed(server: StoredServer, selection: Selection | undefined): Se
 }
 
 /**
- * Under a live connection on the relay: verifies a direct address now (a pinned tunnel and the health challenge, never a
+ * Under a live connection to a plain address whose key was just learned: the tunnel for that connection to move onto.
+ * Under one on the relay: verifies a direct address now (a pinned tunnel and the health challenge, never a
  * cached answer) without touching the path the connection is carried on, and keeps the verified tunnel open for the
  * connection to move onto (`Transport`'s make-before-break). The URL to open the new socket at, or null.
  */
-export async function checkDirectPath(server: StoredServer): Promise<{ url: string; path: TransportPath } | null> {
+export async function checkDirectPath(server: StoredServer): Promise<{ url: string; path: TransportPath | "address" } | null> {
+  const address = pinnedAddress(server);
+  if (address) return { url: await addressTunnelURL(server, address), path: "address" };
   if (server.transportKind !== "link") return null;
   const entry = paths.get(server.id);
   if (!entry || entry.current !== "relay" || !live.has(server.id)) return null;
@@ -500,6 +509,7 @@ export function adoptRelayConnection(server: StoredServer): void {
  * then (its dials may hang until their own timeouts) is not waited on: the next caller starts a fresh one.
  */
 export function pathsAfresh(server: StoredServer): void {
+  addressTunnelAfresh(server.id);
   if (server.transportKind !== "link") return;
   epochs.set(server.id, epochOf(server.id) + 1);
   directSuppressedUntil.delete(server.id);
@@ -509,7 +519,7 @@ export function pathsAfresh(server: StoredServer): void {
 
 /** The live connection failed: a failed direct path is closed and the relay kept ready; a failed relay is closed so it is measured afresh. */
 export async function transportFailed(server: StoredServer): Promise<void> {
-  if (server.transportKind !== "link") return;
+  if (server.transportKind !== "link") return closeAddressTunnel(server.id);
   live.delete(server.id);
   moveAbandoned(server);
   const entry = paths.get(server.id);
@@ -524,7 +534,7 @@ export async function transportFailed(server: StoredServer): Promise<void> {
 
 /** Closes every tunnel kept for a computer (forgotten, re-paired, switched away from). */
 export async function invalidateStoredServerTransport(server: StoredServer): Promise<void> {
-  if (server.transportKind !== "link") return;
+  if (server.transportKind !== "link") return closeAddressTunnel(server.id);
   live.delete(server.id);
   moveAbandoned(server);
   const entry = paths.get(server.id);
@@ -603,6 +613,7 @@ function rewriteURL(remoteURL: string, localOrigin: string): string {
 /** Forgets every path and every learned address (tests). */
 export function resetLinkTransportForTests(): void {
   forgetLearnedDirectAddressesForTests();
+  resetAddressTunnelsForTests();
   paths.clear();
   live.clear();
   moveCandidates.clear();
