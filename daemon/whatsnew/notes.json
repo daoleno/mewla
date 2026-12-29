@@ -5,7 +5,9 @@
       "date": "2026-12-29",
       "highlights": [],
       "fixes": [
-        "Extensions lists Phone only where this version of Mewla can connect your phone's data."
+        "Mewla from Google Play no longer lists Phone in Extensions, where it opened an empty page.",
+        "A phone's page in Settings now shows which build it has, such as Google Play or GitHub APK.",
+        "Disconnecting your phone's data now always gives the permission back to Android."
       ]
     },
     {
