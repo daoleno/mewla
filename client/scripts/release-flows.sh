@@ -8,8 +8,10 @@
 #   2. the APK installs on a fresh device and pairs by its link (Pair and grant access, Open Brain): the pipeline a scanned code
 #      takes too (client/ui/pairing.ts pairFromText, camera or link);
 #   3. with BRAIN=reply, the first message typed into Brain gets Brain's reply on the screen ("ping-<word>" -> "pong-<word>");
-#   4. `phone.sh flow $FLOWS` (default all) with PHONE_EXTERNAL=1: each flow after the app is stopped and started again, PASS or
+#   4. `phone.sh flow NAME` for each of FLOWS (default all) with PHONE_EXTERNAL=1: each flow after the app is stopped and started again, PASS or
 #      FAIL per flow.
+# An emulator that is lost on the way (lib/fresh-emulator.sh: adb's link to it, not the app) is replaced once: this script runs again
+# on the fresh one, with a daemon and a pairing of its own, for the flows still to run.
 # release-artifacts.yml runs it after release-launch.sh (fresh install, the first-run screen, the scanner) on each of its Android
 # shards. Inputs: OUT (evidence directory); MEWLA (the daemon binary) or DAEMON_ARTIFACT (this run's artifact holding
 # mewla-linux-amd64) with DAEMON_JOB; APK, or ARTIFACT with BUILD_JOB (see release-launch.sh; GH_TOKEN, GITHUB_REPOSITORY,
@@ -27,7 +29,13 @@ mkdir -p "$OUT"
 state="$(mktemp -d)"
 log() { echo "[$(date +%T)] $*" | tee -a "$OUT/flows.log"; }
 fail() {
+  local why
+  trap - ERR
   log "FAIL: $*"
+  if why=$(emulator_lost); then go_on_fresh "$why"; fi
+  stop
+}
+stop() {
   adb exec-out screencap -p > "$OUT/fail.png" 2>/dev/null || true
   adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
   exit 1
@@ -36,6 +44,19 @@ fail() {
 source "$here/lib/adbui.sh"
 # shellcheck source=lib/artifact.sh
 source "$here/lib/artifact.sh"
+# shellcheck source=lib/fresh-emulator.sh
+source "$here/lib/fresh-emulator.sh"
+# The same script again on a fresh emulator, for what is left (LEFT); returns when there is no other emulator to have. What the
+# first emulator settled goes along: the flows that failed on it (FLOWS_FAILED), and Brain's reply (BRAIN_REPLIED).
+LEFT="$FLOWS"
+go_on_fresh() {
+  fresh_emulator "$1" || return 0
+  trap - EXIT
+  cleanup
+  FLOWS="$LEFT" FLOWS_FAILED="${FLOWS_FAILED:-}" BRAIN_REPLIED="${BRAIN_REPLIED:-}" exec "$here/release-flows.sh"
+}
+# A command that fails outside a check ends the script too: through `fail`, which asks after the emulator.
+trap 'fail "line $LINENO: a command failed"' ERR
 
 if [[ -z "${MEWLA:-}" ]]; then
   : "${DAEMON_ARTIFACT:?}" "${DAEMON_JOB:?}"
@@ -81,7 +102,7 @@ else
   path="$state/bin:$PATH"
 fi
 env -i "${denv[@]}" PATH="$path" \
-  "$MEWLA" serve -addr "127.0.0.1:$PORT" -loopback-only -state-dir "$state/mewla" > "$OUT/daemon.log" 2>&1 &
+  "$MEWLA" serve -addr "127.0.0.1:$PORT" -loopback-only -state-dir "$state/mewla" >> "$OUT/daemon.log" 2>&1 &
 daemon=$!
 stop_host() {
   env -i HOME="$home" PATH="$PATH" "$MEWLA" host status --state-dir "$state/mewla" --json > "$state/host.json" 2>/dev/null || return 0
@@ -93,6 +114,7 @@ print(" ".join(str(s["pid"]) for s in d.get("sessions") or []), (d.get("host") o
 own_pids() { local p; for p in $(pgrep -u "$(id -u)" . 2>/dev/null); do { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qx "HOME=$home" && echo "$p"; done; }
 cleanup() {
   local host_pids rest
+  unwatch_device
   host_pids=$(stop_host) || true
   kill "$daemon" 2>/dev/null || true
   wait "$daemon" 2>/dev/null || true
@@ -142,9 +164,12 @@ adb unroot > /dev/null 2>&1 || true # a share started by a root adb is refused
 # pins the lane's mode so a flow does not depend on the image's default.
 adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural > /dev/null 2>&1 || true
 sleep 2
-phone() { PHONE_EXTERNAL=1 PHONE_PKG="$PKG" MEWLA_LANE_HOME="$OUT/lane" MEWLA_CONTROL_SOCK="$state/mewla/run/control.sock" "$here/phone.sh" "$@"; }
+adb wait-for-device
+watch_device
+# A phone that stalls would hold an adb call for ever: no step here takes minutes, so one is stopped after eight.
+phone() { PHONE_EXTERNAL=1 PHONE_PKG="$PKG" MEWLA_LANE_HOME="$OUT/lane" MEWLA_CONTROL_SOCK="$state/mewla/run/control.sock" timeout -k 10 "${FLOW_SECONDS:-480}" "$here/phone.sh" "$@"; }
 
-if [[ "$BRAIN" == reply ]]; then
+if [[ "$BRAIN" == reply && -z "${BRAIN_REPLIED:-}" ]]; then
   log "2. Brain answers the first message"
   word="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
   # "Brain is home." comes in with its button: a tap while it moves in can be lost, so it is pressed until Brain's page opens.
@@ -158,10 +183,12 @@ if [[ "$BRAIN" == reply ]]; then
   phone shows "pong-$word" 180 || fail "no reply from Brain within 3 min (model.log, daemon.log)"
   adb exec-out screencap -p > "$OUT/brain-reply.png" 2>/dev/null || true
   log "Brain replied: pong-$word"
+  BRAIN_REPLIED=1
 fi
 
 [[ "$FLOWS" != none ]] || { log "PASS"; exit 0; }
-if [[ "$FLOWS" == rest ]]; then
+if [[ "$FLOWS" == rest || "$FLOWS" == all ]]; then
+  [[ "$FLOWS" == rest ]] || FLOWS_ELSEWHERE=""
   FLOWS=""
   for f in "$here"/flows/*.sh; do
     name="$(basename "$f" .sh)"
@@ -171,10 +198,28 @@ if [[ "$FLOWS" == rest ]]; then
   [[ -n "$FLOWS" ]] || { log "PASS (no flow left for this shard)"; exit 0; }
 fi
 log "3. the flows: $FLOWS"
-failed=0
+# One at a time, so that a lost emulator is seen at the flow it ended and the rest goes on from there.
 # provider-fallback reads the daemon's Providers over its control socket: this daemon's, not a lane's.
-# shellcheck disable=SC2086 # FLOWS is a list of names
-phone flow $FLOWS 2>&1 | tee -a "$OUT/flows.log" || failed=1
+LEFT="$FLOWS"
+for name in $FLOWS; do
+  watch_device
+  code=0
+  phone flow "$name" 2>&1 | tee -a "$OUT/flows.log" || code=$?
+  if ((code != 0)); then
+    ((code != 124 && code != 137)) || log "FAIL $name (stopped after ${FLOW_SECONDS:-480} s)"
+    if why=$(emulator_lost "$OUT/lane/flow-$name.log"); then
+      cp "$OUT/lane/flow-$name.log" "$OUT/lost-flow-$name.log" 2>/dev/null || true
+      go_on_fresh "$why"
+      # No phone any more: the flows after this one would each wait for it in vain.
+      log "FAIL: the emulator was lost in $name; not run after it:${LEFT#"$name"}"
+      stop
+    fi
+    FLOWS_FAILED="${FLOWS_FAILED:-} $name"
+  fi
+  LEFT="${LEFT#"$name"}"; LEFT="${LEFT# }"
+done
+unwatch_device
 for f in "$OUT"/lane/flow-*.log; do [[ -f "$f" ]] && cp "$f" "$OUT/"; done
-[[ "$failed" == 0 ]] || fail "a flow failed (flow-*.log)"
+# Each was judged as it failed (the emulator or the app): no other emulator for them here.
+[[ -z "${FLOWS_FAILED:-}" ]] || { log "FAIL: a flow failed:$FLOWS_FAILED (flow-*.log)"; stop; }
 log "PASS"

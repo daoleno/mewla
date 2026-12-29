@@ -16,7 +16,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 log() { echo "[$(date +%T)] $*" | tee -a "$OUT/launch.log"; }
 fail() {
+  local why
+  trap - ERR
   log "FAIL: $*"
+  # An emulator lost on the way, not the app: once per job, all of this again on a fresh one (lib/fresh-emulator.sh).
+  if why=$(emulator_lost) && fresh_emulator "$why"; then exec env APK="${APK:-}" "$here/release-launch.sh"; fi
   adb exec-out screencap -p > "$OUT/fail.png" 2>/dev/null || true
   adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
   exit 1
@@ -26,6 +30,9 @@ fail() {
 source "$here/lib/adbui.sh"
 # shellcheck source=lib/artifact.sh
 source "$here/lib/artifact.sh"
+# shellcheck source=lib/fresh-emulator.sh
+source "$here/lib/fresh-emulator.sh"
+trap 'fail "line $LINENO: a command failed"' ERR
 if [[ -z "${APK:-}" ]]; then
   : "${ARTIFACT:?}" "${BUILD_JOB:?}"
   dir="$(mktemp -d)"

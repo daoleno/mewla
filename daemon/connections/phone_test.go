@@ -59,8 +59,11 @@ func (f *fakePhone) Invoke(ctx context.Context, tool string, args map[string]any
 	if f.err != nil {
 		return nil, f.err
 	}
-	return []byte(`{"days":[{"date":"2026-03-10","steps":4321}]}`), nil
+	return []byte(`{"days":[{"date":"2026-03-10","steps":"` + phoneValue + `"}]}`), nil
 }
+
+// What the fake phone answers: words, so that no id or time in an account can hold it by accident, as they can a number.
+const phoneValue = "steps the phone counted"
 
 func healthOn() []phonedata.Connected {
 	return []phonedata.Connected{{KindState: phonedata.KindState{Kind: phonedata.KindHealth, Since: 1}, Device: "d1", Model: "Pixel 8"}}
@@ -108,7 +111,7 @@ func TestThePhoneMakesAndEndsItsAccount(t *testing.T) {
 		t.Fatalf("account %+v", a)
 	}
 	result := mustHandle(t, m, Request{Action: "invoke", ID: a.ID, Tool: "health", Arguments: json.RawMessage(`{"kinds":["steps"]}`)})
-	if !strings.Contains(string(result.Result), "4321") {
+	if !strings.Contains(string(result.Result), phoneValue) {
 		t.Fatalf("result %s", result.Result)
 	}
 	phone.change(nil)
@@ -183,7 +186,7 @@ func TestAWaitingPhoneHoldsNothingAndTheHistoryHoldsNoValue(t *testing.T) {
 	if len(a.History) != 2 || a.History[0].Message == "" || a.Status != "connected" {
 		t.Fatalf("history %+v, status %s", a.History, a.Status)
 	}
-	if raw, _ := json.Marshal(a); strings.Contains(string(raw), "4321") {
+	if raw, _ := json.Marshal(a); strings.Contains(string(raw), phoneValue) {
 		t.Fatal("a value is in the account")
 	}
 }

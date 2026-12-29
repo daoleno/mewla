@@ -19,13 +19,13 @@ func TestCredentialHintProjection(t *testing.T) {
 	owner.SetCredentialStore(creds)
 
 	proj, err := owner.UpsertProviderConnection(
-		codexCustomInput("", "Hinted", "https://hinted.example/v1"), "sk-super-secret-12345", 0, true)
+		codexCustomInput("", "Hinted", "https://hinted.example/v1"), "sk-super-secret-swordfish", 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	conn := proj.Connections[0]
-	if conn.CredentialHint != "sk-•••345" {
-		t.Fatalf("hint=%q want %q", conn.CredentialHint, "sk-•••345")
+	if conn.CredentialHint != "sk-•••ish" {
+		t.Fatalf("hint=%q want %q", conn.CredentialHint, "sk-•••ish")
 	}
 	// The hint must not reveal the length: it always renders the same width.
 	if len([]rune(conn.CredentialHint)) != 9 {
@@ -33,10 +33,10 @@ func TestCredentialHintProjection(t *testing.T) {
 	}
 	// Full secret never appears anywhere in the wire projection.
 	raw, _ := json.Marshal(proj)
-	if strings.Contains(string(raw), "sk-super-secret-12345") {
+	if strings.Contains(string(raw), "sk-super-secret-swordfish") {
 		t.Fatalf("wire leaked full secret: %s", raw)
 	}
-	if strings.Contains(string(raw), "12345") {
+	if strings.Contains(string(raw), "swordfish") {
 		t.Fatalf("wire leaked secret suffix beyond hint: %s", raw)
 	}
 

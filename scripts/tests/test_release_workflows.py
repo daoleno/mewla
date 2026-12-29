@@ -170,11 +170,14 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         for step in ("versionName", "pidof", "-b crash", "scan-now", "While using the app", "qr-camera"):
             self.assertIn(step, script)
         flows = read("client/scripts/release-flows.sh")
-        for step in ("PHONE_EXTERNAL=1", "phone flow $FLOWS", "Pair and grant access", "Open Brain", "adb unroot",
+        for step in ("PHONE_EXTERNAL=1", 'phone flow "$name"', "Pair and grant access", "Open Brain", "adb unroot",
                      # The first run's Brain answers on the screen: a real Codex Brain host, its model on loopback.
                      'phone shows "pong-$word"', "MEWLA_BRAIN_HOST_EXECUTOR=codex", "lib/mock-responses.py",
                      'FLOWS_ELSEWHERE'):
             self.assertIn(step, flows)
+        # Both survive the loss of the emulator once (what that does: test_release_fresh_emulator.py).
+        for walk in (script, flows):
+            self.assertIn('source "$here/lib/fresh-emulator.sh"', walk)
         # The shards: the first run with Brain's reply, and every flow file on some shard (`rest` takes the unnamed).
         self.assertIn("{ name: first-run, launch: \"1\", brain: reply,", launch)
         self.assertIn("flows: rest }", launch)
