@@ -57,11 +57,13 @@ for m in re.finditer(r"<node [^>]*>", xml):
         print(*re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", m.group(0)).groups()); break' "$1"
 }
 crop_sum() { # a checksum of the screen's rows t..b (what moved there)
-  adb -s "$S" exec-out screencap | python3 -I -c '
+  local raw="${TMPDIR:-/tmp}/side-swipe.$$.raw"
+  ANDROID_SERIAL="$S" python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/screencap.py" raw "$raw" || return 1
+  python3 -I -c '
 import hashlib, struct, sys
-d = sys.stdin.buffer.read(); w, h = struct.unpack("<II", d[:8]); t, b = int(sys.argv[1]), int(sys.argv[2])
+d = open(sys.argv[3], "rb").read(); w, h = struct.unpack("<II", d[:8]); t, b = int(sys.argv[1]), int(sys.argv[2])
 off = len(d) - w * h * 4
-print(hashlib.sha1(d[off + t * w * 4: off + b * w * 4]).hexdigest()[:12])' "$1" "$2"
+print(hashlib.sha1(d[off + t * w * 4: off + b * w * 4]).hexdigest()[:12])' "$1" "$2" "$raw"
 }
 
 read -r W H < <(adb -s "$S" shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
