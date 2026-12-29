@@ -101,7 +101,8 @@ or another allocation on the relay (never the relay host's own ports, private
 or shared networks, or metadata), to a few allocations per credential and per
 computer, and to a bit rate per allocation and in all; TCP and TLS connections
 to it are capped and closed when idle. Credentials reach the viewer in the
-signed offer, so on `mewla --lan` plain HTTP they cross the LAN in cleartext.
+signed offer, so on `mewla --lan` they cross the LAN in cleartext with an app
+that does not know the computer's transport key yet (an older one).
 `TestTURNOneCredentialReachesLittle` holds these limits. Deploying it is in
 [Mewla Relay operations](mewla-relay.md).
 

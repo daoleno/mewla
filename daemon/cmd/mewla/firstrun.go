@@ -132,7 +132,7 @@ func runFirstRunChoice(ctx context.Context, reader *bufio.Reader, w io.Writer, s
 			return choiceLater, nil
 		}
 	case choiceLAN:
-		fmt.Fprintln(w, "\nMewla listens on your Wi-Fi/LAN (plain HTTP; use trusted networks only).")
+		fmt.Fprintln(w, "\nMewla listens on your Wi-Fi/LAN (the app encrypts; use trusted networks only).")
 		fmt.Fprintln(w, "It keeps doing so when you start it with plain "+style.cmd("mewla")+".")
 	case choiceOwn:
 		fmt.Fprintln(w, "\nStart with "+style.cmd(`mewla -addr "$(tailscale ip -4):9876"`)+" for Tailscale, or put HTTPS in front")

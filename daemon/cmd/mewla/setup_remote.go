@@ -66,7 +66,7 @@ func runSetupRemote(args []string, stderr io.Writer) error {
 	serviceCA := fs.String("service-ca", "", "extra CA certificate file for the service's HTTPS (development only)")
 	name := fs.String("name", "", "word for this computer's address (default: random words)")
 	address := fs.String("address", "", "pair through this address instead of remote access, e.g. https://mewla.example.com")
-	lan := fs.Bool("lan", false, "skip sign-in: listen on this computer's Wi-Fi/LAN (plain HTTP, trusted networks only) and pair over it")
+	lan := fs.Bool("lan", false, "skip sign-in: listen on this computer's Wi-Fi/LAN (the app encrypts; trusted networks only) and pair over it")
 	noWait := fs.Bool("no-wait", false, "print the pairing code and return without waiting for the phone")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: mewla setup remote [flags]")

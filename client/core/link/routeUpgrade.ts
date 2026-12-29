@@ -60,6 +60,33 @@ const hex = (value: unknown, length: number) => (typeof value === "string" && ne
  */
 export function linkRouteChange(server: StoredServer, frame: Record<string, unknown>): LinkRouteChange | null {
   if (!platform().linkTunnels) return null;
+  const route = verifiedRoute(server, frame);
+  if (!route) return null;
+  const { routeId, pin, candidates } = route;
+  const here = normalizeServerURL(server.url);
+  const listedHere = Boolean(here) && candidates.some((candidate) => normalizeServerURL(candidate.url) === here);
+  if (server.transportKind === "link") return newerRoute(server, routeId, pin, candidates, listedHere);
+  // Only the pairing at one of the route's own addresses (the hosted one): a pairing by a LAN or other address stays.
+  if (!listedHere) return null;
+  return {
+    transportKind: "link",
+    transportPin: pin,
+    linkRouteId: routeId,
+    transportCandidates: [
+      ...candidates.map((candidate) => ({ name: candidate.name, kind: "link" as const, url: normalizeServerURL(candidate.url) || candidate.url })),
+      // The LAN and Tailscale addresses it already named stay; the address it was paired by is now a relay candidate.
+      ...(server.transportCandidates ?? []).filter((candidate) => candidate.kind === "direct"),
+    ],
+  };
+}
+
+/** The transport key a `link_route` from `server`'s computer names, when the daemon key signed it. */
+export function verifiedRoutePin(server: StoredServer, frame: Record<string, unknown>): string | null {
+  return verifiedRoute(server, frame)?.pin ?? null;
+}
+
+/** The route in a `link_route`, when the daemon key this app pinned signed it and it is not stale. */
+function verifiedRoute(server: StoredServer, frame: Record<string, unknown>): { routeId: string; pin: string; candidates: { name: string; url: string }[] } | null {
   const routeId = hex(frame.route_id, 32);
   const pin = hex(frame.transport_pin, 64);
   const signature = hex(frame.signature, 128);
@@ -78,21 +105,7 @@ export function linkRouteChange(server: StoredServer, frame: Record<string, unkn
   if (!candidates.length) return null;
   const binding = linkRouteBinding({ daemonId, daemonPublicKey, routeId, transportPin: pin, issuedAtMs: issued, candidates });
   if (!binding || !verifyLinkRouteSignature({ daemonPublicKey, bindingPayload: binding, signatureHex: signature })) return null;
-  const here = normalizeServerURL(server.url);
-  const listedHere = Boolean(here) && candidates.some((candidate) => normalizeServerURL(candidate.url) === here);
-  if (server.transportKind === "link") return newerRoute(server, routeId, pin, candidates, listedHere);
-  // Only the pairing at one of the route's own addresses (the hosted one): a pairing by a LAN or other address stays.
-  if (!listedHere) return null;
-  return {
-    transportKind: "link",
-    transportPin: pin,
-    linkRouteId: routeId,
-    transportCandidates: [
-      ...candidates.map((candidate) => ({ name: candidate.name, kind: "link" as const, url: normalizeServerURL(candidate.url) || candidate.url })),
-      // The LAN and Tailscale addresses it already named stay; the address it was paired by is now a relay candidate.
-      ...(server.transportCandidates ?? []).filter((candidate) => candidate.kind === "direct"),
-    ],
-  };
+  return { routeId, pin, candidates };
 }
 
 /**

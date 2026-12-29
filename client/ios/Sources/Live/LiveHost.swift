@@ -18,10 +18,21 @@ enum LiveHost {
       return nil
     }
     app.handle("live.configureWidget") { data -> Any? in
-      store.configureWidget(baseUrl: try field(data, "baseUrl").trimmingCharacters(in: .whitespaces), token: try field(data, "token"))
+      // A widget extension cannot take the computer's own certificate at a pinned address: as with Mewla Relay, it shows
+      // what this app and pushes apply.
+      if pinned(data) {
+        store.configureWidgetPushed()
+      } else {
+        store.configureWidget(baseUrl: try field(data, "baseUrl").trimmingCharacters(in: .whitespaces), token: try field(data, "token"))
+      }
       return nil
     }
     // A computer reached through Mewla Relay has no address a widget can fetch: its widgets show the pushed state.
+    // The app reaches the computer encrypted now that it knows its key: a widget set up before stops fetching in plain.
+    app.handle("live.widgetAddress") { data -> Any? in
+      if pinned(data) && store.widgetFetches() { store.configureWidgetPushed() }
+      return nil
+    }
     app.handle("live.configureWidgetPushed") { _ -> Any? in
       store.configureWidgetPushed()
       return nil
@@ -46,6 +57,11 @@ enum LiveHost {
         "appGroup": MewlaLiveShared.container != nil,
       ] as [String: Any]
     }
+  }
+
+  /// Whether the address comes with the computer's transport key to pin.
+  static func pinned(_ data: Any?) -> Bool {
+    !(((data as? [String: Any])?["pin"] as? String) ?? "").isEmpty
   }
 
   static func field(_ data: Any?, _ name: String) throws -> String {

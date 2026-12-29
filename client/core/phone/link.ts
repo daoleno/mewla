@@ -1,6 +1,7 @@
 import { normalizeDaemonId } from "../deviceAuthContract";
 import { directAddressesFor } from "../link/directAddresses";
-import type { StoredServer } from "../storedServerContract";
+import { secureAddressURL } from "../link/addressPin";
+import { addressPin, type StoredServer } from "../storedServerContract";
 
 /**
  * The phone's signed WebSocket to its computer (`/phone/device`, daemon/server/phone.go). It lives in
@@ -17,7 +18,7 @@ export interface PhoneLinkTarget {
   /** The computer's id the signature names. */
   daemonId: string;
   /**
-   * Mewla Relay: the transport key pin, and the computer's own addresses (`wss://host:port/phone/device`, direct ones
+   * Mewla Relay, or a plain address whose transport key is known: the key's pin, and the computer's own addresses (`wss://host:port/phone/device`, direct ones
    * first, the relay last) that the link connects to with a pinned TLS of its own. `url` is then the app's loopback
    * tunnel, which the app stops whenever its own connection drops or moves: a host that knows `endpoints` never uses
    * it (Phone use died with every app drop, 11-19); an older host still does.
@@ -59,6 +60,9 @@ export function phoneLinkTarget(server: LinkServer | null, urlNow?: string, path
   const daemonId = normalizeDaemonId(server.daemonId);
   if (!url || !daemonId) return null;
   const target: PhoneLinkTarget = { serverId: server.id, url, daemonId };
+  // Paired at a plain address whose transport key is known: that address, encrypted.
+  const pinnedAt = addressPin(server);
+  if (pinnedAt) return { ...target, pin: pinnedAt, endpoints: [secureAddressURL(server.url, path)] };
   const pin = server.transportKind === "link" ? (server.transportPin ?? "").toLowerCase() : "";
   if (!/^[0-9a-f]{64}$/.test(pin)) return target;
   const endpoints = linkEndpoints(server as StoredServer, path);

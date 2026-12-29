@@ -7,6 +7,7 @@ import { createOutbox } from "../core/conversation/outboxRuntime";
 import { forgetInterfaceConversationsOutsideServer, initialInterfaceChatThreadState, keptConversation, seedInterfaceConversation, type InterfaceChatThreadState } from "../core/conversation/thread";
 import type { CodexConversation } from "../core/conversation/conversation";
 import { getCurrentServerId, getServers, markOnboarded, saveServer, SERVER_SCOPED_KEYS, setCurrentServerId, updateServer, type StoredServer } from "../core/servers";
+import { onAddressAsked, provenAddressPin } from "../core/link/addressPin";
 import { learnDirectAddresses, withDirectAddresses } from "../core/link/directAddresses";
 import { provenLinkRouteChange } from "../core/link/routeUpgrade";
 import { WorkerSessions } from "../core/sessions/store";
@@ -134,6 +135,26 @@ type TransportUser = (transport: Transport, server: StoredServer) => (() => void
 const transportUsers = new Set<TransportUser>();
 let transportCleanups: Array<() => void> = [];
 
+/** Counts the plain addresses that said whether they have a key (core/link/addressPin.ts): the phone's own link waits for it. */
+export const addressesAsked = signal(0);
+onAddressAsked((serverId, url, pin) =>
+  batch(() => {
+    if (pin) keepAddressPin(serverId, url, pin);
+    addressesAsked.set(untracked(addressesAsked) + 1);
+  }),
+);
+
+/** The computer at a plain address proved its transport key: its pairing keeps it, and the open connection goes on encrypted. */
+function keepAddressPin(serverId: string, url: string, transportPin: string): void {
+  const live = transport?.server;
+  if (transport && live?.id === serverId && live.url === url && !live.transportPin) transport.adopt({ ...live, transportPin });
+  const shown = untracked(current);
+  if (shown?.id === serverId && shown.url === url) current.set({ ...shown, transportPin });
+  void updateServer(serverId, { transportPin })
+    .then(async () => servers.set(await getServers()))
+    .catch(() => undefined);
+}
+
 /**
  * How a feature follows the current computer: `use` runs with each computer's
  * Transport (now, if there is one, and after every switch); what it returns runs
@@ -244,6 +265,11 @@ export function switchTo(server: StoredServer | null): void {
     next.server = { ...server, transportCandidates: withDirectAddresses(server, addresses) };
     void updateServer(server.id, { transportCandidates: next.server.transportCandidates }).catch(() => undefined);
   };
+  const learnTransportKey = async (frame: Record<string, unknown>) => {
+    const { id, url } = next.server;
+    const pin = await provenAddressPin(next.server, frame);
+    if (pin && transport === next) keepAddressPin(id, url, pin);
+  };
   transport = next;
   for (const use of transportUsers) {
     const cleanup = use(next, server);
@@ -297,6 +323,11 @@ export function switchTo(server: StoredServer | null): void {
         })
         .catch(() => undefined);
     }),
+    // A computer paired at a plain address tells its transport key, signed with its key: from then on that address is
+    // reached encrypted, the open connection too (core/link/addressPin.ts). An older mewla on Mewla Relay names the
+    // same key in its route.
+    next.on("transport_key", (frame) => learnTransportKey(frame)),
+    next.on("link_route", (frame) => learnTransportKey(frame)),
     // A computer on Mewla Relay names the LAN and Tailscale addresses it listens on: kept for this
     // run at once, and on the saved computer so a cold start can try them.
     next.on("direct_addresses", (frame) => {

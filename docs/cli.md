@@ -11,7 +11,7 @@ daemon use its local control socket, not the network. Most accept `--json`.
 | Command | What it does |
 | --- | --- |
 | `mewla` | Start Mewla on 127.0.0.1:9876 (same as `mewla serve`) |
-| `mewla --lan` | Also listen on Wi-Fi/LAN and Tailscale; plain HTTP, trusted networks only |
+| `mewla --lan` | Also listen on Wi-Fi/LAN and Tailscale; the app encrypts, trusted networks only |
 
 ## Connect a phone or browser
 
@@ -196,7 +196,7 @@ An address is released when its Session ends unless kept. See
 
 | Flag | What it does |
 | --- | --- |
-| `-lan` | Listen on all networks (plain HTTP; trusted networks only) |
+| `-lan` | Listen on all networks (the app encrypts; trusted networks only) |
 | `-addr host:port` | Listen on `host:port` instead of `127.0.0.1:9876` |
 | `-loopback-only` | This computer only: no listeners on Wi-Fi/LAN or Tailscale |
 | `-state-dir dir` | State directory (default `~/.mewla`); pass it to every command that should use it |

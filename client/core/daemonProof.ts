@@ -1,7 +1,9 @@
 import { deviceBinding, normalizePublicKeyHex, verifyDaemonAssertion } from "./deviceAuthContract";
+import { pinnedAddress } from "./link/addressPin";
 import { verifyHealthChallenge } from "./link/directAddresses";
 import { platform } from "./platform";
 import { bytesToHex } from "./protocolCrypto";
+import type { StoredServer } from "./storedServerContract";
 
 /**
  * The computer proves it holds its key now, for this app: it signs a challenge the app chose (daemon/auth
@@ -198,8 +200,12 @@ export async function runsOlderMewla(server: { daemonId: string; daemonPublicKey
  * The binding this app's device headers for `server` name at `url` (the address the request goes to), or null for an
  * unbound (v1) header: only a computer that has proved signs challenges, and so takes bound headers (older mewla
  * refuses them). A Relay pairing is always reached through a tunnel pinned to its transport key, so it binds that key.
+ * So does a pairing at a plain address that holds the key, from the first request on: the computer refuses a header
+ * bound to a key that is not its own, so a code with someone else's key connects to nothing.
  */
-export async function bindingFor(server: { daemonPublicKey: string; transportKind?: string; transportPin?: string }, url: string): Promise<string | null> {
+export async function bindingFor(server: Pick<StoredServer, "daemonPublicKey" | "url" | "transportKind" | "transportPin">, url: string): Promise<string | null> {
+  const address = pinnedAddress(server);
+  if (address) return deviceBinding({ transportPin: address.pin });
   if (!(await daemonProves(server.daemonPublicKey))) return null;
   return server.transportKind === "link" ? deviceBinding({ transportPin: server.transportPin }) : deviceBinding({ url });
 }

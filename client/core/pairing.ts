@@ -12,6 +12,8 @@ import { answerIsTheComputers, daemonAnswer, newChallenge, olderMewlaLine, PAIR_
 
 export interface PairingInput {
   serverUrl: string;
+  /** The computer's own address, for a failure to name, when `serverUrl` is a tunnel to it. */
+  address?: string;
   daemonId?: string;
   daemonPublicKey: string;
   enrollmentToken: string;
@@ -69,7 +71,7 @@ export async function enrollWithDaemon(input: PairingInput): Promise<{
   } catch (error) {
     throw input.transport === "link"
       ? new PairingUnreachableError(LINK_UNREACHABLE_MESSAGE)
-      : buildPairingNetworkError(pairURL, error);
+      : pairingNetworkError(input.address ?? input.serverUrl, error);
   }
   if (!response.ok) {
     const detail = (await response.text()).trim();
@@ -245,7 +247,8 @@ export const LOOPBACK_PAIRING_MESSAGE =
   "This pairing code points at 127.0.0.1, which on a phone is the phone itself, not your computer. Run mewla pair on the computer again; with remote access connected it shows a code that works from anywhere.";
 
 // The pairing request never got an answer over a direct address: name the address and what to check.
-function buildPairingNetworkError(pairURL: string, error: unknown): Error {
+export function pairingNetworkError(serverURL: string, error: unknown): Error {
+  const pairURL = buildHTTPURL(serverURL, "/pair") ?? serverURL;
   const rawMessage = error instanceof Error ? error.message.trim() : "";
   const healthURL = buildHTTPURL(pairURL, "/health");
   let where = pairURL;

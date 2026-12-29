@@ -890,6 +890,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	if s.triggers != nil {
 		s.sendTriggersSnapshot(conn, "")
 	}
+	s.sendTransportKey(conn)
 	// The route first: an app paired by the hosted address takes its pairing as a
 	// Relay route, then the direct addresses that follow apply to it.
 	s.sendLinkRoute(conn)

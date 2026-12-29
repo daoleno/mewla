@@ -1,4 +1,6 @@
 import { buildAuthorizationHeader, normalizeDaemonId, normalizePublicKeyHex, verifyDaemonAssertion } from "../auth";
+import { pinnedAddress } from "../link/addressPin";
+import { resolveStoredServerURL } from "../link/pinnedTransport";
 import { platform } from "../platform";
 import type { StoredServer } from "../storedServerContract";
 
@@ -63,7 +65,15 @@ export async function diagnoseConnectionIssue(
 ): Promise<ConnectionIssue> {
   const daemonId = normalizeDaemonId(input.server.daemonId);
   const daemonPublicKey = normalizePublicKeyHex(input.server.daemonPublicKey);
-  const transportURL = input.server.url;
+  let transportURL = input.server.url;
+  // Reached through a tunnel pinned to its key: so are the probes, whose signed headers never go out in plain.
+  if (pinnedAddress(input.server)) {
+    try {
+      transportURL = await resolveStoredServerURL(input.server);
+    } catch (error) {
+      return withRaw(networkIssue(null), error instanceof Error ? error.message : "");
+    }
+  }
   const probeURL = buildProbeURL(transportURL);
   const healthURL = buildPathURL(transportURL, "/health");
   const authCheckURL = buildPathURL(transportURL, "/auth-check");

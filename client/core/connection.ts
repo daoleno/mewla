@@ -3,7 +3,7 @@ import {
   normalizeFixedHex,
   verifyLinkPairingSignature,
 } from "./protocolCrypto";
-import { normalizeServerURL } from "./storedServerContract";
+import { normalizeServerURL, plainAddress } from "./storedServerContract";
 
 export interface LinkTransportCandidate {
   name: string;
@@ -26,6 +26,8 @@ export interface ConnectionImportPayload {
   daemonId?: string;
   daemonPublicKey: string;
   enrollmentToken: string;
+  /** At a plain address: the SHA-256 of the computer's transport key (s=), which the app pins there from pairing on. */
+  transportPin?: string;
   link?: LinkTransportEnrollment;
 }
 
@@ -37,6 +39,8 @@ const CONNECT_PARAM_ALIASES = {
   enrollmentToken: ["t", "enrollment_token"],
 } as const;
 const CONNECT_PARAM_PAYLOAD = "p";
+/** Beside the payload: older apps take it only at its exact length and pass over this (daemon/pairlink WithTransportPin). */
+const CONNECT_PARAM_TRANSPORT_KEY = "s";
 const CONNECT_LINK_PROTOCOL = "mewla:";
 const CONNECT_PAYLOAD_VERSION = 1;
 const CONNECT_PUBLIC_KEY_BYTES = 32;
@@ -93,8 +97,12 @@ function readConnectLink(
       }
       // n= beside the payload: what the computer calls itself, for "Pair this phone?" (craft V18).
       const compact = parseCompactConnectPayload(compactPayload);
+      if (!compact) return null;
       const name = readConnectLinkParam(parsed, "name")?.trim();
-      return compact && name ? { ...compact, name } : compact;
+      const key = parsed.searchParams.get(CONNECT_PARAM_TRANSPORT_KEY)?.trim();
+      const pin = key ? bytesToHex(decodeBase64URL(key)) : "";
+      if (key && pin.length !== 64) return null;
+      return { ...compact, ...(name ? { name } : {}), ...(pin && plainAddress(compact.url) ? { transportPin: pin } : {}) };
     }
 
     const url = normalizeServerURL(readConnectLinkParam(parsed, "url") || "");

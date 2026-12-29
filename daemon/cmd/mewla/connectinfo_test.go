@@ -240,7 +240,7 @@ func TestPairingNeverPutsLoopbackInThePhoneQR(t *testing.T) {
 		"http://127.0.0.1:9876",
 		"http://192.168.1.42:9876",
 		"http://100.101.102.103:9876",
-	), "", publicKey, token)
+	), "", publicKey, "", token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestPairingNeverPutsLoopbackInThePhoneQR(t *testing.T) {
 	}
 
 	entries := testEntries("http://127.0.0.1:9876", "https://old.example.com", "http://192.168.1.42:9876", "https://new.example.com")
-	links, err = buildPairingLinks(entries, "", publicKey, token)
+	links, err = buildPairingLinks(entries, "", publicKey, "", token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestPairingNeverPutsLoopbackInThePhoneQR(t *testing.T) {
 		t.Fatalf("phone address = %q browsers = %v", links.phoneAddress, links.httpsBrowser)
 	}
 
-	links, err = buildPairingLinks(testEntries("http://127.0.0.1:9876"), "", publicKey, token)
+	links, err = buildPairingLinks(testEntries("http://127.0.0.1:9876"), "", publicKey, "", token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,8 +274,44 @@ func TestPairingNeverPutsLoopbackInThePhoneQR(t *testing.T) {
 	}
 }
 
+// A code for an address this computer listens on itself names its transport key, so the phone encrypts from pairing on;
+// one for a proxy's address, an HTTPS one or this computer's own browser does not.
+func TestPairingLinksToOwnAddressesNameTheTransportKey(t *testing.T) {
+	publicKey, pin := strings.Repeat("ab", 32), strings.Repeat("ef", 32)
+	token := auth.PairingToken{Value: strings.Repeat("cd", 32), ExpiresAt: time.Now().Add(time.Minute)}
+	want := "&s=" + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xef}, 32))
+	own := testEntries("http://127.0.0.1:9876", "http://192.168.1.42:9876")
+	proxied := append(testEntries("http://192.168.1.42:9876"), addressbook.Entry{URL: "http://192.168.1.50:8080", Source: addressbook.SourceManual})
+	for name, tc := range map[string]struct {
+		entries []addressbook.Entry
+		address string
+		pinned  bool
+	}{
+		"the best address":           {own, "", true},
+		"an own address, asked for":  {own, "http://192.168.1.42:9876/", true},
+		"a proxy the person added":   {proxied, "http://192.168.1.50:8080", false},
+		"an address not in the book": {own, "http://192.168.1.77:9876", false},
+		"https":                      {own, "https://tunnel.example.com", false},
+		"this computer itself":       {own, "http://127.0.0.1:9876", false},
+	} {
+		links, err := buildPairingLinks(tc.entries, tc.address, publicKey, pin, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.HasSuffix(links.phoneLink, want); got != tc.pinned || !strings.HasPrefix(links.phoneLink, "mewla://settings?p=") {
+			t.Errorf("%s: phone link %q, pinned %v, want %v", name, links.phoneLink, got, tc.pinned)
+		}
+		if !strings.HasSuffix(links.wifiLink, want) {
+			t.Errorf("%s: wifi link %q names no key", name, links.wifiLink)
+		}
+		if strings.Contains(links.localLink, "&s=") {
+			t.Errorf("%s: this computer's own link names a key", name)
+		}
+	}
+}
+
 func TestPairingHonoursAnExplicitAddress(t *testing.T) {
-	links, err := buildPairingLinks(testEntries("http://192.168.1.42:9876"), "https://tunnel.example.com", strings.Repeat("ab", 32), auth.PairingToken{
+	links, err := buildPairingLinks(testEntries("http://192.168.1.42:9876"), "https://tunnel.example.com", strings.Repeat("ab", 32), strings.Repeat("ef", 32), auth.PairingToken{
 		Value:     strings.Repeat("cd", 32),
 		ExpiresAt: time.Now().Add(time.Minute),
 	})
