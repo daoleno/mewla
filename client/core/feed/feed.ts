@@ -44,7 +44,7 @@ function readCost(value: unknown): FeedCost | null {
 }
 
 /** What it spends by itself, at the agents' list prices: measured 12-29 and 12-30 on invented people's notes (docs/sessions.md). */
-export const FEED_SPENDS = "On your own AI account: about $0.70 each morning, $0.40 before 12:00 and 18:00. Rests while you are away.";
+export const FEED_SPENDS = "On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.";
 
 /** "Last $0.47 · Week $6.10 · Month $12.30"; a plus when it was more than that. */
 export function feedCostLine(cost: FeedCost): string {

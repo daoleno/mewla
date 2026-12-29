@@ -1003,7 +1003,7 @@ func writerPrompt(finds []Find, guide string, ordered bool, room int, kept state
 		b.WriteString("They ordered all of this from their agent: each new thing gets a card, whatever feed.md wants, does not want or mixes. It decides here only how the cards are written.\n")
 	}
 	if room < math.MaxInt {
-		fmt.Fprintf(&b, "This is a small round in the middle of the day: %d cards at most, whatever feed.md says of how many.\n", room)
+		fmt.Fprintf(&b, "This is a small round in the middle of the day, whatever feed.md says of how many: %d cards at most, and fewer only when less of this is worth their time.\n", room)
 	}
 	for i, find := range finds {
 		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), firstOf(find.Published, "no day"))

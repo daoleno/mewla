@@ -631,7 +631,7 @@ describe("Groups and Phone use", () => {
     await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
     expect(posted).toEqual([{ action: "set", enabled: true }]);
     // What it would spend is there before it is on.
-    await app.waitFor("text:On your own AI account: about $0.70 each morning, $0.40 before 12:00 and 18:00. Rests while you are away.");
+    await app.waitFor("text:On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.");
     expect(app.shows("id:labs-feed-spent")).toBe(false);
   });
 
