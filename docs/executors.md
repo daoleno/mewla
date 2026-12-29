@@ -164,6 +164,9 @@ agent itself, with each model's effort levels. On a
 A pick made mid-turn shows "after this turn"; if the agent refuses it, the
 sheet and the Session say why. Mewla
 types `/model` only into Claude's empty prompt, never over your draft.
+Claude's list can be longer than its terminal shows (Google Vertex, a pinned or
+custom model); Mewla looks through all of it. The list is the one the Session's
+own Claude has, with what your shell profile exports.
 
 A Session offers no model choice while its agent cannot give one: not signed
 in, Codex still at a startup question or started by hand outside Mewla, or Pi

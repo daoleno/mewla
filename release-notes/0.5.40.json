@@ -1,0 +1,8 @@
+{
+  "version": "0.5.40",
+  "date": "2026-12-30",
+  "highlights": [],
+  "fixes": [
+    "Claude Sessions switch model again: after a turn, in a small window, and from a long model list."
+  ]
+}

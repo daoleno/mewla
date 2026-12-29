@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +39,11 @@ type claudeScreen interface {
 type claudeModels struct {
 	screen claudeScreen
 	hub    *agentevents.Hub
-	// read lists a launch command's models (tests replace it).
-	read func(ctx context.Context, command, cwd string) ([]work.ClaudeModel, error)
+	// read lists a launch command's models in an environment (tests replace it).
+	read func(ctx context.Context, command, cwd string, env []string) ([]work.ClaudeModel, error)
+	// environ is the environment a process was started with (nil when it
+	// cannot be read).
+	environ func(pid int) []string
 	// launchArgs is the command line the Session's Claude was started with
 	// (its process's own), which keeps the --model and --effort the
 	// Worker's recorded command drops.
@@ -78,9 +84,7 @@ const claudeListFresh = 10 * time.Minute
 
 func newClaudeModels(screen claudeScreen, hub *agentevents.Hub) *claudeModels {
 	return &claudeModels{screen: screen, hub: hub, lists: map[string]claudeModelList{}, applied: map[string]claudeChoice{},
-		read: func(ctx context.Context, command, cwd string) ([]work.ClaudeModel, error) {
-			return work.ReadClaudeModels(ctx, command, cwd, os.Environ())
-		},
+		read: work.ReadClaudeModels, environ: workerproc.Environ,
 		launchArgs:   workerProcessArgs,
 		later:        newTurnPending(hub),
 		transcriptOf: func(worker *classifier.Worker) string { return claudeTranscriptOf(hub, worker) },
@@ -181,6 +185,21 @@ func claudeImageCommand(command, path string) string {
 	return command
 }
 
+// claudeModelEnv is the part of an environment Claude's model list depends
+// on: Sessions that share it share a list.
+func claudeModelEnv(env []string) string {
+	var own []string
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "HOME" || name == "CLOUD_ML_REGION" || strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "CLAUDE_") || strings.HasPrefix(name, "AWS_") {
+			own = append(own, entry)
+		}
+	}
+	sort.Strings(own)
+	sum := sha256.Sum256([]byte(strings.Join(own, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
 func (c *claudeModels) list(ctx context.Context, worker *classifier.Worker) ([]work.ClaudeModel, error) {
 	command := c.claudeCommand(worker)
 	if command == "" {
@@ -211,12 +230,21 @@ func (c *claudeModels) list(ctx context.Context, worker *classifier.Worker) ([]w
 		command = claudeImageCommand(command, image)
 	}
 	_, identity, _ := work.ModelProgram(command)
-	key := command + "\x00" + worker.Cwd + "\x00" + identity
+	// The Session's Claude has what the person's shell profile exports (a
+	// provider, a pinned model); the daemon may not, and Claude names its
+	// models by it. The list is read as that Claude reads its own.
+	env := os.Environ()
+	if live && c.environ != nil {
+		if own := c.environ(pid); len(own) > 0 {
+			env = own
+		}
+	}
+	key := command + "\x00" + worker.Cwd + "\x00" + identity + "\x00" + claudeModelEnv(env)
 	c.mu.Lock()
 	cached, ok := c.lists[key]
 	c.mu.Unlock()
 	if !ok || identity == "" || time.Since(cached.at) >= claudeListFresh {
-		models, err := c.read(ctx, command, worker.Cwd)
+		models, err := c.read(ctx, command, worker.Cwd, env)
 		if err != nil {
 			return nil, err
 		}
@@ -426,33 +454,17 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 		open = false
 		return "", err
 	}
-	index := -1
-	for i, option := range picker.Options {
-		if option == target.DisplayName {
-			index = i
-		}
-	}
-	if index < 0 {
-		return "", fmt.Errorf("Claude's picker does not offer %s", target.DisplayName)
-	}
-	for picker.Selected != index {
-		key := "Down"
-		if index < picker.Selected {
-			key = "Up"
-		}
-		if err := c.screen.SendKey(sessionID, key); err != nil {
-			return "", err
-		}
-		before := picker.Selected
-		if picker, err = c.waitPicker(ctx, sessionID, func(p work.ClaudePicker) bool { return p.Selected != before }); err != nil {
-			return "", err
-		}
+	if picker, err = c.selectRow(ctx, sessionID, picker, target); err != nil {
+		return "", err
 	}
 	if effort != "" {
 		for steps := 0; picker.Effort != effort; steps++ {
 			from, to := indexOf(target.Efforts, picker.Effort), indexOf(target.Efforts, effort)
+			if from < 0 && !picker.Keys {
+				return "", errors.New("the terminal is too small for Claude's model list to show the effort. Make it larger, then try again")
+			}
 			if from < 0 || steps > len(target.Efforts) {
-				return "", fmt.Errorf("Claude's picker shows %q effort, not %s", picker.Effort, effort)
+				return "", fmt.Errorf("Claude's model list does not offer %s effort for %s here. Choose another effort", effort, claudeModelName(target))
 			}
 			key := "Right"
 			if to < from {
@@ -467,8 +479,8 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 			}
 		}
 	}
-	if !picker.SessionOnly {
-		return "", errors.New("Claude's picker offers no session-only choice here")
+	if picker.Keys && !picker.SessionOnly {
+		return "", fmt.Errorf("Claude cannot switch to %s for this Session only. To switch here and for new sessions, type /model in its terminal", claudeModelName(target))
 	}
 	if err := c.screen.SendKey(sessionID, "s"); err != nil {
 		return "", err
@@ -478,6 +490,50 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 	}
 	open = false
 	return picker.Effort, nil
+}
+
+// claudeModelName is the name the Model sheet shows for a model.
+func claudeModelName(model work.ClaudeModel) string {
+	if model.Name != "" {
+		return model.Name
+	}
+	return model.DisplayName
+}
+
+// selectRow moves the picker's selection to the model's row. The
+// picker shows a window of its list, so a row that is not on screen is looked
+// for: down, past the end to the top again, until every row was the selected
+// one (12-29: "Claude's picker does not offer Opus 5.6" while it stood under
+// "↓ 10 more").
+func (c *claudeModels) selectRow(ctx context.Context, sessionID string, picker work.ClaudePicker, target work.ClaudeModel) (work.ClaudePicker, error) {
+	label := target.DisplayName
+	unfolded := false
+	for looked := 0; !picker.Current().Is(label); {
+		before := picker
+		moved := func(p work.ClaudePicker) bool { return p.Current().Number != before.Current().Number }
+		key, index := "Down", picker.Find(label)
+		switch {
+		case index >= 0 && index < picker.Selected:
+			key = "Up"
+		case index >= 0:
+		case !unfolded && picker.Current().Is(work.ClaudePickerMore):
+			// The rest of the list is folded under this row: open it.
+			unfolded, looked, key = true, 0, "Enter"
+			moved = func(p work.ClaudePicker) bool { return p.Total() != before.Total() }
+		case looked >= picker.Total()-1:
+			return picker, fmt.Errorf("Claude's model list in this Session has no %s. Type /model in its terminal to see the models it has", claudeModelName(target))
+		default:
+			looked++
+		}
+		if err := c.screen.SendKey(sessionID, key); err != nil {
+			return picker, err
+		}
+		var err error
+		if picker, err = c.waitPicker(ctx, sessionID, moved); err != nil {
+			return picker, err
+		}
+	}
+	return picker, nil
 }
 
 const claudeScreenWait = 4 * time.Second
@@ -535,7 +591,7 @@ func (c *claudeModels) openPicker(ctx context.Context, sessionID string) (work.C
 				return picker, nil
 			}
 		case input != "" && !typed:
-			return work.ClaudePicker{}, fmt.Errorf("Claude's prompt holds text: %s", input)
+			return work.ClaudePicker{}, fmt.Errorf("Claude's prompt holds text not sent yet: “%s”. Send or clear it, then try again", truncateRunes(input, 60))
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			if input, _ := work.ClaudePromptInput(last); input == "/model" {
@@ -543,7 +599,7 @@ func (c *claudeModels) openPicker(ctx context.Context, sessionID string) (work.C
 					_ = c.screen.SendKey(sessionID, "BSpace")
 				}
 			}
-			return work.ClaudePicker{}, fmt.Errorf("Claude's model picker did not open: %s", lastLine(last))
+			return work.ClaudePicker{}, fmt.Errorf("Claude's model list did not open. If Claude asks something in its terminal, answer it, then try again. Its last line: “%s”", truncateRunes(lastLine(last), 60))
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -562,7 +618,7 @@ func (c *claudeModels) waitPicker(ctx context.Context, sessionID string, ready f
 			return picker, nil
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			return work.ClaudePicker{}, fmt.Errorf("Claude's model picker did not show as expected: %s", lastLine(last))
+			return work.ClaudePicker{}, fmt.Errorf("Claude's model list stopped answering. Try again, or type /model in its terminal. Its last line: “%s”", truncateRunes(lastLine(last), 60))
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
@@ -600,7 +656,7 @@ func (c *claudeModels) waitApplied(ctx context.Context, worker *classifier.Worke
 			deadline = time.Now().Add(claudeScreenWait)
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			return fmt.Errorf("Claude did not confirm the switch: %s", lastLine(screen))
+			return fmt.Errorf("Claude did not confirm the switch. Try again, or type /model in its terminal. Its last line: “%s”", truncateRunes(lastLine(screen), 60))
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
