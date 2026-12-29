@@ -1,6 +1,8 @@
 package com.daoleno.mewla.phonedata
 
 import android.app.ActivityManager
+import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Process
@@ -67,6 +69,9 @@ object PhoneData {
     private var tidying: ScheduledFuture<*>? = null
     /** System sheets that are open: what they allowed so far belongs to a kind that is not connected yet. */
     private var sheets = 0
+    /** Pushes being handled just now, and the service that does it. */
+    private var pushes = 0
+    private var pushService: ComponentName? = null
     /** A permission is on its way back to the system: it goes with this process, whatever is connected until then. */
     private var givingBack = false
 
@@ -222,6 +227,19 @@ object PhoneData {
                 if (!foreground && asks == 0) tidying = timer.schedule({ tidy() }, TIDY_MS, TimeUnit.MILLISECONDS)
             }
             settle()
+        }
+    }
+
+    /** While [service] handles a push, Mewla is not ended ([end]): a calendar alert may be in it. */
+    fun handling(service: Service, push: () -> Unit) {
+        synchronized(lock) {
+            pushes++
+            pushService = ComponentName(service, service.javaClass)
+        }
+        try {
+            push()
+        } finally {
+            synchronized(lock) { pushes-- }
         }
     }
 
@@ -401,11 +419,13 @@ object PhoneData {
 
     /** Something is under way here, of the phone's data or of the rest of Mewla (Phone use, a live notification, a push). */
     private fun busy(): Boolean {
-        if (synchronized(lock) { foreground || asks > 0 || working > 0 || sheets > 0 }) return true
+        if (synchronized(lock) { foreground || asks > 0 || working > 0 || sheets > 0 || pushes > 0 }) return true
         val system = app.getSystemService(ActivityManager::class.java)
         @Suppress("DEPRECATION") // for an app's own services it still answers
         val ours = system.getRunningServices(Int.MAX_VALUE).filter { it.service.packageName == app.packageName && it.service != NotificationListener.name(app) }
-        if (ours.any { it.foreground || it.started || it.clientCount > 0 }) return true
+        // Firebase binds its service at the first push or new token and never lets go of it: bound, it is not at work ([handling] says when).
+        val push = synchronized(lock) { pushService }
+        if (ours.any { it.foreground || it.started || (it.clientCount > 0 && it.service != push) }) return true
         // A bound notification listener counts as work in front for as long as the person allows it, whatever goes on here.
         if (NotificationListener.current != null) return false
         val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
