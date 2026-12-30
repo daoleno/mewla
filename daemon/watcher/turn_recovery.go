@@ -709,10 +709,14 @@ type delegatedStall struct {
 // declared, if that report came during the turn: a Worker that said it
 // checks in within the hour is not stopped while that hour runs, even idle at
 // its prompt. A report with no lease declares none, and the turn row's
-// default grace is the runtime's, not the Worker's.
+// default grace is the runtime's, not the Worker's. The Session holds reports
+// in memory only: with none of this turn there, as after a restart (an update
+// restarts Mewla under idle Workers), the turn's own record answers.
 func declaredLeaseDeadline(worker classifier.Worker, turn TurnSnapshot) time.Time {
-	if worker.LeaseSeconds <= 0 || worker.ExpectedNextCheckAt == nil || worker.LastProgressAt == nil ||
-		worker.LastProgressAt.Before(turn.AcceptedAt) {
+	if worker.LastProgressAt == nil || worker.LastProgressAt.Before(turn.AcceptedAt) {
+		return turn.DeclaredUntil
+	}
+	if worker.LeaseSeconds <= 0 || worker.ExpectedNextCheckAt == nil {
 		return time.Time{}
 	}
 	return *worker.ExpectedNextCheckAt

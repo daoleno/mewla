@@ -149,6 +149,9 @@ type TurnSnapshot struct {
 	// the sole basis for session.stale, so an old turn's expired lease can
 	// never make a newer turn stale.
 	LeaseDeadline time.Time
+	// DeclaredUntil is when the Worker said it would check in next, with its
+	// latest report of this turn; zero when it declared none.
+	DeclaredUntil time.Time
 	// SignalProtocol marks a Turn whose exact random identity was carried in
 	// its delegated prompt. Only these Turns accept lifecycle authority from
 	// matching Control progress; pre-upgrade/provider-native Turns do not.
