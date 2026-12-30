@@ -53,7 +53,7 @@ impl Config {
             // And it ends with the app however the app ends (a SIGTERM or a crash skips `stop`): it watches this pid.
             command.env("MEWLA_EXIT_WITH_PARENT", std::process::id().to_string());
             // It runs beside the Mewla installed here, which owns the computer-wide setup: Chrome's native host, the
-            // cloud CLIs and the computer's cloud profiles are left to that one.
+            // cloud CLIs, the computer's cloud profiles and the person's Codex and Claude Code settings are left to that one.
             command.env("MEWLA_BESIDE_INSTALLED", "1");
             // Mewla Dev on someone's Mac holds Brain to `none` (`MEWLA_APP_BRAIN_HOST_EXECUTOR=none`: no Brain host, no agent
             // started, nothing answers) or to one configured agent (e.g. codex, which is told its folder trust per launch and
