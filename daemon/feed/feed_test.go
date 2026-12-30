@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -320,8 +321,15 @@ func TestUsualStart(t *testing.T) {
 		at(9, 1, 0), // still the night of the eighth
 		at(9, 7, 40), at(10, 4, 30),
 	}
-	if got := UsualStart(wrote, time.UTC, now); got != 8*time.Hour+10*time.Minute {
+	if got := UsualStart(wrote, time.UTC, now); got != 7*time.Hour {
 		t.Errorf("usual start %v", got)
+	}
+	var most []time.Time
+	for day := range 20 {
+		most = append(most, now.AddDate(0, 0, -day-1).Add(time.Duration(day)*10*time.Minute))
+	}
+	if got := UsualStart(most, time.UTC, now); got != 5*time.Hour+20*time.Minute {
+		t.Errorf("all but two days in twenty start later: %v", got)
 	}
 	if got := UsualStart(wrote[:3], time.UTC, now); got != usualElse {
 		t.Errorf("two days say nothing yet: %v", got)
@@ -788,6 +796,18 @@ func TestWhatWasSaidBeforeMovesIntoTheGuideOnce(t *testing.T) {
 		!strings.HasSuffix(guide, "\n\n## Said in the app "+saidMark+"\n\n- Less sport\n- 多一点独立游戏（不要手游）\n\n## Learned by Brain\n\n- Kettles (asked twice)\n") ||
 		!strings.Contains(guide, "I gave Brain to do.\n- Tea\n\n## Mix") {
 		t.Errorf("%+v\n%s", kept, guide)
+	}
+}
+
+// How old news may be is feed.md's to say, and the writer's to hold: it is told
+// what is news and how old, and need not reckon.
+func TestTheWriterIsToldHowOldAFindIs(t *testing.T) {
+	asked := writerPrompt([]Find{{URL: "https://a.example/1", Published: "2030-01-28"}, {URL: "https://b.example/1", Published: "2021-03-05", Timeless: true}, {URL: "https://c.example/1", Timeless: true}},
+		"", false, math.MaxInt, state{}, nil, time.Date(2030, 3, 10, 1, 0, 0, 0, time.FixedZone("", 8*3600)))
+	for _, want := range []string{"(a.example, news, 2030-01-28, 41 days old)", "(b.example, no news, 2021-03-05, 3292 days old)", "(c.example, no news, no day)"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("%s is not in %s", want, asked)
+		}
 	}
 }
 

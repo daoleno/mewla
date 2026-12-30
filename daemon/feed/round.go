@@ -78,6 +78,8 @@ type Find struct {
 	Facts     string `json:"facts"`
 	URL       string `json:"url"`
 	Published string `json:"published"`
+	// Timeless: it is no news, and as good on any day.
+	Timeless bool `json:"timeless,omitempty"`
 	// Talk is where people discuss it, "" when the finder knows of no place.
 	Talk string `json:"talk,omitempty"`
 	// Retold: its page only tells what somebody else published. First is that
@@ -935,7 +937,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			// A maker's help page has no day: that of the page that led there stands.
 			find.Published = told
 		}
-		find.Retold, find.First = verdict.Retold, ""
+		find.Timeless, find.Retold, find.First = verdict.Timeless, verdict.Retold, ""
 		if first := strings.TrimSpace(verdict.First); verdict.Retold && first != "" && strings.Contains(find.page.Links, "<"+first+">") {
 			find.First = first
 		}
@@ -995,7 +997,7 @@ func (f *Find) look(ctx context.Context) {
 		defer close(done)
 		ctx, cancel := context.WithTimeout(ctx, lookTime)
 		defer cancel()
-		got = fetchShots(ctx, addresses)
+		got = fetchShots(ctx, f.URL, addresses)
 	}()
 	f.looks = func() []fetched { <-done; return got }
 }
@@ -1104,6 +1106,21 @@ func finderPrompt(lines []Line, lists []string, rules []string, kept state, toda
 	return b.String()
 }
 
+// age is a find's day for the writer, counted out, and whether it is news: feed.md
+// says how old news may be.
+func (f Find) age(today time.Time) string {
+	out := "news"
+	if f.Timeless {
+		out = "no news"
+	}
+	day, err := time.Parse(time.DateOnly, f.Published)
+	if err != nil {
+		return out + ", no day"
+	}
+	now, _ := time.Parse(time.DateOnly, today.Format(time.DateOnly))
+	return fmt.Sprintf("%s, %s, %d days old", out, f.Published, max(0, int(now.Sub(day).Hours()/24)))
+}
+
 // writerPrompt is what was found, each with why its topic matters to the person.
 func writerPrompt(finds []Find, guide string, ordered bool, room int, kept state, made []Card, today time.Time) string {
 	var b strings.Builder
@@ -1115,7 +1132,7 @@ func writerPrompt(finds []Find, guide string, ordered bool, room int, kept state
 		fmt.Fprintf(&b, "This is a small round in the middle of the day, whatever feed.md says of how many: %d cards at most, and fewer only when less of this is worth their time.\n", room)
 	}
 	for i, find := range finds {
-		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), firstOf(find.Published, "no day"))
+		fmt.Fprintf(&b, "%d. %s\n   %s\n   (%s, %s)\n", i+1, find.Headline, find.Facts, siteOf(find.URL), find.age(today))
 		if find.Retold {
 			b.WriteString("   Told at second hand.\n")
 		}

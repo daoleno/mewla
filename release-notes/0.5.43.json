@@ -1,0 +1,9 @@
+{
+  "version": "0.5.43",
+  "date": "2026-12-30",
+  "highlights": [],
+  "fixes": [
+    "Your Feed's morning cards are there on nine days in ten when you first look.",
+    "Feed cards show pictures they missed before, and old news stays out."
+  ]
+}
