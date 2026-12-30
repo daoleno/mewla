@@ -204,14 +204,14 @@ export function SearchField(props: { value: string; placeholder: string; onChang
 }
 
 /** A small ghost button on a row (Connect, Set up, Fix, Sign in, Allow): 36 high, radius 12, on the canvas, 15/600 (SPEC §10.4); 30 on the Mac's well. */
-export function RowButton(props: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; accessibilityLabel?: string; testID?: string }) {
+export function RowButton(props: { label: string; onPress: () => void; /** In ink: the one thing to do here (an update). */ primary?: boolean; disabled?: boolean; busy?: boolean; accessibilityLabel?: string; testID?: string }) {
   // `busy`: the label fades for the 16 pt ring from `wait.quiet` (SPEC §16.2 pattern 5), the button keeps its size.
   const ring = delayed(() => Boolean(props.busy));
   // Mewla for Mac (mac.css `.btn` in the window): 30 high, radius 9, 13/600, on the well, the same grey in a group and on a page.
-  const size = dense({ phone: { box: "h-9 rounded-xl bg-background px-3.5", text: "text-sub" }, window: { box: "h-[30px] rounded-lg bg-accent px-[14px]", text: "text-mac-row" } });
+  const size = dense({ phone: { box: "h-9 rounded-xl px-3.5", ghost: "bg-background", text: "text-sub" }, window: { box: "h-[30px] rounded-lg px-[14px]", ghost: "bg-accent", text: "text-mac-row" } });
   return (
-    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label} disabled={props.disabled || props.busy} onPress={props.onPress} hitSlop={4} style={PRESS} activeStyle={PRESSED} class={`${size.box} items-center justify-center active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
-      <Text class={`${size.text} font-semibold`} style={{ opacity: ring() ? 0 : 1 }}>{props.label}</Text>
+    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label} disabled={props.disabled || props.busy} onPress={props.onPress} hitSlop={4} style={PRESS} activeStyle={PRESSED} class={`${size.box} ${props.primary ? "bg-primary" : size.ghost} items-center justify-center active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
+      <Text class={`${size.text} font-semibold ${props.primary ? "text-primary-foreground" : ""}`} style={{ opacity: ring() ? 0 : 1 }}>{props.label}</Text>
       <If when={ring()}>
         <View testID={props.testID ? `${props.testID}-ring` : undefined} class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
           <Spinner size={16} label={props.label} tone="soft" />
@@ -476,21 +476,27 @@ export function Row(props: RowProps) {
   );
 }
 
-/** A setting that takes effect at once. `busy` while the computer has not answered yet. */
-export function SwitchRow(props: { title: string; subtitle?: string; lead?: Lead; checked: boolean; busy?: boolean; disabled?: boolean; testID?: string; accessibilityLabel?: string; onChange: (checked: boolean) => void }) {
+/**
+ * A setting that takes effect at once. `busy` while the computer has not answered yet. It has no line to say what it
+ * does (client/DESIGN.md, "Design says it, not a sentence"): `value` is a short figure beside it ("3 a day"), `fact`
+ * something known about it (who turned it on, a model's id), `trouble` why it does not work or what it still needs.
+ */
+export function SwitchRow(props: { title: string; value?: string; fact?: string; trouble?: string; lead?: Lead; checked: boolean; busy?: boolean; disabled?: boolean; testID?: string; accessibilityLabel?: string; onChange: (checked: boolean) => void }) {
   // Mewla for Mac: 36 × 22, a 16 thumb 3 in; on ink, off the track (RESULT-DESIGN-PAIRS #8).
   const toggle = dense({
-    phone: { track: "h-[30px] w-[50px] rounded-full bg-track checked:bg-primary", thumb: "m-[2px] size-[26px] rounded-full bg-card checked:translate-x-[20px]" },
-    window: { track: "h-[22px] w-[36px] rounded-full bg-track checked:bg-primary", thumb: "m-[3px] size-4 rounded-full bg-card checked:translate-x-[14px]" },
+    phone: { track: "h-[30px] w-[50px] rounded-full bg-track checked:bg-primary", thumb: "m-[2px] size-[26px] rounded-full bg-card checked:translate-x-[20px]", value: "text-body" },
+    window: { track: "h-[22px] w-[36px] rounded-full bg-track checked:bg-primary", thumb: "m-[3px] size-4 rounded-full bg-card checked:translate-x-[14px]", value: "text-mac-body" },
   });
   return (
     <Row
       title={props.title}
       lead={props.lead}
-      subtitle={props.subtitle}
+      subtitle={props.trouble || props.fact}
+      subtitleTone={props.trouble ? "warn" : undefined}
       disabled={props.disabled}
       trailing={
         <View class="flex-row items-center gap-2">
+          <If when={props.value}>{(value) => <Text class={`mr-1 ${toggle.value} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>
           <If when={props.busy}><Spinner size={16} /></If>
           <Switch
             testID={props.testID}

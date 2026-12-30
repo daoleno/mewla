@@ -152,6 +152,7 @@ import i_stats from "./svg/stats.svg";
 import i_stop from "./svg/stop.svg";
 import i_stop_circle from "./svg/stop-circle.svg";
 import i_sun from "./svg/sun.svg";
+import i_sunrise from "./svg/sunrise.svg";
 import i_swap_horizontal from "./svg/swap-horizontal.svg";
 import i_swap_vertical from "./svg/swap-vertical.svg";
 import i_sync from "./svg/sync.svg";
@@ -320,6 +321,7 @@ export const ICON_ASSETS = {
   "stop": i_stop,
   "stop-circle": i_stop_circle,
   "sun": i_sun,
+  "sunrise": i_sunrise,
   "swap-horizontal": i_swap_horizontal,
   "swap-vertical": i_swap_vertical,
   "sync": i_sync,

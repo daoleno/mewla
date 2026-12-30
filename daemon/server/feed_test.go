@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -24,8 +25,12 @@ type fakeFeed struct {
 
 func (f *fakeFeed) View() (feed.View, error) { return f.view, nil }
 func (f *fakeFeed) Set(on bool) error        { f.view.Enabled = on; return nil }
-func (f *fakeFeed) Again() error             { return feed.ErrOff }
-func (f *fakeFeed) Seen(round string) error  { f.did = append(f.did, "seen "+round); return nil }
+func (f *fakeFeed) SetHour(hour string, on bool) error {
+	f.did = append(f.did, fmt.Sprintf("%s %v", hour, on))
+	return nil
+}
+func (f *fakeFeed) Again() error            { return feed.ErrOff }
+func (f *fakeFeed) Seen(round string) error { f.did = append(f.did, "seen "+round); return nil }
 func (f *fakeFeed) Read(cards []string) error {
 	f.did = append(f.did, "read "+strings.Join(cards, " "))
 	return nil

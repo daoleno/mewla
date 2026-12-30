@@ -1162,6 +1162,7 @@ export const MEWLA_GLYPHS = {
   stop: { strokes: [box(5, 5, 14, 14, 3.75)] },
   "stop-circle": { strokes: [RING, box(9, 9, 6, 6, 1.5)] },
   sun: { strokes: [circle(12, 12, 4), ...rays(12, 12, 7, 9)] },
+  sunrise: { strokes: ["M7.25,16.25a4.75,4.75 0 0 1 9.5,0", "M3,16.25H21", "M7.5,20H16.5", "M12,8.25V5.5", "M6.4,10.65L4.6,8.85", "M17.6,10.65L19.4,8.85"] },
   "swap-horizontal": {
     strokes: [
       "M3.5,8H20",

@@ -15,6 +15,14 @@
       }
     },
     {
+      "id": "0.5.48-feed-covers",
+      "title": "A Feed worth looking at",
+      "line": "Pictures cut around what matters, and big words where there is no picture.",
+      "media": {
+        "scene": "feed-cards"
+      }
+    },
+    {
       "id": "0.5.48-feed-on",
       "title": "The Feed is on by default",
       "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
@@ -24,6 +32,8 @@
     }
   ],
   "fixes": [
-    "In a wide window the Feed has its own button at the lower left."
+    "While the Feed looks for new things, only the arrow at the top turns. New cards never move the page.",
+    "In a wide window the Feed has its own button at the lower left.",
+    "Settings shows what the Feed spent, day by day, and the version with its update in one row."
   ]
 }

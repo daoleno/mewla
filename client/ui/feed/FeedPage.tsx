@@ -2,18 +2,17 @@ import { cleanup, effect, fontScale, keymap, lifecycle, platform, reduceMotion, 
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { anchorTop, feedAnchor, feedBlocks, feedLayout, feedSeats, tilesBetween, WORDS, type FeedLayout, type FeedTile } from "../../core/feed/columns";
-import { feedLine, feedRows, feedTalked, readCards, type FeedCard, type FeedLine, type FeedRow, type FeedSaid } from "../../core/feed/feed";
+import { feedCameTo, feedRows, feedTalked, readCards, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
 import { motion } from "../../core/motion/tokens";
 import { pageColumnWidth } from "../../core/web/places";
 import { Composer, composerEdits, createComposerText } from "../chat/Composer";
 import { brainRows } from "../home/Home";
-import { Icon, type IconName } from "../kit/Icon";
+import { Icon, TurningIcon, type IconName } from "../kit/Icon";
 import { density } from "../kit/density";
 import { derived } from "../kit/derived";
 import { EmptyState } from "../kit/kit";
 import { showMenu } from "../kit/Menu";
 import { PRESS, PRESSED } from "../kit/press";
-import { Shimmer } from "../kit/Shimmer";
 import { Toast } from "../kit/Toast";
 import { personHere, personLooks } from "../person";
 import { connection, current } from "../session";
@@ -25,15 +24,11 @@ import { isMacApp } from "../mac/app";
 import { askAgain, feed, feedNotice, feedOn, lessLike, openCard, openSource, readCard, saveCard, sawRound, shareCard, takeBack, tellFeed, tellRead } from "./state";
 import { CardTile, MoreTile, type CardAction } from "./Tile";
 
-/** This near its start the stream is at its top. */
-const TOP = 24;
 /** Most of a card for a second: it was read. */
 const VIEWED = { of: 0.6, ms: 1000 };
 /** Cards are drawn this many screens beyond the one shown, and looked for again every so many points. */
 const AHEAD = 1.25;
 const STEP = 160;
-/** How high the line over the stream stands. */
-const LINE = 44;
 /** Gone this long, a page still open is one opened anew: what was read meanwhile is quiet. */
 const ANEW_MS = 30 * 60_000;
 
@@ -46,7 +41,7 @@ export const cardActions = (card: FeedCard): CardAction[] => [
 ];
 
 /**
- * The Feed (Labs): what the person's own agent found out in the world, as pictures in columns, the newest on top and each day under its
+ * The Feed: what the person's own agent found out in the world, as pictures in columns, the newest on top and each day under its
  * name. An ordinary page of the app, opened at its start by the cat on Brain's message box (ui/home/BoxCat.tsx). A press on a card opens
  * its own page (ui/feed/CardPage.tsx), a long one its few actions; back from it the stream stands where it stood.
  */
@@ -57,9 +52,12 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   const steer = () => steering.set(!untracked(steering));
   /** Asked for new things, until the computer has heard it. */
   const asking = signal(false);
-  /** The pull lets go at once: what it asked for takes minutes, and the line on top tells of it. */
+  /** It looks for new things: the icon in the page's head turns, and nothing else tells of it. */
+  const looking = () => asking() || feed()?.making === true;
+  /** The pull lets go at once: what it asked for takes minutes. */
   const pulled = signal(false);
   const again = () => {
+    if (untracked(looking)) return;
     asking.set(true);
     void askAgain().finally(() => asking.set(false));
   };
@@ -91,34 +89,38 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     if (platform.desktop && props.onTop() && !steering()) keymap.bind("escape", () => props.back(), { when: "always" });
   });
 
-  // What the person asked for shows as it comes while they are at the top. All else waits behind New: nothing moves what they read.
-  const atTop = signal(true);
-  const line = signal<FeedLine | null>(null);
+  // Whatever comes while the page is open waits behind "3 new": nothing moves what is being read. Only a stream that was empty fills
+  // as things come.
   const waiting = signal<ReadonlySet<string>>(new Set());
   /** Rounds that came while the page is open: over the others, which keep their columns. */
   const apart = signal<ReadonlySet<string>>(new Set());
   let known: { cards: ReadonlySet<string>; rounds: ReadonlySet<string> } | null = null;
-  let wanted = false;
+  let filling = false;
   effect(() => {
     const all = feed();
-    const now = feedLine(all, asking());
     const rounds = all?.rounds ?? [];
     const cards = rounds.flatMap((round) => round.cards.map((card) => card.id));
-    const top = atTop();
-    if (asking()) wanted = true;
     untracked(() => {
       const before = known;
-      // It begins to look by itself: nothing under the person moves down for that.
-      if (top && (wanted || !before || !now)) line.set(now);
       // A round still being made when the page opens goes on growing.
       const late = before ? rounds.filter((round) => !before.rounds.has(round.id)) : all?.making ? rounds.slice(0, 1) : [];
       if (late.length) apart.set(new Set([...apart(), ...late.map((round) => round.id)]));
-      const shows = top && (wanted || !before?.cards.size);
-      const fresh = before ? cards.filter((id) => !before.cards.has(id)) : [];
-      const held = shows ? new Set<string>() : new Set([...waiting(), ...fresh].filter((id) => cards.includes(id)));
+      if (before ? !before.cards.size : !cards.length) filling = true;
+      const fresh = before && !filling ? cards.filter((id) => !before.cards.has(id)) : [];
+      const held = new Set([...waiting(), ...fresh].filter((id) => cards.includes(id)));
       if (held.size || waiting().size) waiting.set(held);
+      if (cards.length && !all?.making) filling = false;
       known = all ? { cards: new Set(cards), rounds: new Set(rounds.map((round) => round.id)) } : null;
-      if (all && !all.making && !asking()) wanted = false;
+    });
+  });
+  // What a look came to is said once, where the person saw it look, when it came to nothing.
+  let looked = false;
+  effect(() => {
+    const now = looking();
+    const cameTo = feedCameTo(feed());
+    untracked(() => {
+      if (looked && !now && cameTo && feed()?.rounds.length && props.onTop()) feedNotice.set(cameTo);
+      looked = now;
     });
   });
   const toTop = () => {
@@ -157,9 +159,8 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   /** How far the page has gone, and by steps, for what is drawn. */
   let y = 0;
   const step = signal(0);
-  /** What stands over the cards: the page's head, and the line. */
-  const lined = () => Boolean(line()) && !saved();
-  const over = () => capsuleScrollTop() + (lined() ? LINE : 0);
+  /** What stands over the cards: the page's head. */
+  const over = capsuleScrollTop;
   let seated: (FeedTile | null)[] = [];
   const seats = derived(() => {
     const room = high() || windowSize().height;
@@ -202,7 +203,6 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     personHere();
     y = Math.max(0, to);
     step.set(Math.floor(y / STEP));
-    if (!untracked(saved)) atTop.set(y <= TOP);
     look();
   };
   // A turn or a wider window makes other columns: the card that was on top still is. Saved and back: where it stood.
@@ -241,26 +241,26 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     void showMenu({ title: card.headline, testID: "feed-menu", items: can.map(({ id, label }) => ({ id, label })) }).then((picked) => can.find((one) => one.id === picked)?.run());
   };
 
-  const action = (id: string, icon: IconName, label: string, onPress: () => void) => (
-    <If when={isMacApp()} else={<Button testID={`feed-${id}`} accessibilityLabel={label} onPress={onPress} class="size-11 items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"><Icon name={icon} size={22} tone="ink" /></Button>}>
-      <HeaderAction testID={`feed-${id}`} label={label} icon={icon} onPress={onPress} />
+  const action = (id: string, icon: IconName, label: () => string, onPress: () => void, turning: () => boolean = () => false) => (
+    <If when={isMacApp()} else={<Button testID={`feed-${id}`} accessibilityLabel={label()} onPress={onPress} class="size-11 items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"><TurningIcon name={icon} size={22} tone="ink" turning={turning} /></Button>}>
+      <HeaderAction testID={`feed-${id}`} label={label()} icon={icon} turning={turning} onPress={onPress} />
     </If>
   );
+  const lookLabel = () => (looking() ? "Looking for new things" : "Look again");
   const keep = () => ({ icon: (saved() ? "bookmark-fill" : "bookmark") as IconName, label: saved() ? "All of it" : "Saved", onPress: showSaved });
   return (
     <NavPage testID="feed" title={saved() ? "Saved" : "Feed"} capsuleUnder column="full"
       headerRight={<If when={feed()?.enabled}><View class="flex-row items-center">
-        <If when={platform.desktop && !saved()}>{action("again", "refresh", "Look again", again)}</If>
-        {action("saved", keep().icon, keep().label, keep().onPress)}
-        {action("steer", "options", "More or less of", steer)}
+        <If when={!saved()}>{action("again", "refresh", lookLabel, again, looking)}</If>
+        {action("saved", keep().icon, () => keep().label, keep().onPress)}
+        {action("steer", "options", () => "More or less of", steer)}
       </View></If>}
-      rail={[{ id: "feed-saved", ...keep() }, { id: "feed-steer", icon: "options", label: "More or less of", onPress: steer }]}>
+      rail={[...(saved() ? [] : [{ id: "feed-again", icon: "refresh" as IconName, label: lookLabel(), turning: looking, onPress: again }]), { id: "feed-saved", ...keep() }, { id: "feed-steer", icon: "options", label: "More or less of", onPress: steer }]}>
       <View class="flex-1 bg-background" onLayout={({ bounds }) => { high.set(bounds.size.height); wide.set(bounds.size.width); }}>
         <Scroll testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" ref={(node) => { page = node ?? undefined; }}
           contentStyle={{ flexGrow: 1, paddingTop: capsuleScrollTop(), paddingBottom: 24 + foot() }}
           refreshing={pulled()} onRefresh={saved() || !feed()?.enabled ? undefined : pull} onScroll={({ offset }) => moved(offset.y)} scrollEventThrottle={32}>
           <If when={rows().length} else={<Empty saved={saved()} again={again} />}>
-            <If when={lined()}><TopLine line={() => line()!} again={again} /></If>
             <View testID="feed-stream" style={{ height: layout().height }}>
               <Each of={layout().headings} key={(one) => one.id}>{(one) => <Text role="header" testID="feed-day" class="absolute text-body font-semibold text-foreground" style={{ start: 16, top: one().y, lineHeight: WORDS.heading.line }}>{one().text}</Text>}</Each>
               <Each of={seats()} key={(_, seat) => seat}>{(seat) => <If when={seat()}>{(one) => (
@@ -272,9 +272,9 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
           </If>
         </Scroll>
         <If when={waiting().size > 0 && !saved()}><View class="absolute left-4 right-4 items-center" style={{ top: capsuleScrollTop() + 8, pointerEvents: "box-none" }}>
-          <Button testID="feed-new" accessibilityLabel="New in the Feed, to the top" hitSlop={4} onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 focus-visible:ring-2 focus-visible:ring-ring">
+          <Button testID="feed-new" accessibilityLabel={`${waiting().size} new in the Feed, to the top`} hitSlop={4} onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 focus-visible:ring-2 focus-visible:ring-ring">
             <Icon name="arrow-up" size={16} tone="canvas" />
-            <Text class="text-sub font-semibold text-background">New</Text>
+            <Text class="text-sub font-semibold text-background">{`${waiting().size} new`}</Text>
           </Button>
         </View></If>
         <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + foot(), pointerEvents: "box-none" }}>
@@ -311,17 +311,7 @@ function Empty(props: { saved: boolean; again: () => void }) {
   );
 }
 
-const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" action="Open Labs" onAction={() => openPage({ name: "settings" })} />;
-
-/** One calm line over the stream: it looks, it found nothing new, or what went wrong. */
-function TopLine(props: { line: () => FeedLine; again: () => void }) {
-  return (
-    <View testID="feed-line" accessibilityLiveRegion="polite" class="flex-row items-center justify-center gap-1 px-5" style={{ height: LINE }}>
-      <If when={props.line().state === "looking"} else={<Text class="shrink text-sub text-muted-foreground">{props.line().text}</Text>}><Shimmer text={() => props.line().text} class="text-sub" /></If>
-      <If when={props.line().state === "trouble"}><Button testID="feed-line-again" onPress={props.again} class="min-h-[44px] items-center justify-center px-3 active:opacity-70"><Text class="text-sub font-semibold text-foreground">Try again</Text></Button></If>
-    </View>
-  );
-}
+const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" detail={feed()?.needs || undefined} action="Open Settings" onAction={() => openPage({ name: "settings" })} />;
 
 /** The wishes shown at once, about four and a half, or as many as a low screen has room for: the rest scroll. */
 const SAID_HEIGHT = 244;

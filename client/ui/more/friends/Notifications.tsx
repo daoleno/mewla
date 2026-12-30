@@ -68,7 +68,7 @@ export function Notifications(props: { nav: PageNav; top: () => boolean }) {
               text={draftCount() === 1 ? `${agent()} has a draft waiting for you` : `${agent()} has ${draftCount()} drafts waiting for you`}
               onPress={() => props.nav.push({ name: "friends-drafts" })}
             /></If>
-          <If when={rows()!.length === 0 && draftCount() === 0}><EmptyState icon="bell" title="Nothing yet" detail="Comments, likes and follows show up here." /></If>
+          <If when={rows()!.length === 0 && draftCount() === 0}><EmptyState icon="bell" title="Nothing yet" /></If>
           {rows()!.map((row) => (
             <Line
               testID={`notification-${row.key}`}

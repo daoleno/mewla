@@ -1,6 +1,8 @@
 import { describe, expect, open, test } from "nsh/test";
 import nacl from "../../core/vendor/nacl";
 
+import manifest from "../nsh.json";
+
 const HARNESS = "./testing/Harness.tsx";
 const ACTION = "id:app-update-action";
 const MANIFEST = "https://github.com/daoleno/mewla/releases/latest/download/release-manifest.json";
@@ -78,12 +80,11 @@ function android(latest: string | null, options: { allowed?: boolean; info?: unk
 
 const called = (app: { host: { calls(): { name: string; data: unknown }[] } }, name: string) => app.host.calls().filter((c) => c.name === name);
 
-describe("About update row on the GitHub APK", () => {
+describe("About row on the GitHub APK", () => {
   test("checks at start: up to date, and a tap checks again", async () => {
     const { options } = android("0.3.0");
     const app = await open(HARNESS, options);
     await app.waitFor("text:Up to date");
-    expect(app.texts()).toContain("Check for updates");
     expect(app.texts()).not.toContain("Update pending");
     expect(called(app, "test.fetch")).toHaveLength(2);
   });
@@ -92,21 +93,27 @@ describe("About update row on the GitHub APK", () => {
     const { options } = android(null);
     const app = await open(HARNESS, options);
     await app.waitFor("text:Retry");
-    expect(app.texts()).toContain("Check for updates");
+    expect(app.texts()).toContain("Couldn't check for updates");
+  });
+
+  test("an update to the version it already shows has no arrow", async () => {
+    const app = await open(HARNESS, android(manifest.version).options);
+    await app.waitFor(ACTION);
+    expect(app.texts()).toContain(manifest.version);
+    expect(app.texts().some((t) => t.includes("→"))).toBe(false);
   });
 
   test("Update downloads the signed APK and opens the installer; Install opens it again", async () => {
     const { options } = android("0.3.1");
     const app = await open(HARNESS, options);
-    await app.waitFor("text:Update available");
-    expect(app.texts()).toContain("v0.3.1");
+    await app.waitFor(ACTION);
+    expect(app.texts()).toContain(`${manifest.version} → 0.3.1`);
     expect(app.texts()).toContain("Update pending");
     await app.press(ACTION);
     expect(called(app, "update.download").map((c) => c.data)).toEqual([
       { url: artifact.url, fileName: APK, sha256: "c".repeat(64), size: 1000 },
     ]);
-    await app.waitFor("text:Ready to install");
-    expect(app.texts()).toContain("v0.3.1");
+    await app.waitFor("text:Install");
     expect(app.texts()).toContain("Install");
     expect(called(app, "update.install").map((c) => c.data)).toEqual([{ fileName: APK }]);
     await app.press(ACTION);
@@ -116,7 +123,7 @@ describe("About update row on the GitHub APK", () => {
   test("Allow app installs: Continue opens the settings; back allowed, it installs", async () => {
     const { options, state } = android("0.3.1", { allowed: false });
     const app = await open(HARNESS, options);
-    await app.waitFor("text:Update available");
+    await app.waitFor("text:Update");
     await app.press(ACTION);
     await app.waitFor("text:Allow app installs");
     expect(app.texts()).toContain("Continue");
@@ -130,20 +137,20 @@ describe("About update row on the GitHub APK", () => {
     state.allowed = true;
     await app.setLifecycle("background");
     await app.setLifecycle("active");
-    await app.waitFor("text:Ready to install");
+    await app.waitFor("text:Install");
     expect(called(app, "update.install")).toHaveLength(1);
   });
 
   test("a failed download says Update failed; Retry downloads again", async () => {
     const { options } = android("0.3.1", { downloads: [false, true] });
     const app = await open(HARNESS, options);
-    await app.waitFor("text:Update available");
+    await app.waitFor("text:Update");
     await app.press(ACTION);
     await app.waitFor("text:Update failed");
     expect(app.texts()).toContain("Update pending");
     expect(app.texts()).toContain("Retry");
     await app.press(ACTION);
-    await app.waitFor("text:Ready to install");
+    await app.waitFor("text:Install");
     expect(called(app, "update.download")).toHaveLength(2);
   });
 
@@ -158,25 +165,26 @@ describe("About update row on the GitHub APK", () => {
   });
 });
 
-describe("About update row states", () => {
+describe("About row states", () => {
   const shows = async (state: unknown) => {
     const app = await open(HARNESS, { platform: "android", host: { params: { state }, handlers: { "test.pressed": null } } });
     return app;
   };
 
   test("each state in a few words and its one button", async () => {
+    const next = `${manifest.version} → 0.3.1`;
     const rows: [unknown, string[], string | null][] = [
-      [{ kind: "checking" }, ["Check for updates"], null],
-      [{ kind: "current" }, ["Check for updates", "Up to date"], null],
-      [{ kind: "checkFailed" }, ["Check for updates"], "Retry"],
-      [{ kind: "available", update: artifact }, ["Update available", "v0.3.1"], "Update"],
-      [{ kind: "downloading", update: artifact, progress: 0.426 }, ["Downloading", "42%"], null],
-      [{ kind: "needsPermission", update: artifact, fileName: APK }, ["Allow app installs"], "Continue"],
-      [{ kind: "ready", update: artifact, fileName: APK }, ["Ready to install", "v0.3.1"], "Install"],
-      [{ kind: "failed", update: artifact, message: "x" }, ["Update failed"], "Retry"],
-      [{ kind: "packageDownloading", version: "0.3.2", progress: 0.426 }, ["Downloading", "42%"], null],
-      [{ kind: "packageReady", update: { version: "0.3.2" } }, ["Update ready", "v0.3.2"], "Restart"],
-      [{ kind: "packageRestarting", version: "0.3.2" }, ["Restarting", "v0.3.2"], null],
+      [{ kind: "checking" }, [manifest.version], null],
+      [{ kind: "current" }, [manifest.version, "Up to date"], null],
+      [{ kind: "checkFailed" }, [manifest.version, "Couldn't check for updates"], "Retry"],
+      [{ kind: "available", update: artifact }, [next], "Update"],
+      [{ kind: "downloading", update: artifact, progress: 0.426 }, [next, "42%"], null],
+      [{ kind: "needsPermission", update: artifact, fileName: APK }, [next, "Allow app installs"], "Continue"],
+      [{ kind: "ready", update: artifact, fileName: APK }, [next], "Install"],
+      [{ kind: "failed", update: artifact, message: "x" }, [next, "Update failed"], "Retry"],
+      [{ kind: "packageDownloading", version: "0.3.1", progress: 0.426 }, [next, "42%"], null],
+      [{ kind: "packageReady", update: { version: "0.3.1" } }, [next], "Restart"],
+      [{ kind: "packageRestarting", version: "0.3.1" }, [next], null],
     ];
     for (const [state, texts, action] of rows) {
       const app = await shows(state);
@@ -193,11 +201,11 @@ describe("About update row states", () => {
 
   test("Up to date checks again on a tap; busy and downloading rows don't take one", async () => {
     const current = await shows({ kind: "current" });
-    await current.press("id:app-update");
+    await current.press("id:settings-version");
     expect(current.host.posts()).toHaveLength(1);
     const downloading = await shows({ kind: "downloading", update: artifact, progress: 0.5 });
     // Nothing there hears a press: the step fails or does nothing.
-    await downloading.press("id:app-update").catch(() => {});
+    await downloading.press("id:settings-version").catch(() => {});
     expect(downloading.host.posts()).toHaveLength(0);
   });
 
@@ -209,17 +217,18 @@ describe("About update row states", () => {
     expect(app.texts()).toContain("50%");
     expect(app.texts()).not.toContain("10%");
     await app.host.send("test.state", { kind: "ready", update: artifact, fileName: APK });
-    expect(app.texts()).toContain("Ready to install");
+    expect(app.texts()).toContain("Install");
     expect(app.count(ACTION)).toBe(1);
   });
 
-  test("hidden is no row", async () => {
+  test("a build that cannot update itself has its version alone", async () => {
     const app = await shows({ kind: "hidden" });
     expect(app.count("id:app-update")).toBe(0);
+    expect(app.texts()).toContain(manifest.version);
   });
 });
 
-describe("About update row on iOS", () => {
+describe("About row on iOS", () => {
   const testflight = JSON.stringify({
     schema_version: 1,
     product: "mewla",
@@ -241,8 +250,8 @@ describe("About update row on iOS", () => {
         },
       },
     });
-    await app.waitFor("text:Update available");
-    expect(app.texts()).toContain("v0.3.0");
+    await app.waitFor(ACTION);
+    expect(app.texts()).toContain(`${manifest.version} → 0.3.0`);
     await app.press(ACTION);
     expect(app.openedUrls()).toEqual(["itms-beta://beta.itunes.apple.com/v1/app/6790486999"]);
   });
@@ -261,7 +270,7 @@ describe("About update row on iOS", () => {
   });
 });
 
-describe("About update row on the Play build", () => {
+describe("About row on the Play build", () => {
   const play = { distribution: "play-store", appId: "ai.mewla", version: "0.4.60", build: "46099" };
 
   /** The Play host: what Play says now, and what a started update says at once (the person's answer to Play's dialog). */
@@ -283,19 +292,18 @@ describe("About update row on the Play build", () => {
     };
   }
 
-  test("Play's update lights the row; Update, the download's progress, then Restart to update — and only that button restarts", async () => {
+  test("Play's update lights the row; Update, the download's progress, then Restart — and only that button restarts", async () => {
     const { options } = playHost({ status: "available", versionCode: 46199 });
     const app = await open(HARNESS, options);
-    await app.waitFor("text:Update available");
-    expect(app.texts()).toContain("v0.4.61");
+    await app.waitFor(ACTION);
+    expect(app.texts()).toContain(`${manifest.version} → 0.4.61`);
     expect(app.texts()).toContain("Update pending");
     await app.press(ACTION);
     expect(called(app, "update.play.start")).toHaveLength(1);
-    await app.waitFor("text:Downloading");
-    await app.host.send("update.play", { status: "downloading", versionCode: 46199, received: 40, total: 100 });
+        await app.host.send("update.play", { status: "downloading", versionCode: 46199, received: 40, total: 100 });
     await app.waitFor("text:40%");
     await app.host.send("update.play", { status: "downloaded", versionCode: 46199 });
-    await app.waitFor("text:Restart to update");
+    await app.waitFor("text:Restart");
     expect(called(app, "update.play.complete")).toHaveLength(0);
     await app.press(ACTION);
     await app.waitUntil(() => called(app, "update.play.complete").length === 1);

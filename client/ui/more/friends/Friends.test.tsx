@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { answering, pressWhenEnabled } from "../../testing/fixtures";
+import { answering, paired, phoneHost, pressWhenEnabled } from "../../testing/fixtures";
 import { RULES_KEY, RULES_URL, RULES_VERSION } from "./rules";
 
 const HARNESS = "./testing/Harness.tsx";
@@ -86,7 +86,7 @@ describe("Friends in Labs", () => {
     const enable = c.ops.find((op) => op.op === "enable")!;
     expect([enable.agent_name, enable.pet_id]).toEqual(["Bit", "p13"]);
     expect(app.texts()).toContain("@me");
-    expect(app.texts()).toContain("Signed in as me@example.com");
+    expect(app.texts()).toContain("me@example.com");
   });
 
   test("turning it on asks to agree to the community rules first: Not now keeps it off, Agree turns it on and is kept", async () => {
@@ -132,7 +132,7 @@ describe("Friends in Labs", () => {
     expect(c.ops.some((op) => op.op === "auto_post")).toBe(false);
     app.onDialog(() => "Turn on");
     await answering(app, () => app.press("id:friends-auto-post"));
-    await app.waitFor("text:Up to 3 a day");
+    await app.waitFor("text:≤ 3 a day");
     expect(c.ops.find((op) => op.op === "auto_post")).toMatchObject({ enabled: true });
     await app.waitFor("id:friends-auto-media");
   });
@@ -252,7 +252,7 @@ describe("a draft", () => {
     expect(app.enabled("id:draft-post-d1")).toBe(false);
     await app.clear("id:draft-text-d1");
     await app.type("id:draft-text-d1", "Fixed it.");
-    await app.waitFor("text:Checked: no private names or keys", { timeout: 4000 });
+    await app.waitFor("text:No private names or keys", { timeout: 4000 });
     await pressWhenEnabled(app, "id:draft-post-d1");
     await app.waitFor("id:friends-post-text");
     expect(c.ops.find((op) => op.op === "post_draft")).toEqual({ op: "post_draft", draft_id: "d1", text: "Fixed it.", reviewed: ["a.jpg"] });
@@ -343,7 +343,7 @@ describe("a person", () => {
       return { status: 404 };
     }, { name: "friends-person", id: "u-me" });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("text:What Brain posts for you shows up here.");
+    await app.waitFor("text:No posts yet");
     await app.press("id:friends-open-blocked");
     await app.waitFor("text:@kim");
     await app.press("id:unblock-u-kim");
@@ -725,12 +725,30 @@ describe("what auto-post shares", () => {
     const c = computer(on({ prompt, prompt_custom: true }), () => undefined, { name: "settings-friends" });
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:friends-prompt");
-    expect(app.texts()).toContain("Tuned through Brain");
+    expect(app.texts()).toContain("Yours");
     await app.press("id:friends-prompt");
     await app.waitFor("id:friends-prompt-page");
     await app.waitFor("id:friends-prompt-text");
     expect(app.shows("text:Write in Chinese.")).toBe(true);
+    // How to change it is a way there, not a line about it.
+    expect(app.shows("id:friends-prompt-ask")).toBe(false); // This harness has no Brain chat to write in.
+    expect(app.texts().some((t) => t.startsWith("Tell Brain"))).toBe(false);
   });
+
+  test("Ask Brain starts the message in Brain's chat, for the person to finish", async () => {
+    const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me/w", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
+    const app = await open("../../FakeDaemonApp.tsx", {
+      platform: "web", width: 390, height: 844, storage: { ...paired, ...AGREED },
+      host: phoneHost({ brain: { chat_thread_id: "t-now", host_worker } }, { "web.initialPath": () => ({ path: "/settings/friends", state: null }), "app.info": () => null }),
+      network: { "GET http://127.0.0.1:1/friends": { body: on({ prompt: "Share what was made.", prompt_custom: false }) } },
+    });
+    await app.waitFor("id:friends-prompt", { timeout: 10_000 });
+    await app.press("id:friends-prompt");
+    await app.waitFor("id:friends-prompt-ask");
+    await app.press("id:friends-prompt-ask");
+    await app.waitFor("id:composer");
+    await app.waitUntil(() => (app.value("id:composer") ?? "").startsWith("What you share on Friends:"), { timeout: 8_000 });
+  }, 30_000);
 
   test("an older computer that sends no prompt shows no row", async () => {
     const c = computer(on(), () => undefined, { name: "settings-friends" });
@@ -783,7 +801,7 @@ describe("Friends settings", () => {
     await app.waitFor("id:friends-auto-post");
     app.onDialog(() => "Keep asking me");
     await answering(app, () => app.press("id:friends-auto-post"));
-    expect(app.shows("text:Up to 3 a day")).toBe(false);
+    expect(app.shows("text:≤ 3 a day")).toBe(false);
     expect(app.shows("id:friends-auto-media")).toBe(false);
     app.onDialog(() => "Delete account");
     await answering(app, () => app.press("id:friends-delete"));

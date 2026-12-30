@@ -309,11 +309,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   holdsApp(renaming);
   // The Work this Session runs, and the Calendar run that started it.
   const link = computed(() => (worker() ? workLinkOf(worker()!) : null));
-  const title = computed(() => {
+  const titled = (alias?: string) => {
     if (props.brain) return "Brain";
     const w = shownWorker();
-    return w ? sessionRowModel(w, { alias: aliasOf(props.workerId), workTitle: link()?.workTitle, calendarLabel: link()?.calendarLabel }).title : hint.name || "Session";
-  });
+    return w ? sessionRowModel(w, { alias, workTitle: link()?.workTitle, calendarLabel: link()?.calendarLabel }).title : hint.name || "Session";
+  };
+  const title = computed(() => titled(aliasOf(props.workerId)));
   const openCalendarOrigin = () => {
     const id = untracked(link)?.calendarItemId;
     if (!id) return;
@@ -967,8 +968,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       <AppSheet open={renaming()} onOpenChange={({ open }) => renaming.set(open)} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <View class="gap-3 pb-6">
           <Text class="text-body font-semibold">Rename</Text>
-          <Text class="text-sub text-muted-foreground">A name for this Session on this phone. Empty uses its own name.</Text>
-          <Input testID="rename-input" value={renameValue()} placeholder={title()} onChange={({ value }) => renameValue.set(value)}
+          <Input testID="rename-input" value={renameValue()} placeholder={titled() /* its own name: what an empty field gives it */} onChange={({ value }) => renameValue.set(value)}
             class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-body" />
           <View class="flex-row justify-end gap-4">
             <Button onPress={() => renaming.set(false)}><Text class="text-body text-muted-foreground">Cancel</Text></Button>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withRead, type Feed, type FeedRow } from "./feed";
+import { feedADay, feedCameTo, feedNew, feedResult, feedReveal, feedRows, feedRowValue, feedSource, feedSpent, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withHour, withRead, type Feed, type FeedRow } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; cards: object[] };
@@ -16,14 +16,24 @@ describe("the feed", () => {
     const now = readFeed({ enabled: true, trouble: 3, rounds: [{ id: "r1", made_at: "x", cards: [card("a"), card("b", { url: "" }), null] }, { id: "r2", cards: [] }, "no"], said: [{ at: "t", text: "Less sport" }, {}] });
     expect(now.rounds.map((round) => ids(round.cards))).toEqual([["a"]]);
     expect([now.trouble, now.said.length, now.making]).toEqual(["", 1, false]);
-    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", rounds: [], said: [], cost: null });
+    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", needs: "", rounds: [], said: [], cost: null, hours: [] });
   });
 
-  test("what it cost is the last round's, the last 7 days' and the last 30's, with a plus when a step had no price", () => {
-    const line = (cost: object) => feedCostLine(readFeed({ enabled: true, cost }).cost!);
-    expect(line({ last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 })).toBe("Last $0.47 · Week $6.10 · Month $12.30");
-    expect(line({ last_usd: 0.2, days7_usd: 40, days30_usd: 1234.5, more: true })).toBe("Last $0.20+ · Week $40.00+ · Month $1,234.50+");
-    expect(readFeed({ enabled: true, cost: null }).cost).toBeNull();
+  test("what it took is the sum of its seven days, ≈ when a step had no price; the thirty only when they are more", () => {
+    const by_day = [["2030-03-01", 0], ["2030-03-02", 1.2], ["2030-03-03", 0.8]].map(([day, usd]) => ({ day, usd }));
+    const now = (cost: object) => readFeed({ enabled: true, cost });
+    expect(feedSpent(now({ days7_usd: 2.5, days30_usd: 2, by_day }).cost)).toEqual({ usd: 2, week: "$2.00", month: "", days: by_day.slice(1) as never });
+    expect(feedSpent(now({ days30_usd: 1234.5, more: true, by_day }).cost)).toMatchObject({ week: "≈ $2.00", month: "≈ $1,234.50" });
+    // An older computer says no days: the figure is its own, without a picture.
+    expect(feedSpent(now({ days7_usd: 6.1, days30_usd: 6.1 }).cost)).toEqual({ usd: 6.1, week: "$6.10", month: "", days: [] });
+    expect([feedSpent(null), feedSpent(now({ by_day: [{ day: "2030-03-01", usd: 0 }] }).cost)]).toEqual([null, null]);
+    expect([feedRowValue(now({ days7_usd: 6.1, days30_usd: 9 }), true), feedRowValue(now({ days30_usd: 9 }), true), feedRowValue(now({ days7_usd: 6.1 }), false), feedRowValue(null, true)]).toEqual(["$6.10 this week", "On", "Off", "On"]);
+  });
+
+  test("a day costs what the rounds that are on take; an older computer's is as measured", () => {
+    const now = readFeed({ enabled: true, hours: [{ hour: "morning", at: "07:30", on: true, usd: 0.7 }, { hour: "noon", at: "12:00", on: true, usd: 0.4 }, { hour: "midnight", at: "00:00", on: true, usd: 9 }] });
+    expect(now.hours.map((one) => one.hour)).toEqual(["morning", "noon"]);
+    expect([feedADay(now.hours), feedADay(withHour(now, "noon", false).hours), feedADay(withHour(withHour(now, "noon", false), "morning", false).hours), feedADay([])]).toEqual(["≈ $1.10", "≈ $0.70", "$0.00", "≈ $1.50"]);
   });
 
   test("one card after another, the newest on top: neither the order the computer sends nor what was read moves one", () => {
@@ -46,21 +56,29 @@ describe("the feed", () => {
     expect([filmLength(5), filmLength(83), filmLength(3723)]).toEqual(["0:05", "1:23", "1:02:03"]);
   });
 
-  test("one line on top says what the computer is about, and what waits stands nowhere yet", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b")] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
-    const line = feedLine(feed(rounds, { making: true }));
-    expect(told(feedRows(feed(rounds), { line }))).toEqual(["line", "a", "b", "c"]);
-    expect(told(feedRows(feed(rounds), { line, saved: true }))).toEqual([]);
+  test("what waits stands nowhere yet; Saved holds only what is kept", () => {
+    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b", { saved: true })] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
+    expect(told(feedRows(feed(rounds)))).toEqual(["a", "b", "c"]);
     expect(told(feedRows(feed(rounds), { waiting: new Set(["b"]) }))).toEqual(["a", "c"]);
+    expect(told(feedRows(feed(rounds), { saved: true, waiting: new Set(["b"]) }))).toEqual(["b"]);
   });
 
-  test("the line: it looks, it found nothing, why it could not; else none", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a")] }];
-    const state = (more: object, asking = false) => feedLine(feed(rounds, more), asking)?.state;
-    expect([state({}), state({}, true), state({ making: true, trouble: "No." }), state({ empty: true }), state({ trouble: "No." })]).toEqual([undefined, "looking", "looking", "nothing", "trouble"]);
-    expect(feedLine(feed(rounds, { trouble: "No." }))?.text).toBe("No.");
-    // Without a card the middle of the page says it.
-    expect([feedLine(feed([], { trouble: "No." })), feedLine(feed([], { empty: true })), feedLine(null, true), feedLine({ ...feed(rounds, { making: true }), enabled: false })]).toEqual([null, null, null, null]);
+  test("a feed the computer lacks something for is off, and says what", () => {
+    expect([readFeed({ enabled: false, needs: "It needs Claude Code." }), readFeed({ enabled: true, needs: "It needs Claude Code." })].map(({ enabled, needs }) => [enabled, needs])).toEqual([[false, "It needs Claude Code."], [true, ""]]);
+  });
+
+  test("what a look came to is said only when it came to nothing", () => {
+    expect([feedCameTo(feed([])), feedCameTo(feed([], { empty: true })), feedCameTo(feed([], { trouble: "No.", empty: true })), feedCameTo(null)]).toEqual(["", "Nothing new", "No.", ""]);
+  });
+
+  test("a picture's look and a cover's words are taken as the computer gives them, and left out when they are no such thing", () => {
+    const one = readFeed({ enabled: true, rounds: [{ id: "r", made_at: "2030-03-05", cards: [
+      card("a", { cover: { lines: [" The kettle ", "", "that waits"], stress: "waits", emoji: "🫖", subject: "life" }, pictures: [{ path: "/a", width: 9, height: 9, look: { x: 0.2, y: 3, shape: 1.16, ground: "#FFFFFF" } }, { path: "/b", width: 9, height: 9, look: { kind: "words", x: 0.5, y: 0.5, shape: 1, ground: "red" } }] }),
+      card("b", { cover: { lines: [] }, pictures: [{ path: "/c", width: 9, height: 9, look: "none" }] }),
+    ] }] }).rounds[0]!.cards;
+    expect(one[0]!.cover).toEqual({ lines: ["The kettle", "that waits"], stress: "waits", emoji: "🫖", subject: "life" });
+    expect(one[0]!.pictures.map((picture) => picture.look)).toEqual([{ kind: "cut", x: 0.2, y: 1, shape: 1.16, ground: "#FFFFFF" }, { kind: "words", x: 0.5, y: 0.5, shape: 1, ground: "" }]);
+    expect([one[1]!.cover, one[1]!.pictures[0]!.look]).toEqual([null, null]);
   });
 
   test("a scheduled action's result is on top under its name", () => {

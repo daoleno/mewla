@@ -40,8 +40,8 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.waitFor("id:computer-detail");
     expect(app.texts()).toContain("ID 111111 · Online");
     // What the computer in use does with it, and what pairing this app gives.
-    expect(app.texts()).toContain("Brain on Desk can run Workers here");
-    expect(app.texts()).toContain("To use it directly: its terminals and screen");
+    expect(app.texts()).toContain("Workers from Desk");
+    expect(app.texts()).toContain("Pair with this app");
     // Not paired with this app: no switch here, the way to one is pairing.
     expect(app.shows("id:computer-detail-switch")).toBe(false);
     expect(app.shows("id:computer-detail-pair")).toBe(true);
@@ -68,7 +68,7 @@ describe("Computers the current one uses that this app is not paired with", () =
     expect(app.texts()).toContain("It no longer lets Desk run Workers here");
     // What this app can do first (pair it here, where its settings hold the Allow); the command after, for its terminal.
     const texts = app.texts();
-    expect(texts.indexOf("Pair Lab-Mini with this app to allow it from here, or allow it in Mewla on Lab-Mini.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(texts.indexOf("Pair")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
     expect(app.shows("id:computer-detail-refused-pair")).toBe(true);
     expect(app.shows("id:computer-detail-via")).toBe(false);
     // It leads the page, above its load; its Pair is the one way to pair on it.
@@ -95,7 +95,7 @@ describe("Computers the current one uses that this app is not paired with", () =
     expect(texts.some((t) => t.includes("Pair with this app") || t.includes("Pair it with this app"))).toBe(false);
     expect(app.shows("id:computer-detail-pair")).toBe(false);
     expect(app.shows("id:computer-detail-direct")).toBe(true);
-    expect(texts).toContain("Its terminals and screen: in Mewla on Lab-Mini");
+    expect(texts).toContain("Mewla on Lab-Mini");
   }, 20_000);
 
   test("refused by one this app is paired with too: Open, its Permissions where the switch is, comes before the command", async () => {

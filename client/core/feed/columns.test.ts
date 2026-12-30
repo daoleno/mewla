@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { anchorTop, COLUMNS, feedAnchor, feedBlocks, feedColumns, feedDay, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock, type FeedTile } from "./columns";
+import { anchorTop, COLUMNS, facePosition, feedAnchor, feedBlocks, feedColumns, feedDay, feedFace, feedGallery, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock, type FeedTile } from "./columns";
 import { feedRows, readFeed, type FeedCard } from "./feed";
 
-const card = (id: string, more: Partial<FeedCard> = {}): FeedCard => ({ id, headline: `A kettle that rests at any degree, number ${id}`, why: "The maker gives a price for the first time.", url: "https://example.com", source: "example.com", published: "", pictures: [], film: null, read: false, saved: false, from: "", less: false, ...more });
+const card = (id: string, more: Partial<FeedCard> = {}): FeedCard => ({ id, headline: `A kettle that rests at any degree, number ${id}`, why: "The maker gives a price for the first time.", cover: null, url: "https://example.com", source: "example.com", published: "", pictures: [], film: null, read: false, saved: false, from: "", less: false, ...more });
 /** Sizes as pages have them, the same each run. */
 const sizes = [[1200, 630], [1000, 562], [800, 800], [600, 1100], [1280, 380], [900, 1200]] as const;
-const many = (name: string, count: number) => Array.from({ length: count }, (_, i) => card(`${name}${i}`, i % 4 === 3 ? {} : { pictures: [{ path: `/${name}${i}`, width: sizes[(i * 5) % 6]![0], height: sizes[(i * 5) % 6]![1] }] }));
+const many = (name: string, count: number) => Array.from({ length: count }, (_, i) => card(`${name}${i}`, i % 4 === 3 ? {} : { pictures: [{ path: `/${name}${i}`, width: sizes[(i * 5) % 6]![0], height: sizes[(i * 5) % 6]![1], look: null }] }));
 const block = (id: string, cards: FeedCard[], heading = id): FeedBlock => ({ id, heading, rows: cards.map((one) => ({ kind: "card", id: one.id, round: id, at: "", card: one, read: false })) });
 const at = (layout: ReturnType<typeof feedLayout>) => Object.fromEntries(layout.tiles.map(({ id, x, y, width, height }) => [id, [x, y, width, height]]));
 
@@ -19,8 +19,10 @@ describe("the Feed's columns", () => {
   test("from top to bottom is from new to old, and no two cards touch", () => {
     for (const width of [320, 390, 820, 1400]) {
       const layout = feedLayout([block("a", many("a", 23)), block("b", many("b", 9))], width);
-      expect(layout.tiles.map((one) => one.id)).toEqual([...many("a", 23), ...many("b", 9)].map((one) => one.id));
-      layout.tiles.reduce((before, one) => { expect(one.y).toBeGreaterThanOrEqual(before.y); return one; });
+      const order = [...many("a", 23), ...many("b", 9)].map((one) => one.id);
+      expect(layout.tiles.map((one) => one.id).sort()).toEqual([...order].sort());
+      // Only a picture may step in before a cover of words, by three places at most.
+      layout.tiles.forEach((one, i) => expect(Math.abs(order.indexOf(one.id) - i)).toBeLessThanOrEqual(3));
       for (const one of layout.tiles) {
         expect(one.x >= COLUMNS.side && one.x + one.width <= width - COLUMNS.side + 0.01 && one.y + one.height <= layout.height).toBe(true);
         for (const other of layout.tiles) if (other !== one && other.x === one.x && other.y >= one.y) expect(other.y).toBeGreaterThanOrEqual(one.y + one.height + COLUMNS.gap);
@@ -44,8 +46,42 @@ describe("the Feed's columns", () => {
     expect(at(after).n0).toEqual(at(before).n0);
   });
 
-  test("a picture keeps its shape; only one taller than 3:4 or wider than 2:1 is trimmed", () => {
-    expect([[1200, 630], [900, 1200], [600, 1100], [1280, 380]].map(([width, height]) => Number(feedShape({ path: "", width: width!, height: height! }).toFixed(2)))).toEqual([1.9, 0.75, 0.75, 2]);
+  const look = (more: object = {}) => ({ kind: "cut" as const, x: 0.5, y: 0.5, shape: 1, ground: "#ffffff", ...more });
+  const picture = (width: number, height: number, seen: ReturnType<typeof look> | null = null) => ({ path: `/${width}`, width, height, look: seen });
+
+  test("a cover is between 3:4 and 4:3, in the shape the computer saw when it looked", () => {
+    expect([[1200, 630], [900, 1200], [600, 1100], [800, 800]].map(([width, height]) => Number(feedShape(picture(width!, height!)).toFixed(2)))).toEqual([1.33, 0.75, 0.75, 1]);
+    expect([feedShape(picture(1200, 630, look({ shape: 1.16 }))), feedShape(picture(600, 1100, look({ shape: 0.4 })))]).toEqual([1.16, 0.75]);
+  });
+
+  test("what matters in a picture is in the middle of its cover, or as near as the edges allow", () => {
+    const at = (x: number, y: number, width: number, height: number, shape: number) => facePosition(picture(width, height, look({ x, y })), shape);
+    // Half of the width stays: 0.25 to 0.75 of it can be the middle.
+    expect([at(0.5, 0.5, 2000, 1000, 1), at(0.25, 0.5, 2000, 1000, 1), at(0.1, 0.5, 2000, 1000, 1), at(0.9, 0.5, 2000, 1000, 1), at(0.4, 0.5, 2000, 1000, 1)]).toEqual(["50% 50%", "0% 50%", "0% 50%", "100% 50%", "30% 50%"]);
+    expect(at(0.5, 0.2, 1000, 2000, 1)).toBe("50% 0%");
+    expect(facePosition(picture(2000, 1000), 1)).toBe("50% 50%");
+  });
+
+  test("a page of text is no cover: the next picture is, or the card's words; its page shows them all", () => {
+    const [words, seen] = [picture(1200, 630, look({ kind: "words" })), picture(800, 800, look())];
+    const both = card("a", { pictures: [words, seen] });
+    expect([feedFace(both), feedGallery(both)]).toEqual([seen, [seen, words]]);
+    const only = card("b", { pictures: [words] });
+    expect([feedFace(only), feedGallery(only)]).toEqual([null, [words]]);
+    expect(feedLayout([block("a", [both, only])], 390).tiles.map((one) => Boolean(one.cover))).toEqual([false, true]);
+  });
+
+  test("covers of words stand apart where pictures can come between them, and none looks like the two before it", () => {
+    const mixed = Array.from({ length: 60 }, (_, i) => card(`m${i}`, (i * 7) % 5 < 2 ? {} : { pictures: [picture(sizes[(i * 5) % 6]![0], sizes[(i * 5) % 6]![1])] }));
+    for (const width of [390, 820]) {
+      const { tiles } = feedLayout([block("m", mixed)], width);
+      const covers = tiles.filter((one) => one.cover);
+      covers.forEach((one, i) => { if (i) expect(covers.slice(Math.max(0, i - 2), i).map((other) => other.cover!.design)).not.toContain(one.cover!.design); });
+      const under = covers.filter((one) => tiles.some((other) => other.cover && other.x === one.x && other.y < one.y && one.y - (other.y + other.height) <= COLUMNS.gap));
+      expect(under.length).toBeLessThanOrEqual(1);
+    }
+    // With nothing but words they stand under one another all the same, and none is lost.
+    expect(feedLayout([block("w", Array.from({ length: 9 }, (_, i) => card(`w${i}`)))], 390).tiles.length).toBe(9);
   });
 
   test("what is asked for less, read or kept keeps its place and size", () => {
@@ -54,17 +90,15 @@ describe("the Feed's columns", () => {
     expect(at(feedLayout([block("a", changed)], 390))).toEqual(at(feedLayout([block("a", cards)], 390)));
   });
 
-  test("a headline stands whole, and a card has room for it and no line besides", () => {
-    const long = card("long", { headline: "A kettle that rests at any degree you set and holds it for the hour, with the price", why: "You asked last week for one that stops at eighty degrees. This one holds the temperature for an hour, the maker names a price for the first time, and the first ones go out in the spring of next year." });
-    const picture = { pictures: [{ path: "/a", width: 1200, height: 630 }] };
+  test("a title takes the lines it needs, two at most, and the card has room for them and no line besides", () => {
+    const { pad, over, under, line } = WORDS.title;
     for (const width of [320, 390, 1180]) {
-      const [seen, cover] = feedLayout([block("a", [{ ...long, ...picture }, long])], width).tiles as [FeedTile, FeedTile];
-      const room = seen.width - 2 * WORDS.pad;
-      expect([seen.title, seen.height]).toEqual([textLines(long.headline, 15, room), seen.face + 2 * WORDS.pad + seen.title * 20]);
-      expect([cover.title, cover.height]).toEqual([textLines(long.headline, 20, cover.width - 2 * WORDS.cover.pad), cover.face]);
+      for (const headline of ["A kettle", "A kettle that rests at any degree you set and holds it for the hour, with the price"]) {
+        const one = feedLayout([block("a", [card("long", { headline, pictures: [picture(1200, 630)] })])], width).tiles[0]!;
+        expect(one.title).toBe(Math.min(2, textLines(headline, 15, one.width - 2 * pad)));
+        expect(one.height).toBe(one.face + over + under + one.title * line);
+      }
     }
-    // Only a text far over that is cut.
-    expect(feedLayout([block("a", [card("endless", { headline: "word ".repeat(900) })])], 390).tiles[0]!.title).toBe(WORDS.cover.most);
   });
 
   test("words take the lines they need: whole words, wide characters anywhere, a closing mark never first", () => {

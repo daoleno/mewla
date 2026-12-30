@@ -112,7 +112,7 @@ export function FlashLine() {
 export function Current(props: { review: GitReview; class?: string; children: () => JSX.Element }) {
   return (
     <View class={props.class}>
-      <If when={props.review.current()} else={<EmptyState testID="git-elsewhere" icon="server" title="Not on the current computer" detail="Switch back to the computer this Session runs on." />}>{untracked(props.children)}</If>
+      <If when={props.review.current()} else={<EmptyState testID="git-elsewhere" icon="server" title="On another computer" />}>{untracked(props.children)}</If>
     </View>
   );
 }

@@ -4,7 +4,10 @@ import { color, withAlpha } from "../kit/colors";
 import { Icon, type IconName } from "../kit/Icon";
 import { ProgressHalo } from "../kit/ProgressHalo";
 import { MarkView } from "../kit/RowTile";
+import { fitCover, type Design } from "../../core/feed/cover";
+import type { FeedCover } from "../../core/feed/feed";
 import { LYING_CANVAS } from "../../core/pets/lying";
+import { Cover } from "../feed/Cover";
 import { LYING_ART } from "../pets/lying";
 import { PetSprite } from "../pets/PetSprite";
 import { pet } from "../pets/pets";
@@ -1906,12 +1909,16 @@ function FeedCards() {
   const page = loop([{ offset: 0, translateX: 262 }, { offset: 0.2, translateX: 262 }, { offset: 0.28, translateX: 0 }, { offset: 0.94, translateX: 0 }, { offset: 1, translateX: 262 }]);
   const stream = loop([{ offset: 0, translateY: 0 }, { offset: 0.38, translateY: 0 }, { offset: 0.5, translateY: -46 }, { offset: 0.95, translateY: -46 }, { offset: 1, translateY: 0 }]);
   const opened = loop([{ offset: 0, opacity: 0, scale: 0.5 }, { offset: 0.64, opacity: 0, scale: 0.5 }, { offset: 0.71, opacity: 1, scale: 1 }, { offset: 0.94, opacity: 1, scale: 1 }, { offset: 1, opacity: 0, scale: 1 }]);
-  const card = (icon: IconName, high: number, headline: string) => (
+  const card = (cover: JSX.Element, high: number, headline: string) => (
     <View class="overflow-hidden rounded-md bg-card">
-      <View class="items-center justify-center bg-tile" style={{ height: high }}><Icon name={icon} size={18} tone="soft" /></View>
-      <View class="gap-0.5 p-1.5"><Text class="text-[9px] font-semibold text-foreground line-clamp-2">{headline}</Text></View>
+      <View class="items-center justify-center bg-tile" style={{ height: high }}>{cover}</View>
+      <View class="gap-0.5 p-1.5"><Text class="text-[9px] text-foreground line-clamp-2">{headline}</Text></View>
     </View>
   );
+  const picture = (icon: IconName) => <Icon name={icon} size={18} tone="soft" />;
+  const words = (cover: FeedCover, design: Design, wide: number, high: number) => <Cover cover={() => cover} fit={() => ({ ...fitCover(cover, design, wide), height: high })} />;
+  const kettle: FeedCover = { lines: ["The kettle", "that waits", "at 80°"], stress: "80°", emoji: "", subject: "life" };
+  const train: FeedCover = { lines: ["The night train", "is back"], stress: "is back", emoji: "", subject: "place" };
   return (
     <View class="relative h-[136px] w-[256px] overflow-hidden">
       <View class="absolute bottom-3 left-3 right-3 h-[38px] flex-row items-center rounded-full border border-border bg-card px-3.5"><Text class="text-[11px] text-faint">Tell Brain</Text></View>
@@ -1921,17 +1928,17 @@ function FeedCards() {
       <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
         <View class="flex-row justify-center gap-1.5 pt-1.5" style={stream}>
           <View class="w-[92px] gap-1.5">
-            {card("calendar", 50, "The night train runs again")}
-            {card("map", 74, "A quiet hour at the museum")}
+            {card(words(train, "tint", 92, 58), 58, "The night train runs again")}
+            {card(picture("map"), 74, "A quiet hour at the museum")}
           </View>
           <View class="w-[92px] gap-1.5">
-            {card("bulb", 78, "A kettle that stops at 80 °C")}
-            {card("book", 46, "A sketchbook from one sheet")}
+            {card(words(kettle, "tint", 92, 78), 78, "A kettle that stops at 80 °C")}
+            {card(picture("book"), 46, "A sketchbook from one sheet")}
           </View>
         </View>
         <Press at={0.6} style={{ right: 70, top: 34 }} />
         <View class="absolute inset-x-[34px] bottom-0 top-1.5 overflow-hidden rounded-md bg-card" style={opened}>
-          <View class="h-[74px] items-center justify-center bg-tile"><Icon name="bulb" size={28} tone="soft" /></View>
+          <View class="h-[74px]">{words({ ...kettle, lines: ["The kettle that", "waits at 80°"] }, "tint", 186, 74)}</View>
           <View class="gap-0.5 p-2"><Text class="text-[11px] font-semibold text-foreground">A kettle that stops at 80 °C</Text><Text class="text-[8px] text-muted-foreground">kitchen.example.com</Text></View>
         </View>
       </View>

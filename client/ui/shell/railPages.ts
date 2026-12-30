@@ -9,6 +9,8 @@ export type RailAction = {
   tone?: "warning";
   label: string;
   onPress: () => void;
+  /** What it asked for is under way: the glyph turns. */
+  turning?: () => boolean;
   /** Shown only while this holds (Stop while a turn runs, Git only in a repository). */
   shown?: () => boolean;
   /** Stays in place at 40 % and does nothing (a download that can't start). */
@@ -20,7 +22,7 @@ export type RailAction = {
   transient?: boolean;
 };
 
-export type RailPressable = { id: string; label: string; icon?: IconName; tone?: "warning"; onPress: () => void; disabled?: () => boolean; ref?: (node: ViewRef) => void };
+export type RailPressable = { id: string; label: string; icon?: IconName; tone?: "warning"; onPress: () => void; turning?: () => boolean; disabled?: () => boolean; ref?: (node: ViewRef) => void };
 
 /**
  * The pages in the stack, oldest first, each with its rail controls: a page joins as it is made and leaves as it

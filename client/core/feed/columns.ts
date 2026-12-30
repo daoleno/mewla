@@ -1,3 +1,4 @@
+import { coverOf, designOf, em, fitCover, type CoverFit, type Design } from "./cover";
 import type { FeedCard, FeedPicture, FeedRow } from "./feed";
 
 /**
@@ -8,16 +9,12 @@ import type { FeedCard, FeedPicture, FeedRow } from "./feed";
  */
 
 /** Points at the default text size. `ideal`: the width a card reads well at; `least`: the narrowest, for text at its default size. */
-export const COLUMNS = { side: 6, gap: 6, ideal: 232, least: 138, most: 6 } as const;
-/** A picture keeps its own shape between these, width by height; only a taller or a wider one is trimmed to them. */
-export const SHAPES = { tall: 3 / 4, wide: 2 } as const;
+export const COLUMNS = { side: 5, gap: 5, ideal: 232, least: 138, most: 6 } as const;
+/** What a cover's shape stays between, width by height: from upright to a little wide. */
+export const SHAPES = { tall: 3 / 4, wide: 4 / 3 } as const;
 /** The words' sizes and lines: the classes in ui/feed/Tile.tsx draw them so. */
 export const WORDS = {
-  pad: 10,
-  // `most` is for a text far over what the writer keeps to (daemon/feed/writer.md); what it writes stands whole.
-  title: { size: 15, line: 20, most: 10 },
-  /** A card without a picture: its headline is the cover, clear of the marks in its corner by `over`, and high enough for a card taken away (`least`). */
-  cover: { size: 20, line: 26, most: 14, pad: 14, over: 22, least: 72 },
+  title: { size: 15, line: 21, most: 2, pad: 10, over: 8, under: 10 },
   heading: { line: 24, over: 14, under: 8 },
 } as const;
 
@@ -28,23 +25,28 @@ export function feedColumns(width: number, scale = 1): number {
   return count;
 }
 
-/** The shape a picture is drawn in, width by height. */
-export const feedShape = (picture: FeedPicture): number => Math.min(SHAPES.wide, Math.max(SHAPES.tall, picture.width / picture.height));
+/** The shape a picture's cover has, width by height. */
+export const feedShape = (picture: FeedPicture): number => Math.min(SHAPES.wide, Math.max(SHAPES.tall, picture.look?.shape ?? picture.width / picture.height));
 
-/** What a card shows first: its video's still, else its first picture. */
-export const feedFace = (card: FeedCard): FeedPicture | null => card.film?.still ?? card.pictures[0] ?? null;
-
-const FULL = /[\u1100-\u115F\u2E80-\u303E\u3041-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]|[\uD83C-\uDBFF]/;
-/** A character's width in its text's size, on the generous side of the system fonts: too few lines would cut words, one too many only leaves a gap. */
-function em(char: string): number {
-  if (FULL.test(char)) return 1;
-  if (/[“”‘’…—]/.test(char)) return 1;
-  if (/[ .,:;'|!ijl]/.test(char)) return 0.31;
-  if (/[frtI()[\]/-]/.test(char)) return 0.42;
-  if (/[mwMW%@]/.test(char)) return 0.94;
-  if (/[A-Z&]/.test(char)) return 0.72;
-  return 0.6;
+/**
+ * Where a picture stands behind its cover (CSS's `object-position`, whose percentages share out what is cut away), so that what
+ * matters in it is in the middle of what is left, or as near to it as its edges allow.
+ */
+export function facePosition(picture: FeedPicture, shape: number): string {
+  if (!picture.look) return "50% 50%";
+  const own = picture.width / picture.height;
+  const share = (middle: number, left: number) => (left >= 0.999 ? 50 : Math.round(Math.min(1, Math.max(0, (middle - left / 2) / (1 - left))) * 100));
+  return `${share(picture.look.x, shape / own)}% ${share(picture.look.y, own / shape)}%`;
 }
+
+/** What a card shows: its video's still, else its first picture that is one and no page of text; null: its words are its cover. */
+export const feedFace = (card: FeedCard): FeedPicture | null => card.film?.still ?? card.pictures.find((one) => one.look?.kind !== "words") ?? null;
+/** All its page shows of it, that one first. */
+export function feedGallery(card: FeedCard): FeedPicture[] {
+  const face = feedFace(card);
+  return [...(face ? [face] : []), ...card.pictures.filter((one) => one !== face)];
+}
+
 /** How many lines a text takes: words stay whole, wide characters break anywhere but before a closing mark. */
 export function textLines(text: string, size: number, room: number): number {
   const parts = text.trim().match(/[\u0021-\u024F\u0370-\u052F\u2010-\u2027]+|\s+|[^]/gu) ?? [];
@@ -73,49 +75,56 @@ export function textLines(text: string, size: number, room: number): number {
 
 export type FeedTile = {
   id: string;
-  row: Extract<FeedRow, { kind: "card" | "more" }>;
+  row: FeedRow;
   x: number;
   y: number;
   width: number;
   height: number;
-  /** The picture's height, or the text cover's. */
+  /** The cover's height. */
   face: number;
   /** The lines its title stands in. */
   title: number;
+  /** The cover of words, on a card with no picture to show. */
+  cover: CoverFit | null;
 };
 export type FeedHeading = { id: string; y: number; text: string };
 export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; height: number; columns: number };
 /** Cards that stand together: a day's, under its name. */
-export type FeedBlock = { id: string; heading: string; rows: Extract<FeedRow, { kind: "card" | "more" }>[] };
+export type FeedBlock = { id: string; heading: string; rows: FeedRow[] };
 
-type Room = Pick<FeedTile, "width" | "height" | "face" | "title">;
+type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "cover">;
 /** The room each card takes at the width it was last asked for: marked read, the others' words are not counted again. */
 const rooms = new WeakMap<FeedCard, { scale: number; room: Room }>();
-function roomOf(row: FeedBlock["rows"][number], width: number, scale: number): Room {
+function roomOf(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null): Room {
   const known = row.kind === "card" ? rooms.get(row.card) : undefined;
-  if (known && known.room.width === width && known.scale === scale) return known.room;
-  const room = measure(row, width, scale);
+  if (known && known.room.width === width && known.scale === scale && (known.room.cover?.design ?? null) === design) return known.room;
+  const room = measure(row, width, scale, design);
   if (row.kind === "card") rooms.set(row.card, { scale, room });
   return room;
 }
 
-function measure(row: FeedBlock["rows"][number], width: number, scale: number): Room {
-  const own = { width };
-  if (row.kind === "more") return { ...own, height: Math.round(Math.max(44, 36 * scale + 16)), face: 0, title: 2 };
-  const { pad, title, cover } = WORDS;
-  const picture = feedFace(row.card);
-  const lines = (text: string, words: { size: number; most: number }, inset: number) => (text ? Math.min(words.most, textLines(text, words.size * scale, width - 2 * inset)) : 0);
-  const titled = picture ? lines(row.card.headline, title, pad) : lines(row.card.headline, cover, cover.pad);
-  const face = Math.round(picture ? width / feedShape(picture) : Math.max(cover.least, titled * cover.line * scale + 2 * cover.over));
-  return { ...own, face, title: titled, height: Math.round(face + (picture ? titled * title.line * scale + 2 * pad : 0)) };
+function measure(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null): Room {
+  if (row.kind === "more") return { width, height: Math.round(Math.max(44, 36 * scale + 16)), face: 0, title: 2, cover: null };
+  const { size, line, most, pad, over, under } = WORDS.title;
+  const cover = design ? fitCover(coverOf(row.card), design, width) : null;
+  const face = cover?.height ?? Math.round(width / feedShape(feedFace(row.card)!));
+  const title = Math.min(most, textLines(row.card.headline, size * scale, width - 2 * pad));
+  return { width, face, title, cover, height: Math.round(face + title * line * scale + over + under) };
 }
 
 const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>
   a.kind === "card" ? b.kind === "card" && a.card === b.card && a.read === b.read : b.kind === "more" && a.count === b.count && a.from === b.from;
 
+const wordy = (row: FeedBlock["rows"][number] | undefined): boolean => row?.kind === "card" && !feedFace(row.card);
+/** A cover of words goes this far below the shortest column rather than under or beside another one. */
+const SHY = { under: 260, beside: 110 } as const;
+/** So many cards of its round may step in before one. */
+const STEP_IN = 3;
+
 /**
- * The cards of each block, the newest first and each in the column that is shortest there, so no card begins above one that came after
- * it. A heading stands across all columns, level. A card that is as it was in `before` is the same object: nothing of it is drawn anew.
+ * The cards of each block, the newest first and each in the column that is shortest there. Only covers of words stand apart: one
+ * would sooner take the next column, or let the next picture of its round go first, than stand under or beside another.
+ * A heading stands across all columns, level. A card that is as it was in `before` is the same object: nothing of it is drawn anew.
  */
 export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1, before?: FeedLayout): FeedLayout {
   const was = new Map(before?.tiles.map((one) => [one.id, one]));
@@ -133,13 +142,42 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
       top += Math.round(over + line * scale + under);
     }
     const ends = Array.from({ length: columns }, () => top);
-    for (const row of block.rows) {
-      const column = ends.indexOf(Math.min(...ends));
-      const room = roomOf(row, wide, scale);
-      const next: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y: ends[column]!, ...room };
+    /** Each column's last card, if its cover is words: where that cover begins and ends. */
+    const last: ({ from: number; to: number } | null)[] = ends.map(() => null);
+    const designs: Design[] = [];
+    const left = [...block.rows];
+    let waited = 0;
+    while (left.length) {
+      let at = 0;
+      const place = (row: FeedBlock["rows"][number]) => {
+        const low = Math.min(...ends);
+        if (!wordy(row)) return { column: ends.indexOf(low), crowded: false };
+        const costs = ends.map((end, column) => {
+          const beside = [column - 1, column + 1].some((other) => last[other] && last[other]!.to > end + 40);
+          return { column, crowded: Boolean(last[column]) || beside, cost: end - low + (last[column] ? SHY.under : 0) + (beside ? SHY.beside : 0) };
+        });
+        return costs.reduce((best, one) => (one.cost < best.cost ? one : best));
+      };
+      let seat = place(left[0]!);
+      if (seat.crowded && waited < STEP_IN) {
+        const next = left.findIndex((row, i) => i > 0 && i <= STEP_IN && row.kind === "card" && row.round === (left[0] as FeedTile["row"]).round && !wordy(row));
+        if (next > 0) {
+          at = next;
+          seat = place(left[at]!);
+        }
+      }
+      waited = at ? waited + 1 : 0;
+      const [row] = left.splice(at, 1) as [FeedBlock["rows"][number]];
+      const { column } = seat;
+      const design = row.kind === "card" && wordy(row) ? designOf(coverOf(row.card), designs) : null;
+      if (design) designs.push(design);
+      const room = roomOf(row, wide, scale, design);
+      const y = ends[column]!;
+      const next: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y, ...room };
       const old = was.get(row.id);
-      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && sameRow(old.row, row) ? old : next);
-      ends[column] = ends[column]! + room.height + gap;
+      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.cover === next.cover && sameRow(old.row, row) ? old : next);
+      ends[column] = y + room.height + gap;
+      last[column] = design ? { from: y, to: y + room.face } : null;
     }
     top = Math.max(...ends);
   }
@@ -201,7 +239,6 @@ export function feedDay(at: string, now: number): string {
 export function feedBlocks(rows: readonly FeedRow[], options: { now: number; apart?: ReadonlySet<string>; plain?: boolean }): FeedBlock[] {
   const blocks: (FeedBlock & { day: string; round: string })[] = [];
   for (const row of rows) {
-    if (row.kind === "line") continue;
     const day = options.plain ? "" : dayOf(row.at);
     const round = options.apart?.has(row.round) ? row.round : "";
     const last = blocks.at(-1);

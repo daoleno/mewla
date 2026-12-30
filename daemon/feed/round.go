@@ -55,9 +55,11 @@ const (
 		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"},"shows":{"type":"array","items":{"type":"integer"}},"video":{"type":"integer","description":"its number, or 0"}}}}}}`
 	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
-	writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","headline","why"],"properties":{"find":{"type":"integer"},"headline":{"type":"string"},"why":{"type":"string"}}}}}}`
 )
+
+var writerSchema = `{"type":"object","additionalProperties":false,"required":["cards"],"properties":{"cards":{"type":"array","items":` +
+	`{"type":"object","additionalProperties":false,"required":["find","headline","why","cover"],"properties":{"find":{"type":"integer"},"headline":{"type":"string"},"why":{"type":"string"},` +
+	`"cover":{"type":"object","additionalProperties":false,"required":["lines","stress","emoji","subject"],"properties":{"lines":{"type":"array","items":{"type":"string"}},"stress":{"type":"string"},"emoji":{"type":"string"},"subject":{"type":"string","enum":["` + strings.Join(coverSubjects, `","`) + `"]}}}}}}}}`
 
 // AskFunc puts one question to the person's agent.
 type AskFunc func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error)
@@ -146,6 +148,8 @@ type Maker struct {
 	// Ready says why a round could not be finished, before anything is asked;
 	// nil is always ready.
 	Ready func() error
+	// Came is called when the feed is there after it was not (LookAround).
+	Came func()
 	// Names gathers what a topic is held against, for each reading anew: a
 	// project made since the last one is known.
 	Names func() Names
@@ -165,6 +169,7 @@ type Maker struct {
 	stop  context.CancelFunc // ends the round being made
 	woken chan struct{}
 	here  time.Time // when the person was last there, as this daemon knows
+	clock clock
 }
 
 func (m *Maker) now() time.Time {
@@ -450,6 +455,7 @@ func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bo
 			Find     int    `json:"find"`
 			Headline string `json:"headline"`
 			Why      string `json:"why"`
+			Cover    Cover  `json:"cover"`
 		} `json:"cards"`
 	}](ctx, u, "writing", m.Write, writerSystem, writerPrompt(finds, guide, ordered, room, kept, u.Cards, today), writerSchema)
 	if err != nil {
@@ -463,7 +469,7 @@ func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bo
 		}
 		used[w.Find] = true
 		find := finds[w.Find-1]
-		cards = append(cards, Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: siteOf(find.URL), Published: find.Published, Via: find.Via, Retold: find.Retold})
+		cards = append(cards, Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), Cover: w.Cover.fit(), URL: find.URL, Source: siteOf(find.URL), Published: find.Published, Via: find.Via, Retold: find.Retold})
 	}
 	m.pictures(ctx, finds, used)
 	for i := range cards {
@@ -539,7 +545,7 @@ func (s *Store) picture(card *Card, find Find) {
 			continue
 		}
 		if prints = append(prints, one.print); card.Picture == "" {
-			card.Picture, card.Width, card.Height = picture.File, picture.Width, picture.Height
+			card.Picture, card.Width, card.Height, card.Look = picture.File, picture.Width, picture.Height, picture.Look
 		} else {
 			card.More = append(card.More, picture)
 		}

@@ -40,7 +40,7 @@ import { bottomBarInset } from "../../shell/below";
 export function GitPageView(props: { route: GitPage; nav: PageNav }) {
   const route = props.route;
   const review = gitReview({ targetId: route.targetId, cwd: route.cwd });
-  if (!review) return <Page title="Git"><EmptyState icon="server" title="No current server" detail="Choose one in Settings." /></Page>;
+  if (!review) return <Page title="Git"><EmptyState icon="server" title="No current server" /></Page>;
   switch (route.name) {
     case "git": return <ReviewPage review={review} title={route.title} nav={props.nav} />;
     case "git-diff": return <DiffPage review={review} entry={route.entry} nav={props.nav} />;

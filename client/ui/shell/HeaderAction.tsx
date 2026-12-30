@@ -2,7 +2,7 @@ import { keymap, Text, type ViewRef } from "nsh";
 import { ENLARGE_KEY } from "../../core/shell/panes";
 import type { MenuItem } from "../kit/Menu";
 import { Button, Tooltip } from "nsh/base";
-import { Icon, type IconName } from "../kit/Icon";
+import { TurningIcon, type IconName } from "../kit/Icon";
 import { STRIP } from "../../core/mac/strip";
 
 /**
@@ -20,6 +20,8 @@ export function HeaderAction(props: {
   /** The tooltip's text, with its shortcut; the label when absent. */
   tip?: string;
   disabled?: boolean;
+  /** What it asked for is under way. */
+  turning?: () => boolean;
   /** The well held while what it opened shows (a menu). */
   held?: boolean;
   ref?: (node: ViewRef) => void;
@@ -29,7 +31,7 @@ export function HeaderAction(props: {
       tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{props.tip ?? props.label}</Text></Tooltip>}
       class={`group items-center justify-center rounded-md disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.held ? "bg-accent" : "hover:bg-accent active:bg-accent"}`}
       style={{ width: HEADER_ACTION.well, height: HEADER_ACTION.well }}>
-      <Icon name={props.icon} size={HEADER_ACTION.icon} tone="soft" />
+      <TurningIcon name={props.icon} size={HEADER_ACTION.icon} tone="soft" turning={() => props.turning?.() ?? false} />
     </Button>
   );
 }

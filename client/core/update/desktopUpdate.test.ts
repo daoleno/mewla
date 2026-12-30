@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AUTO_CHECK_INTERVAL_MS, appUpdatePending, appUpdateRow, type AppUpdateState } from "./appUpdate";
-import { DAEMON_INSTALL_GRACE_MS, DESKTOP_CHECK_INTERVAL_MS, DESKTOP_FOCUS_CHECK_MS, DesktopUpdateController, INSTALL_GONE_MS, INSTALL_POLL_MS, INSTALL_STALL_MS, THIS_MAC_UNKNOWN_MS, desktopArtifact, desktopUpdateButton, desktopUpdateControl, type DesktopUpdateFound, type DesktopUpdater, type ThisMacUpdates } from "./desktopUpdate";
+import { AUTO_CHECK_INTERVAL_MS, appUpdatePending, aboutUpdate, type AppUpdateState } from "./appUpdate";
+import { DAEMON_INSTALL_GRACE_MS, DESKTOP_CHECK_INTERVAL_MS, DESKTOP_FOCUS_CHECK_MS, DesktopUpdateController, INSTALL_GONE_MS, INSTALL_POLL_MS, INSTALL_STALL_MS, THIS_MAC_UNKNOWN_MS, desktopArtifact, desktopUpdateButton, type DesktopUpdateFound, type DesktopUpdater, type ThisMacUpdates } from "./desktopUpdate";
 
 class FakeUpdater implements DesktopUpdater {
   installed: string | null = "0.4.17";
@@ -65,7 +65,7 @@ describe("Mewla for Mac's update", () => {
     const controller = new DesktopUpdateController(updater);
     await controller.start();
     expect(controller.state).toEqual({ kind: "hidden" });
-    expect(appUpdateRow(controller.state)).toBeNull();
+    expect(aboutUpdate(controller.state)).toBeNull();
     await controller.foreground();
     expect(updater.checks).toBe(0);
   });
@@ -87,7 +87,7 @@ describe("Mewla for Mac's update", () => {
     expect(controller.state).toMatchObject({ kind: "ready", update: { version: "0.4.18" } });
     expect(appUpdatePending(controller.state)).toBe(true);
     expect(desktopUpdateButton(controller.state)).toBe(true);
-    expect(appUpdateRow(controller.state)).toMatchObject({ title: "Ready to install", subtitle: "v0.4.18" });
+    expect(aboutUpdate(controller.state)).toMatchObject({ next: "0.4.18", action: "Install" });
   });
 
   test("a second click while it restarts does nothing more", async () => {
@@ -107,7 +107,7 @@ describe("Mewla for Mac's update", () => {
     await controller.start();
     expect(controller.state).toMatchObject({ kind: "failed", message: "the download does not match" });
     expect(desktopUpdateButton(controller.state)).toBe(true);
-    expect(appUpdateRow(controller.state)).toMatchObject({ title: "Update failed", action: "Retry" });
+    expect(aboutUpdate(controller.state)).toMatchObject({ problem: "Update failed", action: "Retry" });
     expect(updater.restarts).toBe(0);
     updater.downloadError = null;
     await controller.press();
@@ -189,7 +189,7 @@ describe("Mewla for Mac's update", () => {
     expect(controller.state.kind).toBe("current");
     expect(updater.logged).toEqual([]);
     expect(appUpdatePending(controller.state)).toBe(false);
-    expect(appUpdateRow(controller.state)).toMatchObject({ title: "Check for updates", value: "Up to date" });
+    expect(aboutUpdate(controller.state)).toMatchObject({ value: "Up to date" });
   });
 
   test("only a missing manifest is no update: a missing signature, a bad manifest and no network stay failed checks, logged, and a tap checks again", async () => {
@@ -527,7 +527,7 @@ describe("Update pressed on the Mac: seen, followed, never silent", () => {
     await controller.start();
     await controller.press();
     expect(controller.state).toMatchObject({ kind: "failed", message: "download update: unexpected EOF" });
-    expect(desktopUpdateControl(controller.state)).toEqual({ label: "Try again", detail: "download update: unexpected EOF" });
+    expect(aboutUpdate(controller.state, true)).toMatchObject({ problem: "download update: unexpected EOF", action: "Retry" });
     updater.steps.push((u) => (u.mac = { version: "0.4.18", updatesApp: true }));
     await controller.press();
     expect(updater.daemonInstalls).toBe(2);
@@ -594,17 +594,12 @@ describe("Mewla for Mac sees a release soon", () => {
   });
 });
 
-describe("Settings' one update control", () => {
-  const update = desktopArtifact("0.4.18");
-  test("each state: checking, up to date, downloading, ready to restart, failed with why", () => {
-    expect(desktopUpdateControl({ kind: "hidden" })).toBeNull();
-    expect(desktopUpdateControl({ kind: "checking" })).toEqual({ label: "Check for updates", busy: true });
-    expect(desktopUpdateControl({ kind: "current" })).toEqual({ label: "Check for updates", value: "Up to date" });
-    expect(desktopUpdateControl({ kind: "checkFailed" })).toEqual({ label: "Try again", detail: "Couldn't check for updates" });
-    expect(desktopUpdateControl({ kind: "downloading", update, progress: 0.42 })).toEqual({ label: null, value: "Downloading 42%", progress: 0.42 });
-    expect(desktopUpdateControl({ kind: "ready", update, fileName: "" })).toEqual({ label: "Restart to update", value: "0.4.18 ready" });
-    expect(desktopUpdateControl({ kind: "installing", update })).toEqual({ label: "Restart to update", busy: true, value: "Installing 0.4.18" });
-    expect(desktopUpdateControl({ kind: "installing", update, progress: 0.5 })).toEqual({ label: null, value: "Downloading 50%", progress: 0.5 });
-    expect(desktopUpdateControl({ kind: "failed", update, message: "" })).toEqual({ label: "Try again", detail: "Mewla 0.4.18 could not be installed" });
+describe("Settings' version row on the Mac", () => {
+  test("ready is a Restart, and a failure says why", () => {
+    const update = desktopArtifact("0.4.18");
+    expect(aboutUpdate({ kind: "ready", update, fileName: "" }, true)).toEqual({ next: "0.4.18", action: "Restart" });
+    expect(aboutUpdate({ kind: "installing", update, progress: 0.5 }, true)).toEqual({ next: "0.4.18", value: "50%", progress: 0.5 });
+    expect(aboutUpdate({ kind: "failed", update, message: "Mewla 0.4.18 did not start; still on 0.4.17" }, true)).toEqual({ next: "0.4.18", problem: "Mewla 0.4.18 did not start; still on 0.4.17", action: "Retry" });
+    expect(aboutUpdate({ kind: "failed", update, message: "" }, true)).toMatchObject({ problem: "Update failed" });
   });
 });

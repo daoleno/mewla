@@ -284,7 +284,7 @@ function AccountCard(props: { plugin: PluginIntegration; account: PluginAccount;
     if (control.kind === "consent") {
       return <Row lead={tile("edit")} title={title} trailing={<If when={pending} else={<RowButton label="Allow" accessibilityLabel={`Allow changes in ${props.plugin.name}. ${props.plugin.name} asks you to approve this once.`} disabled={busy()} onPress={() => flow().setAccess(a, name, true)} />}><Spinner size={16} /></If>} />;
     }
-    return <SwitchRow testID={`${name}-${a.id}`} lead={tile(name === "read" ? "eye" : "edit")} title={title} subtitle={control.note || undefined} checked={control.on} busy={pending} disabled={busy() && !pending} onChange={(on) => flow().setAccess(a, name, on)} />;
+    return <SwitchRow testID={`${name}-${a.id}`} lead={tile(name === "read" ? "eye" : "edit")} title={title} trouble={control.note || undefined} checked={control.on} busy={pending} disabled={busy() && !pending} onChange={(on) => flow().setAccess(a, name, on)} />;
   };
 
   return (
@@ -489,7 +489,6 @@ function CustomServiceForm(props: { plugin: PluginIntegration; again: boolean })
           <View class="mt-4">
             <Action filled testID="custom-connect" label={browser() ? "Continue in browser" : "Connect service"} busy={connectingService() === props.plugin.id} disabled={!endpoint().trim() || (trust() && !networks().trim())} onPress={() => void connect()} />
           </View>
-          <View class="mt-2 px-4"><Text testID="custom-note" class="text-caption text-muted-foreground">{`Credentials stay on ${serverDisplayName(daemonName())}. Each tool needs your permission.`}</Text></View>
         </View></If>
     </View>
   );
@@ -546,7 +545,7 @@ function HyperliquidForm(props: { plugin: PluginIntegration; keyed: boolean }) {
   return (
     <View>
       <If when={!open()} else={<View>
-          <Section title="Trading" footer={`The key stays on ${serverDisplayName(daemonName())}.`}>
+          <Section title="Trading">
             <PasteField label="API wallet key" testID="hyperliquid-key" accessibilityLabel="Hyperliquid API wallet key" placeholder="0x…" masked value={key()} onChange={(value) => key.set(value)} />
           </Section>
           <View class="mt-4 gap-2">

@@ -88,7 +88,7 @@ describe("Resources", () => {
   test("with no computer it sends the person to Settings to pair one", async () => {
     const app = await open("./NoServerHarness.tsx", { host: { handlers: { "app.daemon": () => ({ error: "no computer" }) } } });
     await app.waitFor("text:No current server");
-    expect(app.texts()).toContain("Pair a computer in Settings to see its resources.");
+    expect(app.texts()).toContain("No current server");
     await app.press("text:Open Settings");
     await app.waitFor("id:settings");
   });

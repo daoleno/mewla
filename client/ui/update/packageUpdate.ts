@@ -3,7 +3,7 @@ import { checkForPackage, downloadPackage, runningPackage, shellInfo } from "nsh
 import manifest from "../nsh.json";
 import { reopensWhole } from "../../core/shell/keptPlace";
 import { keepReadingPlaces } from "../../core/timeline/readingPlace";
-import { EARLY_CHECK_EVERY_MS, newestOffer, PACKAGE_CHECK_EVERY_MS, type PackageState, PackageUpdates, runningBuildLine } from "../../core/update/packageUpdate";
+import { EARLY_CHECK_EVERY_MS, newestOffer, PACKAGE_CHECK_EVERY_MS, type PackageState, PackageUpdates, buildDetails } from "../../core/update/packageUpdate";
 import { earlyUpdates, loadEarlyUpdates, chosenEarlyFeed } from "./early";
 import { computerUpdate } from "../computer/state";
 import { pairingBusy } from "../pairing";
@@ -133,11 +133,12 @@ export function askWhenItLoses(): () => Promise<boolean> {
   };
 }
 
-/** Settings → About's line under the version: this run's build, and whether it came over the air. */
-export function runningBuild(): string | undefined {
+/** This run for support, what a press on the version in Settings › About copies. */
+export function runningDetails(): string {
+  const system = [platform.os, platform.version].filter(Boolean).join(" ");
   try {
-    return runningBuildLine(shellInfo(), runningPackage());
+    return buildDetails(manifest.version, shellInfo(), runningPackage(), system);
   } catch {
-    return undefined;
+    return buildDetails(manifest.version, {}, null, system);
   }
 }

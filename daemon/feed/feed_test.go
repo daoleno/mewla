@@ -295,6 +295,14 @@ func TestWhenARoundIsDue(t *testing.T) {
 		"back after days":                    {state{Enabled: true, Rounds: round(at(3, 7, 30), true)}, at(6, 5, 0), "round"},
 		"the night is the same day":          {state{Enabled: true, Rounds: round(at(6, 7, 30), true)}, at(7, 3, 59), ""},
 		"asked for, seen or not":             {state{Enabled: true, Asked: true, Rounds: round(at(6, 7, 30), false)}, at(6, 9, 0), "round"},
+		"no morning, before noon":            {state{Enabled: true, Skip: []string{Morning}, Rounds: round(at(5, 7, 30), true)}, at(6, 9, 0), ""},
+		"no morning, noon":                   {state{Enabled: true, Skip: []string{Morning}, Rounds: round(at(5, 7, 30), true)}, at(6, 11, 40), "small"},
+		"no morning, none ever":              {state{Enabled: true, Skip: []string{Morning}}, at(6, 11, 40), "small"},
+		"no morning, back after days":        {state{Enabled: true, Skip: []string{Morning}, Rounds: round(at(1, 7, 30), true)}, at(6, 9, 0), ""},
+		"no noon":                            {state{Enabled: true, Skip: []string{Noon}, Rounds: round(at(6, 7, 30), true)}, at(6, 11, 40), ""},
+		"no noon, evening":                   {state{Enabled: true, Skip: []string{Noon}, Rounds: round(at(6, 7, 30), true)}, at(6, 17, 40), "small"},
+		"no hour at all":                     {state{Enabled: true, Skip: Hours, Rounds: round(at(3, 7, 30), true)}, at(6, 17, 40), ""},
+		"no hour at all, asked for":          {state{Enabled: true, Skip: Hours, Asked: true}, at(6, 9, 0), "round"},
 		"failed just now":                    {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 0), ""},
 		"failed an hour ago":                 {state{Enabled: true, FailedAt: &failed, Failures: 1}, at(6, 8, 30), "round"},
 		"failed twice today":                 {state{Enabled: true, FailedAt: &failed, Failures: 2}, at(6, 23, 0), ""},
@@ -604,8 +612,57 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 	r.Ready = func() error { return Plain("The feed needs Claude Code on this computer.") }
 	_ = r.Again()
 	r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
-	if view, _ := r.View(); view.Trouble != "The feed needs Claude Code on this computer." {
-		t.Errorf("%q", view.Trouble)
+	if view, _ := r.View(); view.Enabled || view.Needs != "The feed needs Claude Code on this computer." {
+		t.Errorf("%+v", view)
+	}
+}
+
+func TestTheFeedComesAndGoesWithWhatTheComputerHas(t *testing.T) {
+	r := newRig(t)
+	nobody := func() []time.Time { return nil }
+	var missing error = Plain("It needs Claude Code.")
+	told, came := 0, 0
+	r.Ready, r.Changed, r.Came = func() error { return missing }, func() { told++ }, func() { came++ }
+	if !r.Store.Enabled() {
+		t.Fatal("before it was looked at it is on")
+	}
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); r.Store.Enabled() || view.Enabled || view.Needs != "It needs Claude Code." || told != 1 {
+		t.Fatalf("without what it needs there is none: %+v, told %d", view, told)
+	}
+	if err := r.Again(); !errors.Is(err, ErrOff) {
+		t.Errorf("again: %v", err)
+	}
+	missing = nil
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); !view.Enabled || view.Needs != "" || came != 1 || told != 2 {
+		t.Fatalf("it comes by itself: %+v, came %d, told %d", view, came, told)
+	}
+	// With cards there is something to read: it stays, and asked it says why no new ones come.
+	if err := r.Store.Keep(r.make(t)); err != nil {
+		t.Fatal(err)
+	}
+	missing = Plain("It needs Claude Code.")
+	calls := r.read.calls
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); !view.Enabled || view.Trouble != "" || len(view.Rounds) != 1 {
+		t.Errorf("with cards it stays: %+v", view)
+	}
+	if err := r.Again(); err != nil {
+		t.Fatal(err)
+	}
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); view.Trouble != "It needs Claude Code." || r.read.calls != calls {
+		t.Errorf("asked: %q, read %d times more", view.Trouble, r.read.calls-calls)
+	}
+	// Turned off it stays off, whatever comes.
+	if err := r.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	missing = nil
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); view.Enabled || view.Needs != "" {
+		t.Errorf("their own off: %+v", view)
 	}
 }
 
@@ -881,5 +938,53 @@ func TestEachCardSaysWhetherItWasRead(t *testing.T) {
 	_ = r.Store.Did("d", DidOpen, noon)
 	if got := read(); got != "bda" {
 		t.Errorf("then: %q", got)
+	}
+}
+
+func TestWhatItCostsByDayAndHour(t *testing.T) {
+	zone := time.FixedZone("CST", 8*3600)
+	now := time.Date(2030, 3, 6, 10, 0, 0, 0, zone)
+	made := func(day, hour int, usd float64, small bool) Round {
+		return Round{MadeAt: time.Date(2030, 3, day, hour, 0, 0, 0, zone).UTC(), Small: small, Cost: Cost{USD: usd}}
+	}
+	kept := state{Skip: []string{Evening}, Rounds: []Round{
+		made(1, 9, 5, false), made(5, 9, 1, false), made(6, 2, 0.5, true), // the night is still the fifth
+		made(6, 8, 0.6, false),
+	}}
+	kept.Rounds[0].MadeAt = now.AddDate(0, 0, -20)
+	cost := kept.cost(nil, now, zone)
+	if len(cost.ByDay) != 7 || cost.ByDay[0].Day != "2030-02-28" || cost.ByDay[5] != (DayCost{"2030-03-05", 1.5}) || cost.ByDay[6] != (DayCost{"2030-03-06", 0.6}) {
+		t.Errorf("by day %+v", cost.ByDay)
+	}
+	if cost.Days < 7.09 || cost.Days > 7.11 {
+		t.Errorf("thirty days %v", cost.Days)
+	}
+	hours := kept.hours(7*time.Hour + 30*time.Minute)
+	if len(hours) != 3 || hours[0].At != "07:30" || !hours[0].On || math.Abs(hours[0].USD-2.2) > 0.001 || hours[1].At != "12:00" || hours[1].USD != 0.5 || hours[2].At != "18:00" || hours[2].On {
+		t.Errorf("hours %+v", hours)
+	}
+	if fresh := (state{}).hours(usualElse); fresh[0].USD != wholeUSD || fresh[2].USD != smallUSD {
+		t.Errorf("before the first round %+v", fresh)
+	}
+	if (state{}).cost(nil, now, zone) != nil {
+		t.Error("a feed that took nothing costs nothing")
+	}
+}
+
+func TestAnHourTurnedOffStaysOff(t *testing.T) {
+	r := newRig(t)
+	if err := r.SetHour(Noon, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetHour("midnight", false); err == nil {
+		t.Error("an hour there is not was taken")
+	}
+	view, err := r.View()
+	if err != nil || view.Hours[1].On || !view.Hours[0].On || !view.Hours[2].On {
+		t.Fatalf("hours %+v %v", view.Hours, err)
+	}
+	_ = r.SetHour(Noon, true)
+	if view, _ := r.View(); !view.Hours[1].On {
+		t.Error("turned on again it is off")
 	}
 }

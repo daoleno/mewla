@@ -446,7 +446,7 @@ function SkillsList(props: {
   const filtered = () => props.filters.agents.length > 0 || props.filters.status !== "all";
   const offline = () => daemonState() !== "connected";
   const body = () => {
-    if (!daemon()) return <EmptyState icon="server" title="No current server" detail="Choose one in Settings." action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} />;
+    if (!daemon()) return <EmptyState icon="server" title="No current server" action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} />;
     if (!inventory() && daemonState() === "connecting") return <EmptyState busy title="Connecting to server" />;
     if (!inventory() && state().status === "error") {
       return (
@@ -534,7 +534,7 @@ function PluginsList(props: {
   const inventory = () => skillsRequestData(state());
   const filtered = () => props.filters.agents.length > 0 || props.filters.capability !== "all";
   const body = () => {
-    if (!daemon()) return <EmptyState icon="server" title="No current server" detail="Choose one in Settings." action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} />;
+    if (!daemon()) return <EmptyState icon="server" title="No current server" action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} />;
     if (!inventory() && state().status === "error") return <EmptyState testID="plugins-failed" icon="warning" title="Plugins unavailable" detail={state().error} action="Try again" onAction={() => void refreshPlugins()} />;
     if (!inventory()) return <EmptyState busy title="Loading installed Plugins" />;
     if (!props.total) return <EmptyState icon="plugins" title="No plugins installed" action="Refresh" onAction={() => void refreshPlugins()} />;

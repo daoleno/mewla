@@ -84,7 +84,7 @@ export function Bookmarks(props: { nav: PageNav; top: () => boolean }) {
   followFriends();
   return (
     <FriendsPageFrame title="Bookmarks" testID="friends-bookmarks">
-      <PostList path="/bookmarks" nav={props.nav} top={props.top} emptyTitle="No bookmarks" emptyDetail="Tap the bookmark on a post to keep it here." emptyIcon="bookmark" />
+      <PostList path="/bookmarks" nav={props.nav} top={props.top} emptyTitle="No bookmarks" emptyIcon="bookmark" />
     </FriendsPageFrame>
   );
 }
