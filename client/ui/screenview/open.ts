@@ -6,6 +6,7 @@ import type { Still } from "../../core/screen/still";
 export interface AgentViewRequest {
   /** New each time, so the same screen opened again is a new view. */
   run: number;
+  pressedAt: number;
   worker: string;
   /** What the agent is at, as its card says it. */
   title: string;
@@ -24,9 +25,10 @@ export const agentViewUp = signal(false);
 
 let runs = 0;
 
-export async function openAgentView(request: Omit<AgentViewRequest, "run" | "from">): Promise<void> {
+export async function openAgentView(request: Omit<AgentViewRequest, "run" | "from" | "pressedAt">): Promise<void> {
+  const pressedAt = Date.now();
   const run = (runs += 1);
   const from = await request.place().catch(() => null);
   // Pressed again meanwhile: the last press is the one that counts.
-  if (run === runs) agentView.set({ ...request, run, from });
+  if (run === runs) agentView.set({ ...request, run, pressedAt, from });
 }

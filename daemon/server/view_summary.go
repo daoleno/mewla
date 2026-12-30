@@ -31,15 +31,16 @@ type viewSummary struct {
 	// the time to the first picture into the computer's start (TURN
 	// credentials, encoder, offer), the phone's (its viewer, its signature)
 	// and the link's (ICE, DTLS, the first key frame).
-	offer, answer time.Time
+	source, offer, answer time.Time
 	// linked and shown are when the link to the viewer came up and the first
 	// picture after it went out (screencast.Config.Mark).
 	linked, shown time.Time
 	// ice is when ICE first connected (before the link: connected is after
 	// DTLS); pairs counts the pairs the picture went over (the first, then
 	// each move to a better one: screencast paths.go).
-	ice   time.Time
-	pairs int
+	ice, picked         time.Time
+	tap, captured, sent time.Time
+	pairs               int
 	// firstVideo is the stats tick that first carried a frame (zero until
 	// then), where the frame rate is counted from.
 	firstVideo time.Time
@@ -68,12 +69,21 @@ type viewSummary struct {
 // person's tap to the first picture shown, and the freezes its decoder
 // counted (WebRTC's inbound-rtp freezeCount and totalFreezesDuration).
 type viewerSeen struct {
-	OpenMs   float64 `json:"open_ms"`
-	FirstMs  float64 `json:"first_ms"`
-	FPS      float64 `json:"fps"`
-	Freezes  int     `json:"freezes"`
-	FreezeMs float64 `json:"freeze_ms"`
-	Dropped  int     `json:"dropped"`
+	BeforeMs  float64 `json:"before_ms"`
+	RevealMs  float64 `json:"reveal_ms"`
+	OpenMs    float64 `json:"open_ms"`
+	FirstMs   float64 `json:"first_ms"`
+	ReadyMs   float64 `json:"ready_ms"`
+	DecodeMs  float64 `json:"decode_ms"`
+	ReceiveMs float64 `json:"receive_ms"`
+	TapMs     float64 `json:"tap_ms"`
+	WaitMs    float64 `json:"tap_wait_ms"`
+	ChangeMs  float64 `json:"tap_change_ms"`
+	RedrawMs  float64 `json:"tap_redraw_ms"`
+	FPS       float64 `json:"fps"`
+	Freezes   int     `json:"freezes"`
+	FreezeMs  float64 `json:"freeze_ms"`
+	Dropped   int     `json:"dropped"`
 	// Pair is the pair the phone sends over, by its candidates' kinds
 	// ("srflx/public>relay"): the phone's end, then the computer's.
 	Pair string `json:"pair"`
@@ -129,13 +139,24 @@ func (v *viewSummary) mark(name string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	switch {
+	case name == "source":
+		v.source = time.Now()
 	case name == "connected" && v.linked.IsZero():
 		v.linked = time.Now()
 	case name == "first_frame" && v.shown.IsZero():
 		v.shown = time.Now()
 	case name == "ice" && v.ice.IsZero():
 		v.ice = time.Now()
+	case name == "tap" && v.tap.IsZero():
+		v.tap = time.Now()
+	case name == "tap_capture" && !v.tap.IsZero() && time.Since(v.tap) <= 3*time.Second:
+		v.captured = time.Now()
+	case name == "tap_frame" && !v.captured.IsZero():
+		v.sent = time.Now()
 	case name == "pair":
+		if v.pairs == 0 {
+			v.picked = time.Now()
+		}
 		v.pairs++
 		if !v.retiredAt.IsZero() && v.left == 0 {
 			v.left = time.Since(v.retiredAt)
@@ -163,12 +184,14 @@ func (v *viewSummary) viewerSignal(data []byte) {
 
 // seenMessage takes the phone's {"type":"seen",…}; a malformed one is ignored.
 func (v *viewSummary) seenMessage(data []byte) {
-	var msg viewerSeen
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	// Timing-only updates can arrive between quality reports. Decode into
+	// a copy so absent fields survive and a malformed update changes nothing.
+	msg := v.seen
 	if json.Unmarshal(data, &msg) != nil {
 		return
 	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
 	// The first picture is timed once; later messages carry it again or not at all.
 	if msg.FirstMs <= 0 {
 		msg.FirstMs = v.seen.FirstMs
@@ -199,11 +222,16 @@ func (v *viewSummary) attrs(end string) []any {
 		slog.String("via", orDash(v.path)),
 		slog.String("route", orDash(v.route)),
 		slog.Duration("for", time.Since(v.started).Round(time.Second)),
+		slog.String("source", at(v.source)),
 		slog.String("offer", at(v.offer)),
 		slog.String("answer", at(v.answer)),
 		slog.String("ice", at(v.ice)),
 		slog.String("connected", at(v.linked)),
 		slog.String("first_frame", at(v.shown)),
+		slog.String("picked", at(v.picked)),
+		slog.String("tap_in", at(v.tap)),
+		slog.String("tap_capture", at(v.captured)),
+		slog.String("tap_frame", at(v.sent)),
 		slog.String("pair", strings.ReplaceAll(orDash(v.pair), " ", ",")),
 		slog.Int("moves", max(v.pairs-1, 0)),
 		slog.String("phone_pair", orDash(v.seen.Pair)),
@@ -227,10 +255,14 @@ func (v *viewSummary) attrs(end string) []any {
 	}
 	// The phone's clock: from its tap to its socket open, and to the first picture it showed.
 	phone := func(ms float64) string {
-		if ms <= 0 {
+		if ms <= 0 || ms > 24*60*60*1000 {
 			return "none"
 		}
-		return (time.Duration(ms) * time.Millisecond).Round(10 * time.Millisecond).String()
+		return time.Duration(ms * float64(time.Millisecond)).Round(time.Millisecond).String()
+	}
+	wait := phone(v.seen.WaitMs)
+	if v.seen.TapMs > 0 && v.seen.WaitMs == 0 {
+		wait = "0s" // the input channel was already open
 	}
 	return append(attrs,
 		slog.Int("key_frames", v.keys),
@@ -238,8 +270,17 @@ func (v *viewSummary) attrs(end string) []any {
 		slog.String("size", fmt.Sprintf("%dx%d", v.width, v.height)),
 		slog.String("rtt_max", fmt.Sprintf("%.0fms", v.rttMax)),
 		slog.String("ice_wait_max", fmt.Sprintf("%.0fms", v.iceWaitMax)),
+		slog.String("phone_before", phone(v.seen.BeforeMs)),
+		slog.String("phone_reveal", phone(v.seen.RevealMs)),
 		slog.String("phone_open", phone(v.seen.OpenMs)),
 		slog.String("phone_first", phone(v.seen.FirstMs)),
+		slog.String("phone_ready", phone(v.seen.ReadyMs)),
+		slog.String("first_decode", phone(v.seen.DecodeMs)),
+		slog.String("first_rx_show", phone(v.seen.ReceiveMs)),
+		slog.String("phone_tap", phone(v.seen.TapMs)),
+		slog.String("tap_wait", wait),
+		slog.String("tap_change", phone(v.seen.ChangeMs)),
+		slog.String("tap_redraw", phone(v.seen.RedrawMs)),
 		slog.String("phone_fps", fmt.Sprintf("%.1f", v.seen.FPS)),
 		slog.Int("freezes", v.seen.Freezes),
 		slog.String("freeze_time", fmt.Sprintf("%.1fs", v.seen.FreezeMs/1000)),

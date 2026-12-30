@@ -45,9 +45,42 @@ func TestViewSummaryLine(t *testing.T) {
 	}
 }
 
+func TestViewTimingUpdates(t *testing.T) {
+	v := newViewSummary("dev", "screen", "relay")
+	v.mark("source")
+	v.mark("pair")
+	first := v.picked
+	v.mark("pair")
+	if first.IsZero() || v.picked != first {
+		t.Fatal("renomination changed the first selected pair time")
+	}
+	v.mark("tap")
+	v.mark("tap_capture")
+	v.mark("tap_frame")
+	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"open_ms":410,"first_ms":1800}`))
+	v.seenMessage([]byte(`{"type":"seen","before_ms":120,"reveal_ms":2020,"ready_ms":1791,"decode_ms":3,"receive_ms":34}`))
+	v.seenMessage([]byte(`{"type":"seen","tap_ms":3240,"tap_wait_ms":0,"tap_change_ms":128}`))
+	v.seenMessage([]byte(`{"type":"seen","tap_redraw_ms":679,"url":"secret"}`))
+	v.seenMessage([]byte(`{"type":"seen","tap_change_ms":1,"tap_redraw_ms":"secret"}`))
+	v.seenMessage([]byte(`{"type":"seen","fps":30,"first_ms":0}`))
+	line := viewLine(v.attrs("closed"))
+	for _, want := range []string{"phone_open=410ms", "phone_first=1.8s", "phone_ready=1.791s", "phone_before=120ms", "phone_reveal=2.02s",
+		"first_decode=3ms", "first_rx_show=34ms", "phone_tap=3.24s", "tap_wait=0s", "tap_change=128ms",
+		"tap_redraw=679ms", "phone_fps=30.0", "freezes=2"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("missing %s in %s", want, line)
+		}
+	}
+	for _, unwanted := range []string{"source=none", "tap_in=none", "tap_capture=none", "tap_frame=none", "secret"} {
+		if strings.Contains(line, unwanted) {
+			t.Fatal(line)
+		}
+	}
+}
+
 func TestViewSummaryNoPicture(t *testing.T) {
 	line := viewLine(newViewSummary("dev1", "display:w1", "relay").attrs("socket_silent"))
-	for _, want := range []string{"offer=none answer=none ice=none connected=none first_frame=none", "phone_first=none", "route=-", "end=socket_silent"} {
+	for _, want := range []string{"offer=none answer=none ice=none connected=none first_frame=none", "phone_first=none", "picked=none", "first_decode=none", "tap_change=none", "route=-", "end=socket_silent"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}

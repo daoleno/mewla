@@ -188,6 +188,11 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	// and is told to the agent.
 	watch := r.URL.Query().Get("watch") == "1"
 	path := clientaddr.Path(r)
+	view := "screen"
+	if watch {
+		view = "screen-watch"
+	}
+	summary := newViewSummary(device.ID, view, path)
 	// Advisories may be dropped, so the lock rides on every stats message too.
 	var locked atomic.Bool
 	observer := &screen.Observer{
@@ -238,11 +243,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		screen.WakeDisplay()
 	}
 	screen.Notify("Mewla Screen", name+" is "+doing+" this computer.")
-	view := "screen"
-	if watch {
-		view = "screen-watch"
-	}
-	summary := newViewSummary(device.ID, view, path)
+	summary.mark("source")
 	// The picture is pushed video over WebRTC (package screencast); this
 	// socket carries its signalling beside the control messages.
 	var session *screencast.Session

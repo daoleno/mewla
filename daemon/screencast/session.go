@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -73,6 +74,8 @@ type Config struct {
 	// nobody listens): the moments the view's one log line times. Also
 	// "ice" when ICE first connects, and "pair" each time the picture goes
 	// over another pair (the first, and each move to a better one).
+	// "tap", "tap_capture" and "tap_frame" time the first primary press,
+	// the next source change and when it (or a newer picture) went out.
 	Mark func(mark string)
 	// LoopbackOnly offers this computer's loopback address only (a daemon
 	// reachable from this computer alone).
@@ -224,11 +227,13 @@ type Session struct {
 	// kick asks for a picture now (the viewer connected and needs a key frame).
 	kick chan struct{}
 
-	inMu    sync.Mutex
-	clip    clipState
-	input   *webrtc.DataChannel // the "input" channel, for this computer's clipboard
-	mask    byte
-	lastSeq uint32
+	inMu        sync.Mutex
+	clip        clipState
+	input       *webrtc.DataChannel // the "input" channel, for this computer's clipboard
+	mask        byte
+	lastSeq     uint32
+	tapped      bool // first primary press, under inMu
+	awaitChange atomic.Bool
 	// stamp is the viewer's time of the press that comes next (Mewla's
 	// message 249), and press the last press passed on: its viewer time and
 	// when it was passed on here (keepApart).
@@ -795,6 +800,11 @@ func (s *Session) reliable(data []byte) {
 		}
 		s.clipboardActs(msg)
 		if msg[0] == 5 {
+			if !s.tapped && msg[1]&^s.mask&1 != 0 {
+				s.tapped = true
+				s.mark("tap")
+				s.awaitChange.Store(true)
+			}
 			if msg[1]&^s.mask&0b111 != 0 {
 				s.keepApart(int(binary.BigEndian.Uint16(msg[2:])), int(binary.BigEndian.Uint16(msg[4:])))
 			}
@@ -943,6 +953,9 @@ func (s *Session) run() {
 	// The newest picture, pulled from the source as it changes; an older one
 	// not yet sent is replaced, never queued.
 	pictures := make(chan Picture, 1)
+	// Track the source sequence, not the next write. A queued picture or
+	// a repeat to sharpen still text can predate the person's press.
+	var tapSeq atomic.Uint64
 	// free holds the buffers of pictures done with (replaced unsent, or sent
 	// and since replaced): the copies reuse them instead of a new picture's
 	// worth of garbage each time the screen changes.
@@ -964,6 +977,11 @@ func (s *Session) run() {
 				return
 			}
 			after = p.Seq
+			if s.awaitChange.Load() {
+				s.awaitChange.Store(false)
+				s.mark("tap_capture")
+				tapSeq.Store(p.Seq)
+			}
 			n := p.Height * p.Stride
 			var buf []byte
 			select {
@@ -1114,6 +1132,10 @@ func (s *Session) run() {
 		last = p
 		if err := s.track.WriteSample(media.Sample{Data: au, Duration: dur}); err != nil {
 			return
+		}
+		if seq := tapSeq.Load(); seq != 0 && p.Seq >= seq {
+			tapSeq.Store(0)
+			s.mark("tap_frame")
 		}
 		if !shown {
 			s.mu.Lock()
