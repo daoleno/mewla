@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedStrip, feedTalk, feedTime, filmLength, readCards, readFeed, STRIP, withRead, type Feed, type FeedRow } from "./feed";
+import { feedCostLine, feedLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withRead, type Feed, type FeedRow } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; cards: object[] };
@@ -46,14 +46,6 @@ describe("the feed", () => {
     expect([filmLength(5), filmLength(83), filmLength(3723)]).toEqual(["0:05", "1:23", "1:02:03"]);
   });
 
-  test("one picture is never cut; several stand at one height with the next one's edge in sight", () => {
-    const [wide, tall, panorama] = [{ path: "/w", width: 1000, height: 500 }, { path: "/t", width: 500, height: 1000 }, { path: "/p", width: 1000, height: 200 }];
-    expect(feedStrip([wide], 326)).toEqual([{ width: 326, height: 163 }]);
-    expect(feedStrip([tall], 326)).toEqual([{ width: 102, height: STRIP.height }]);
-    expect(feedStrip([panorama, tall, wide], 326)).toEqual([{ width: 326 - STRIP.peek, height: STRIP.height }, { width: STRIP.least, height: STRIP.height }, { width: 326 - STRIP.peek, height: STRIP.height }]);
-    expect(feedStrip([wide], 700)[0]!.height).toBe(STRIP.wide);
-  });
-
   test("one line on top says what the computer is about, and what waits stands nowhere yet", () => {
     const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b")] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
     const line = feedLine(feed(rounds, { making: true }));
@@ -94,6 +86,7 @@ describe("the feed", () => {
     const rows = [message("1", "user", "Is it sold here?", "a"), message("2", "assistant", "Yes."), message("3", "assistant", "From March."), message("4", "user", "Thanks"), message("5", "assistant", "Sure."), message("6", "user", "And there?", "b")];
     expect(feedTalk(rows, "a")).toEqual([{ id: "1", text: "Is it sold here?", files: [], replies: [{ id: "2", text: "Yes." }, { id: "3", text: "From March." }] }]);
     expect(feedTalk(rows, "c")).toEqual([]);
+    expect([...feedTalked(rows)]).toEqual(["a", "b"]);
     const sent = { ...message("7", "user", "", "a"), attachments: [{ name: "plan.pdf" }] } as TimelineItem;
     expect(feedTalk([sent], "a")).toEqual([{ id: "7", text: "", files: ["plan.pdf"], replies: [] }]);
   });

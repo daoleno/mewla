@@ -1858,31 +1858,38 @@ function WorkPage() {
   );
 }
 
-/** The Feed: a tap on the cat over the message box, and the stream comes in and goes by. */
+/** The Feed: a tap on the cat over the message box, the stream of pictures comes in and goes by, and a card opens out of its place. */
 function FeedCards() {
-  const page = loop([{ offset: 0, translateX: 262 }, { offset: 0.24, translateX: 262 }, { offset: 0.34, translateX: 0 }, { offset: 0.94, translateX: 0 }, { offset: 1, translateX: 262 }]);
-  const stream = loop([{ offset: 0, translateY: 0 }, { offset: 0.5, translateY: 0 }, { offset: 0.66, translateY: -58 }, { offset: 0.95, translateY: -58 }, { offset: 1, translateY: 0 }]);
-  const card = (icon: IconName, headline: string, from: string) => (
-    <Card class="w-[212px] flex-row items-center gap-2.5 border border-border p-2">
-      <View class="h-[34px] w-[46px] items-center justify-center rounded-md bg-accent"><Icon name={icon} size={18} tone="soft" /></View>
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[11px] font-semibold text-foreground line-clamp-1">{headline}</Text>
-        <Text class="text-[9px] text-muted-foreground">{from}</Text>
-      </View>
-    </Card>
+  const page = loop([{ offset: 0, translateX: 262 }, { offset: 0.2, translateX: 262 }, { offset: 0.28, translateX: 0 }, { offset: 0.94, translateX: 0 }, { offset: 1, translateX: 262 }]);
+  const stream = loop([{ offset: 0, translateY: 0 }, { offset: 0.38, translateY: 0 }, { offset: 0.5, translateY: -46 }, { offset: 0.95, translateY: -46 }, { offset: 1, translateY: 0 }]);
+  const opened = loop([{ offset: 0, opacity: 0, scale: 0.5 }, { offset: 0.64, opacity: 0, scale: 0.5 }, { offset: 0.71, opacity: 1, scale: 1 }, { offset: 0.94, opacity: 1, scale: 1 }, { offset: 1, opacity: 0, scale: 1 }]);
+  const card = (icon: IconName, high: number, headline: string, from: string) => (
+    <View class="overflow-hidden rounded-md bg-card">
+      <View class="items-center justify-center bg-tile" style={{ height: high }}><Icon name={icon} size={18} tone="soft" /></View>
+      <View class="gap-0.5 p-1.5"><Text class="text-[9px] font-semibold text-foreground line-clamp-2">{headline}</Text><Text class="text-[7px] text-muted-foreground line-clamp-1">{from}</Text></View>
+    </View>
   );
   return (
     <View class="relative h-[136px] w-[256px] overflow-hidden">
       <View class="absolute bottom-3 left-3 right-3 h-[38px] flex-row items-center rounded-full border border-border bg-card px-3.5"><Text class="text-[11px] text-faint">Tell Brain</Text></View>
       {/* Three quarters of its size, its edge on the box's. */}
       <Image src={LYING_ART[pet().id]!.stills.news} accessibilityElementsHidden class="absolute" style={{ width: LYING_CANVAS.width * 0.75, height: LYING_CANVAS.height * 0.75, right: 34, bottom: 50 - (LYING_CANVAS.height - LYING_CANVAS.edge) * 0.75 }} />
-      <Press at={0.18} style={{ right: 58, bottom: 58 }} />
+      <Press at={0.14} style={{ right: 58, bottom: 58 }} />
       <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
-        <View class="items-center gap-2 pt-1.5" style={stream}>
-          {card("calendar", "The night train runs again", "rail.example.org · Mar 4")}
-          {card("bulb", "A kettle that stops at 80 °C", "kitchen.example.com · Mar 3")}
-          {card("book", "A sketchbook from one sheet", "paper.example.net · Mar 1")}
-          {card("map", "A quiet hour at the museum", "harbour.example.org · Feb 27")}
+        <View class="flex-row justify-center gap-1.5 pt-1.5" style={stream}>
+          <View class="w-[92px] gap-1.5">
+            {card("calendar", 50, "The night train runs again", "rail.example.org")}
+            {card("map", 74, "A quiet hour at the museum", "harbour.example.org")}
+          </View>
+          <View class="w-[92px] gap-1.5">
+            {card("bulb", 78, "A kettle that stops at 80 °C", "kitchen.example.com")}
+            {card("book", 46, "A sketchbook from one sheet", "paper.example.net")}
+          </View>
+        </View>
+        <Press at={0.6} style={{ right: 70, top: 34 }} />
+        <View class="absolute inset-x-[34px] bottom-0 top-1.5 overflow-hidden rounded-md bg-card" style={opened}>
+          <View class="h-[74px] items-center justify-center bg-tile"><Icon name="bulb" size={28} tone="soft" /></View>
+          <View class="gap-0.5 p-2"><Text class="text-[11px] font-semibold text-foreground">A kettle that stops at 80 °C</Text><Text class="text-[8px] text-muted-foreground">kitchen.example.com</Text></View>
         </View>
       </View>
     </View>

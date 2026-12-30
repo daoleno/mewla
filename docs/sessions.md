@@ -260,21 +260,28 @@ that are worth your time and puts them in a stream, newest on top. Brain's cat t
   also while Brain works or you write. When Brain asks you something it pats the
   box first. Once you have had each card of the last three days before you, it
   puts the paper away.
-- One post after another, the newest on top, whatever you have read. Each says
-  where it is from and when it came ("2h", then its day), and of a page more than
-  a week older than that its own day.
-- A card shows its headline, what it means for you, and up to
-  four of its page's own pictures. A tap on a picture opens it large; swipe on to
-  the next. A card without good pictures is words alone.
-- A page's own video stands first, with its length. Nothing of it loads until you tap
-  it. A video file then plays there with sound, and a tap on it fills the
-  screen; one on YouTube or Bilibili opens in its app or the browser.
+- Cards stand in two columns on a phone, more on a wider window, one with very
+  large text. The newest are on top, each day under its name: from top to bottom
+  is from new to old, whatever you have read.
+- A card shows a picture of its page, its headline and the start of what it means
+  for you, then where it is from, and whether you saved it or talked about it. One
+  whose page has nothing good to see shows its headline large.
+- **Tap a card** and its picture grows into its own page: up to four pictures to
+  swipe, all of its words, when it came, and of a page more than a week older than
+  that its own day. Tap a picture there to see it large, the site's name to open
+  the page it came from. Save it, share its headline and link, or ask for less
+  like it at the top. Back, the Feed is where you left it.
+- Write in the box at the card's foot to **ask Brain about it**, with a picture or
+  a file if you like. What you both say stays there and is in Brain's chat too.
+- **Hold a card** (right click with a mouse) to save it, share it, open its page or
+  ask for less like it without opening it.
+- A page's own video shows a play mark and its length; nothing of it loads until you
+  open the card and tap it. A video file then plays there with sound, and a tap on it
+  fills the screen; one on YouTube or Bilibili opens in its app or the browser.
 - A card that stood before you for a second was read; one you scrolled past
-  quickly was not. The next time you open the Feed the words of a read card are quiet; it stays whole and in its place. The Feed always opens at its top.
-- Tap a card's words to open the page it came from. Its small buttons **discuss** it with Brain
-  there, with a picture or a file if you like, save it, share its headline and
-  link, or ask for less like it. What you and Brain say stays
-  under the card and is in Brain's chat too.
+  quickly was not. The next time you open the Feed the words of a read card are quiet; it stays whole and in its place.
+- What comes while you look waits behind **New** at the top, so nothing moves under
+  you. Pull down to ask for something new at once.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. Tap a line there to say it another way; its × takes
   it back.

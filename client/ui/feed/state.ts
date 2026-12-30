@@ -128,14 +128,20 @@ export function chooseFeed(on: boolean): void {
   );
 }
 
-/** Its page, over the one shown; at `card` when a message about one opened it. */
+/** Its page, over the one shown; at `card` when it is opened for that one. */
 export function openFeed(card = ""): void {
   if (!untracked(feedOn) || untracked(nav.routes).at(-1)?.name === "feed") return;
   personHere();
   nav.push({ name: "feed", ...(card ? { card } : {}) });
 }
+/** A card's own page, over the stream or the message about it. */
+export function openCard(card: string): void {
+  if (!untracked(feedOn) || untracked(nav.routes).at(-1)?.name === "feedCard") return;
+  personHere();
+  nav.push({ name: "feedCard", card });
+}
 /** Its key: to it, and back to where the person was. */
-export const toggleFeed = () => (untracked(nav.routes).at(-1)?.name === "feed" ? nav.pop() : openFeed());
+export const toggleFeed = () => (["feed", "feedCard"].includes(untracked(nav.routes).at(-1)?.name ?? "") ? nav.pop() : openFeed());
 
 /** A round now, on top: the person pulled the stream down. */
 export const askAgain = () => act({ action: "again" });

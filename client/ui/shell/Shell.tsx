@@ -36,6 +36,7 @@ import { Session } from "../screens/Session";
 import { ElsewhereSession, elsewhereOf, SessionLooking, SessionNotListed } from "../screens/ElsewhereSession";
 import { threadIsHere, workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
+import { CardPage } from "../feed/CardPage";
 import { FeedPage } from "../feed/FeedPage";
 import { NewSession } from "../screens/NewSession";
 import { WhatsNewSheet } from "../whatsnew/WhatsNewSheet";
@@ -216,6 +217,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     }
     case "allSessions": return <AllSessions nav={nav} />;
     case "feed": return <FeedPage card={route.card} back={() => nav.pop()} onTop={() => on.top(index())} />;
+    case "feedCard": return <CardPage id={route.card} back={() => nav.pop()} onTop={() => on.top(index())} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
     case "peer": return <ComputerDetail computerKey={route.key} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;

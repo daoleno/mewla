@@ -4,7 +4,7 @@ import type { AboutWork } from "../../core/timeline/types";
 import { Icon } from "../kit/Icon";
 import { onTransport } from "../session";
 import { StateDotMark } from "../tray/StateControl";
-import { heldCard, openFeed } from "../feed/state";
+import { heldCard, openCard } from "../feed/state";
 import { workSurface } from "./state";
 
 /**
@@ -49,7 +49,7 @@ export function AboutWorkChip(props: { work: () => AboutWork; onRemove: () => vo
 
 /** Above the person's bubble: the Work their message is about, one tap to its page; a feed card opens while the computer has it. */
 export function SentAboutWork(props: { work: () => AboutWork; onOpen?: (workId: string) => void }) {
-  const open = () => (props.work().card ? (heldCard(props.work().id) ? (id: string) => openFeed(id) : undefined) : props.onOpen);
+  const open = () => (props.work().card ? (heldCard(props.work().id) ? (id: string) => openCard(id) : undefined) : props.onOpen);
   return (
     <Button testID="user-message-work" accessibilityLabel={`About ${props.work().title || "a Work"}`} disabled={!open()} onPress={() => open()?.(props.work().id)}
       class="max-w-full flex-row items-center gap-1.5 self-end rounded-full bg-card px-3 py-1.5 active:opacity-70">

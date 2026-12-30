@@ -127,7 +127,7 @@ export function feedTime(at: string, now = Date.now()): string {
 /** A page this much older than its card says so. */
 const OLD_PAGE_MS = 7 * 86_400_000;
 /**
- * The line over a card: "Digest · github.com", the scheduled action that brought it and the site, which may be cut; then when it came,
+ * Where a card is from: "Digest · github.com", the scheduled action that brought it and the site, which may be cut; then when it came,
  * and of a page clearly older than that its own day, "page from Dec 10", which never are.
  */
 export function feedSource(card: Pick<FeedCard, "source" | "published"> & { from?: string }, at: string, now = Date.now()): { site: string; when: string } {
@@ -145,21 +145,6 @@ export const feedNew = (feed: Feed | null, now = Date.now()): boolean =>
 /** The cards read by now: what the page draws quiet for as long as it is open. */
 export const readCards = (feed: Feed | null): ReadonlySet<string> => new Set(feed?.rounds.flatMap((round) => round.cards.filter((card) => card.read).map((card) => card.id)));
 
-/** How tall what a card has to see stands, by the room it has, and what of the next one shows. */
-export const STRIP = { height: 204, wide: 260, from: 520, peek: 34, least: 110 } as const;
-/**
- * The sizes a card's pictures are drawn at, side by side at one height and each in its own shape. The only one is never cut:
- * a wide one takes the room and is as low as that makes it. Of several each leaves the next one's edge in sight, cut at its sides for that.
- */
-export function feedStrip(pictures: readonly FeedPicture[], room: number): { width: number; height: number }[] {
-  const height = room >= STRIP.from ? STRIP.wide : STRIP.height;
-  if (pictures.length === 1) {
-    const by = Math.min(height / pictures[0]!.height, room / pictures[0]!.width);
-    return [{ width: Math.round(pictures[0]!.width * by), height: Math.round(pictures[0]!.height * by) }];
-  }
-  return pictures.map((one) => ({ width: Math.round(Math.min(room - STRIP.peek, Math.max(STRIP.least, (one.width * height) / one.height))), height }));
-}
-
 /** "1:23", "1:02:03". */
 export const filmLength = (seconds: number): string => {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -170,12 +155,12 @@ export const filmLength = (seconds: number): string => {
 /** The last result of a Calendar item that is in the feed. */
 export const feedResult = (feed: Feed | null, item: string): FeedRound | undefined => (feed?.enabled ? feed.rounds.find((round) => round.from?.item === item) : undefined);
 
-/** The stream's rows, one after another. */
+/** What stands in the stream, one after another. */
 export type FeedRow =
-  /** `at`: when it came; `read`: it was when the page was opened, and its words are quiet. */
-  | { kind: "card"; id: string; card: FeedCard; at: string; read: boolean }
+  /** `at`: when it came, with its `round`; `read`: it was when the page was opened, and its words are quiet. */
+  | { kind: "card"; id: string; round: string; at: string; card: FeedCard; read: boolean }
   /** The end of a scheduled action's cards: what of its result has none. */
-  | { kind: "more"; id: string; count: number; from: FeedFrom }
+  | { kind: "more"; id: string; round: string; at: string; count: number; from: FeedFrom }
   /** What the computer is about, over it all. */
   | { kind: "line"; id: string; line: FeedLine };
 
@@ -199,13 +184,17 @@ export function feedRows(feed: Feed, options: { saved?: boolean; line?: FeedLine
   if (options.line && !options.saved) rows.push({ kind: "line", id: "line", line: options.line });
   for (const round of feed.rounds) {
     const cards = round.cards.filter((card) => (options.saved ? card.saved && !card.less : !options.waiting?.has(card.id)));
-    rows.push(...cards.map((card): FeedRow => ({ kind: "card", id: card.id, card, at: round.madeAt, read: !options.saved && options.read?.has(card.id) === true })));
-    if (cards.length && round.from && round.more && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, count: round.more, from: round.from });
+    rows.push(...cards.map((card): FeedRow => ({ kind: "card", id: card.id, round: round.id, at: round.madeAt, card, read: !options.saved && options.read?.has(card.id) === true })));
+    if (cards.length && round.from && round.more && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, round: round.id, at: round.madeAt, count: round.more, from: round.from });
   }
   return rows;
 }
 
-/** What the person and Brain said about a card, for its place in the stream: their words, and Brain's until their next. */
+/** The cards something was said about: a mark on them in the stream. */
+export const feedTalked = (rows: readonly TimelineItem[]): ReadonlySet<string> =>
+  new Set(rows.flatMap((row) => { const work = row.type === "message" ? (row as MessageTimelineItem).work : undefined; return work?.card ? [work.id] : []; }));
+
+/** What the person and Brain said about a card, for its own page: their words, and Brain's until their next. */
 export type FeedTalk = { id: string; text: string; files: string[]; replies: { id: string; text: string }[] };
 export function feedTalk(rows: readonly TimelineItem[], card: string): FeedTalk[] {
   const out: FeedTalk[] = [];
@@ -222,7 +211,7 @@ export function feedTalk(rows: readonly TimelineItem[], card: string): FeedTalk[
 }
 
 /**
- * How far the stream has to move for a piece of it to stand between `from` and `to`; 0 when it does. One too tall for that
+ * How far a card's page has to move for a piece of it to stand between `from` and `to`; 0 when it does. One too tall for that
  * shows its end, or with `start` its beginning.
  */
 export function feedReveal(at: { top: number; bottom: number; from: number; to: number; start: boolean }): number {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -371,6 +372,10 @@ func fetchShots(ctx context.Context, of string, addresses []string) []fetched {
 		go func() {
 			defer wait.Done()
 			raw, err := getPicture(ctx, u, page, shotBytes)
+			if err != nil && !errors.Is(err, errRefused) && ctx.Err() == nil {
+				// A picture's host that did not answer once is asked again: the card stands without for good.
+				raw, err = getPicture(ctx, u, page, shotBytes)
+			}
 			if err != nil && strings.HasSuffix(u.Path, youtubeWide) {
 				barred := *u
 				barred.Path = strings.TrimSuffix(u.Path, youtubeWide) + youtubeBarred

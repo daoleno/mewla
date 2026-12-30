@@ -4,7 +4,7 @@
 await app.waitFor("id:box-cat", { timeout: 20000 });
 await app.press("id:box-cat");
 await app.waitFor("id:feed-list", { timeout: 5000 });
-await app.host.send("feed.look", 9000);
+await app.drag("id:feed-list", { y: 320 });
 await app.waitFor("id:feed-line", { timeout: 5000 });
 await app.wait(900);
 await shot("feed-looks");

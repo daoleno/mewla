@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -78,7 +79,9 @@ func drawn(t *testing.T, width, height int, at func(x, y int) color.Color) []byt
 // shows another's, and a page's own
 // can be small, wide or high.
 func TestAPictureIsGotForItsPage(t *testing.T) {
-	sizes := map[string][2]int{"/wide.png": {440, 248}, "/high.png": {252, 448}, "/face.png": {300, 300}, "/preview.png": {202, 460}}
+	asked := map[string]int{}
+	var lock sync.Mutex
+	sizes := map[string][2]int{"/late.png": {440, 248}, "/wide.png": {440, 248}, "/high.png": {252, 448}, "/face.png": {300, 300}, "/preview.png": {202, 460}}
 	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/news" {
 			if r.Referer() != "" {
@@ -89,6 +92,14 @@ func TestAPictureIsGotForItsPage(t *testing.T) {
 		}
 		if (r.Referer() != "https://"+r.Host+"/") != (r.URL.Path == "/high.png") {
 			http.Error(w, "", http.StatusForbidden)
+			return
+		}
+		lock.Lock()
+		asked[r.URL.Path]++
+		first := asked[r.URL.Path] == 1
+		lock.Unlock()
+		if first && r.URL.Path == "/late.png" {
+			http.Error(w, "", http.StatusBadGateway)
 			return
 		}
 		size := sizes[r.URL.Path]
@@ -102,7 +113,10 @@ func TestAPictureIsGotForItsPage(t *testing.T) {
 	if _, ok := fitPicture(page.Picture, pictureLeast, pictureEdge); err != nil || !ok {
 		t.Errorf("the page's own picture: %v", err)
 	}
-	got := fetchShots(t.Context(), site.URL+"/news", []string{site.URL + "/wide.png", site.URL + "/high.png", site.URL + "/face.png", site.URL + "/preview.png"})
+	got := fetchShots(t.Context(), site.URL+"/news", []string{site.URL + "/wide.png", site.URL + "/high.png", site.URL + "/face.png", site.URL + "/preview.png", site.URL + "/late.png"})
+	if got[4].width != 440 {
+		t.Errorf("one that did not come at first is asked for again: %d after %d", got[4].width, asked["/late.png"])
+	}
 	if got[0].width != 440 || got[1].height != 448 || got[2].raw != nil || got[3].raw != nil {
 		t.Errorf("%d %d %d", got[0].width, got[1].height, got[2].width)
 	}
