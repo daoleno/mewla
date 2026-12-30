@@ -23,7 +23,8 @@
       ],
       "fixes": [
         "While the Feed looks for new things, only the arrow at the top turns. New cards never move the page.",
-        "In a wide window the Feed has its own button at the lower left."
+        "In a wide window the Feed has its own button at the lower left.",
+        "Settings shows what the Feed spent, day by day, and the version with its update in one row."
       ]
     },
     {

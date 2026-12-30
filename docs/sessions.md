@@ -335,11 +335,16 @@ press **Look now**: the first cards take about a minute and a half.
   one as each is ready. If you read further down meanwhile, they wait behind
   **New** at the top. You can leave: it goes on, and the cat has the paper
   afterwards. The line also says when nothing was found, or why it failed.
-- A round uses your agent's plan or key. **Feed cost** under the switch says
-  what to expect, and has the last round, the last 7 days and the last 30 days
-  at the agent's list prices, with the steps
-  that failed; a plus means that it was more: a step ran on an agent that gives
-  no price, or was stopped before it answered. A round cut short by a restart
+- A round uses your agent's plan or key. **Settings → General → Feed** shows
+  what the last seven days took at the agent's list prices, day by day (press a
+  day for its own), with the steps that failed, and the last 30 days once they
+  took more. **≈** stands where the figure is not exact: a step ran on an agent
+  that gives no price, or was stopped before it answered. Before you have had
+  one, it says what a day would take.
+- The three rounds of a day stand there with their times and what each takes.
+  **Tap one to turn it off**: without the first, a day begins with the small one
+  at noon; without any, the Feed looks only when you pull it down.
+- A round cut short by a restart
   goes on from the steps already done. One measured on 28 December 2026 brought
   17 cards in just over three minutes for $0.90 at list prices, and the next
   one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards

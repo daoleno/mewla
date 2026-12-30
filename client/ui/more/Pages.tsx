@@ -3,6 +3,7 @@ import { bindDaemon } from "./daemon";
 import { ExtensionsPageView } from "./extensions/Pages";
 import { FilesPageView } from "./files/Pages";
 import { FriendsPageView } from "./friends/FriendsPages";
+import { FeedSettings } from "./settings/FeedSettings";
 import { FriendsSettings } from "./friends/FriendsSettings";
 import { GitPageView } from "./git/GitPages";
 import { PetPage } from "./pet/Pet";
@@ -52,6 +53,7 @@ export function MorePageView(props: { route: MorePage; nav: PageNav; onPair: () 
     case "friends-blocked":
     case "friends-prompt":
       return <FriendsPageView route={route} nav={props.nav} />;
+    case "settings-feed": return <FeedSettings />;
     case "settings-iphone": return <IPhone />;
     case "settings-phone": return <PhonePage />;
     case "settings-pet": return <PetPage />;

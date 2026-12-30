@@ -169,6 +169,7 @@ type Maker struct {
 	stop  context.CancelFunc // ends the round being made
 	woken chan struct{}
 	here  time.Time // when the person was last there, as this daemon knows
+	clock clock
 }
 
 func (m *Maker) now() time.Time {

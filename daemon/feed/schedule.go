@@ -38,8 +38,24 @@ const (
 	hereKept = 10 * time.Minute
 )
 
+// Morning is the day's own round, ready when the person usually starts; Noon
+// and Evening are the small ones.
+const (
+	Morning = "morning"
+	Noon    = "noon"
+	Evening = "evening"
+)
+
+// Hours are when a round is made by itself, each of which can be turned off.
+var Hours = []string{Morning, Noon, Evening}
+
 // smallHours are the hours of the person's day a small round is ready before.
-var smallHours = []int{12, 18}
+var smallHours = []struct {
+	name string
+	hour int
+}{{Noon, 12}, {Evening, 18}}
+
+func (s state) skips(hour string) bool { return slices.Contains(s.Skip, hour) }
 
 // dayOfFeed is the day a moment belongs to, as its midnight.
 func dayOfFeed(at time.Time, zone *time.Location) time.Time {
@@ -121,21 +137,28 @@ func (s state) due(now time.Time, zone *time.Location, usual func() time.Duratio
 			return false, false
 		}
 		day := dayOfFeed(last.MadeAt, zone)
-		if !day.Before(today) {
-			return last.smallNext(now, today), true
+		if !day.Before(today) || s.skips(Morning) {
+			return s.smallAfter(last, now, today), true
 		}
 		if day.Before(today.AddDate(0, 0, -1)) {
 			return true, false // they were away, and are back
 		}
 		break
 	}
+	if s.skips(Morning) {
+		// None was ever made: the first small one of the day is the first.
+		return s.smallAfter(Round{SeenAt: &time.Time{}}, now, today), true
+	}
 	return !now.Before(today.Add(max(usual()-lead, dayBegins))), false
 }
 
-// smallNext says whether a small round follows this one of today now.
-func (r Round) smallNext(now, today time.Time) bool {
-	for _, hour := range smallHours {
-		from := time.Date(today.Year(), today.Month(), today.Day(), hour, 0, 0, 0, today.Location()).Add(-smallLead)
+// smallAfter says whether a small round follows the last one r now.
+func (s state) smallAfter(r Round, now, today time.Time) bool {
+	for _, small := range smallHours {
+		if s.skips(small.name) {
+			continue
+		}
+		from := time.Date(today.Year(), today.Month(), today.Day(), small.hour, 0, 0, 0, today.Location()).Add(-smallLead)
 		if !now.Before(from) && now.Before(from.Add(smallLate)) && r.MadeAt.Before(from.Add(-smallApart)) && now.Sub(*r.SeenAt) >= smallSeen {
 			return true
 		}
@@ -266,6 +289,7 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		return
 	}
 	now := m.now()
+	m.setClock(zone, now, wrote)
 	if kept.Unopened {
 		if !kept.firstOne(len(firstOfDays(wrote(), zone, now))) {
 			return
@@ -370,6 +394,48 @@ func (m *Maker) Set(on bool) error {
 	}
 	m.nudge()
 	return nil
+}
+
+// SetHour turns the round of one of the Hours on or off.
+func (m *Maker) SetHour(hour string, on bool) error {
+	if err := m.Store.SetHour(hour, on); err != nil {
+		return err
+	}
+	m.nudge()
+	return nil
+}
+
+// clock is the person's day as the last look knew it: where they are and when
+// they usually start.
+type clock struct {
+	zone  *time.Location
+	usual time.Duration
+	day   time.Time
+}
+
+// setClock reads when they usually start once a day, and when they are elsewhere.
+func (m *Maker) setClock(zone *time.Location, now time.Time, wrote func() []time.Time) {
+	m.mu.Lock()
+	had := m.clock
+	m.mu.Unlock()
+	day := dayOfFeed(now, zone)
+	if had.zone != nil && had.zone.String() == zone.String() && had.day.Equal(day) {
+		return
+	}
+	next := clock{zone, UsualStart(wrote(), zone, now), day}
+	m.mu.Lock()
+	m.clock = next
+	m.mu.Unlock()
+}
+
+// personsClock is their clock, or this computer's before the first look.
+func (m *Maker) personsClock() clock {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.clock.zone == nil {
+		return clock{zone: time.Local, usual: usualElse}
+	}
+	return m.clock
 }
 
 // Again has a round made now, on top, seen or not.

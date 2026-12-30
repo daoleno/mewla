@@ -1,6 +1,6 @@
 import { cleanup, effect, openUrl, signal, Storage, untracked } from "nsh";
 import { actOnFeed, getFeed, type FeedAction } from "../../core/feed/api";
-import { feedCard, feedNew, withCard, withRead, withSeen, type Feed, type FeedCard, type FeedRound } from "../../core/feed/feed";
+import { feedCard, feedNew, withCard, withHour, withRead, withSeen, type Feed, type FeedCard, type FeedHourName, type FeedRound } from "../../core/feed/feed";
 import { failureText } from "../../core/more/daemon";
 import type { StoredServer } from "../../core/storedServerContract";
 import { canShareAddress, copyAddress, shareAddress } from "../enrollment/address";
@@ -125,6 +125,29 @@ export function chooseFeed(on: boolean): void {
       if (here(server)) feedSwitch.set({ busy: false, error: "" });
     },
     (failure) => here(server) && feedSwitch.set({ busy: false, error: failureText(failure, "That didn't finish") }),
+  );
+}
+
+/** The round of one hour of its day, on or off; shown at once, and put back with the reason when the computer refuses. */
+export function chooseFeedHour(hour: FeedHourName, on: boolean): void {
+  const server = daemon()?.server;
+  const before = untracked(feed);
+  if (!server || !before) return;
+  feed.set(withHour(before, hour, on));
+  feedSwitch.set({ ...feedSwitch(), error: "" });
+  acting += 1;
+  void actOnFeed(server, { action: "hour", hour, enabled: on }).then(
+    (now) => {
+      acted(server);
+      if (now) take(server, now);
+    },
+    (failure) => {
+      acted(server);
+      if (!here(server)) return;
+      const now = untracked(feed);
+      if (now) feed.set(withHour(now, hour, !on));
+      feedSwitch.set({ ...feedSwitch(), error: failureText(failure, "That didn't finish") });
+    },
   );
 }
 

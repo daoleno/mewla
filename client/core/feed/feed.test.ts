@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCameTo, feedCostLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withRead, type Feed, type FeedRow } from "./feed";
+import { feedADay, feedCameTo, feedNew, feedResult, feedReveal, feedRows, feedRowValue, feedSource, feedSpent, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withHour, withRead, type Feed, type FeedRow } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; cards: object[] };
@@ -16,14 +16,24 @@ describe("the feed", () => {
     const now = readFeed({ enabled: true, trouble: 3, rounds: [{ id: "r1", made_at: "x", cards: [card("a"), card("b", { url: "" }), null] }, { id: "r2", cards: [] }, "no"], said: [{ at: "t", text: "Less sport" }, {}] });
     expect(now.rounds.map((round) => ids(round.cards))).toEqual([["a"]]);
     expect([now.trouble, now.said.length, now.making]).toEqual(["", 1, false]);
-    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", needs: "", rounds: [], said: [], cost: null });
+    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", needs: "", rounds: [], said: [], cost: null, hours: [] });
   });
 
-  test("what it cost is the last round's, the last 7 days' and the last 30's, with a plus when a step had no price", () => {
-    const line = (cost: object) => feedCostLine(readFeed({ enabled: true, cost }).cost!);
-    expect(line({ last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 })).toBe("Last $0.47 · Week $6.10 · Month $12.30");
-    expect(line({ last_usd: 0.2, days7_usd: 40, days30_usd: 1234.5, more: true })).toBe("Last $0.20+ · Week $40.00+ · Month $1,234.50+");
-    expect(readFeed({ enabled: true, cost: null }).cost).toBeNull();
+  test("what it took is the sum of its seven days, ≈ when a step had no price; the thirty only when they are more", () => {
+    const by_day = [["2030-03-01", 0], ["2030-03-02", 1.2], ["2030-03-03", 0.8]].map(([day, usd]) => ({ day, usd }));
+    const now = (cost: object) => readFeed({ enabled: true, cost });
+    expect(feedSpent(now({ days7_usd: 2.5, days30_usd: 2, by_day }).cost)).toEqual({ usd: 2, week: "$2.00", month: "", days: by_day.slice(1) as never });
+    expect(feedSpent(now({ days30_usd: 1234.5, more: true, by_day }).cost)).toMatchObject({ week: "≈ $2.00", month: "≈ $1,234.50" });
+    // An older computer says no days: the figure is its own, without a picture.
+    expect(feedSpent(now({ days7_usd: 6.1, days30_usd: 6.1 }).cost)).toEqual({ usd: 6.1, week: "$6.10", month: "", days: [] });
+    expect([feedSpent(null), feedSpent(now({ by_day: [{ day: "2030-03-01", usd: 0 }] }).cost)]).toEqual([null, null]);
+    expect([feedRowValue(now({ days7_usd: 6.1, days30_usd: 9 }), true), feedRowValue(now({ days30_usd: 9 }), true), feedRowValue(now({ days7_usd: 6.1 }), false), feedRowValue(null, true)]).toEqual(["$6.10 this week", "On", "Off", "On"]);
+  });
+
+  test("a day costs what the rounds that are on take; an older computer's is as measured", () => {
+    const now = readFeed({ enabled: true, hours: [{ hour: "morning", at: "07:30", on: true, usd: 0.7 }, { hour: "noon", at: "12:00", on: true, usd: 0.4 }, { hour: "midnight", at: "00:00", on: true, usd: 9 }] });
+    expect(now.hours.map((one) => one.hour)).toEqual(["morning", "noon"]);
+    expect([feedADay(now.hours), feedADay(withHour(now, "noon", false).hours), feedADay(withHour(withHour(now, "noon", false), "morning", false).hours), feedADay([])]).toEqual(["≈ $1.10", "≈ $0.70", "$0.00", "≈ $1.50"]);
   });
 
   test("one card after another, the newest on top: neither the order the computer sends nor what was read moves one", () => {

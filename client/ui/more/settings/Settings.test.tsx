@@ -612,7 +612,8 @@ describe("Groups and Phone use", () => {
   });
 
   test("the Feed's switch turns the computer's feed on, and says why its last round failed", async () => {
-    let state: Record<string, unknown> = { enabled: false, rounds: [] };
+    const hours = [{ hour: "morning", at: "08:00", on: true, usd: 0.7 }, { hour: "noon", at: "12:00", on: true, usd: 0.4 }, { hour: "evening", at: "18:00", on: false, usd: 0.4 }];
+    let state: Record<string, unknown> = { enabled: false, rounds: [], hours };
     const posted: unknown[] = [];
     const c = computer({ name: "settings" }, () => null, {
       network: {
@@ -620,19 +621,20 @@ describe("Groups and Phone use", () => {
         "GET http://desk.test:9877/feed": () => json(state),
         "POST http://desk.test:9877/feed": (request: { body?: string }) => {
           posted.push(JSON.parse(String(request.body)));
-          state = { enabled: true, rounds: [], trouble: "The feed needs Claude Code on this computer: it looks on the web." };
+          state = { enabled: true, rounds: [], hours, trouble: "The feed needs Claude Code on this computer: it looks on the web." };
           return json({ ok: true, ...state });
         },
       },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:settings-feed");
-    await pressWhenEnabled(app, "id:settings-feed");
+    await app.waitFor("text:Off");
+    await app.press("id:settings-feed");
+    // What a day would take is there before it is on.
+    await app.waitFor("text:≈ $1.10");
+    expect(app.shows("id:feed-days")).toBe(false);
+    await pressWhenEnabled(app, "id:feed-switch");
     await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
     expect(posted).toEqual([{ action: "set", enabled: true }]);
-    // What it would spend is there before it is on.
-    await app.waitFor("text:On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.");
-    expect(app.shows("id:settings-feed-spent")).toBe(false);
   });
 
   test("a Feed the computer cannot make yet stays switched on and says what is missing; it can be turned off", async () => {
@@ -650,29 +652,63 @@ describe("Groups and Phone use", () => {
       },
     });
     const app = await open(HARNESS, c.options);
+    await app.waitFor("text:Not ready");
+    await app.press("id:settings-feed");
     await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
-    await pressWhenEnabled(app, "id:settings-feed");
+    await pressWhenEnabled(app, "id:feed-switch");
     await app.waitUntil(() => !app.shows("text:The feed needs Claude Code on this computer: it looks on the web."));
     expect(posted).toEqual([{ action: "set", enabled: false }]);
   });
 
-  test("the Feed’s row says what the last round and the last days cost", async () => {
+  test("the Feed’s row has what it took this week; its page the days, a press on one, and a round of the day turned off", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const state = {
+      enabled: true, rounds: [], cost: { last_usd: 0.5, days7_usd: 6.1, days30_usd: 42.5, more: true, by_day: [{ day: "2030-03-04", usd: 0 }, { day: "2030-03-05", usd: 4.1 }, { day: "2030-03-06", usd: 2 }] },
+      hours: [{ hour: "morning", at: "07:30", on: true, usd: 0.7 }, { hour: "noon", at: "12:00", on: true, usd: 0.4 }, { hour: "evening", at: "18:00", on: true, usd: 0.4 }],
+    };
+    let refuse = false;
     const c = computer({ name: "settings" }, () => null, {
-      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 } }) },
+      network: {
+        "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": () => json(state),
+        "POST http://desk.test:9877/feed": (request: { body?: string }) => {
+          const body = JSON.parse(String(request.body)) as { hour: string; enabled: boolean };
+          posted.push(body);
+          if (refuse) return json({ ok: false, error: "The disk is full." });
+          for (const one of state.hours) if (one.hour === body.hour) one.on = body.enabled;
+          return json({ ok: true, ...state });
+        },
+      },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:settings-feed-spent");
-    await app.waitFor("text:Last $0.47 · Week $6.10 · Month $12.30");
+    await app.waitFor("text:≈ $6.10 this week");
+    await app.press("id:settings-feed");
+    await app.waitFor("id:feed-days");
+    for (const text of ["≈ $6.10", "≈ $42.50", "≈ $1.50"]) expect(app.texts()).toContain(text);
+    // The day before the first that took something is not drawn.
+    expect(app.shows("id:feed-day-2030-03-04")).toBe(false);
+    await app.press("id:feed-day-2030-03-05");
+    for (const text of ["Tue, Mar 5", "$4.10"]) expect(app.texts()).toContain(text);
+    await app.press("id:feed-day-2030-03-05");
+    expect(app.texts()).toContain("Last 7 days");
+    await app.press("id:feed-hour-noon");
+    await app.waitFor("text:≈ $1.10");
+    expect(posted).toEqual([{ action: "hour", hour: "noon", enabled: false }]);
+    // Refused: it stands as it was, with the reason.
+    refuse = true;
+    await app.press("id:feed-hour-evening");
+    await app.waitFor("text:The disk is full.");
+    expect(app.texts()).toContain("≈ $1.10");
   });
 
-  test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {
+  test("usage counts have no switch where the computer never sends any, nor on an older computer", async () => {
     const locked = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": json({ enabled: false, locked: "environment" }) },
     });
     let app = await open(HARNESS, locked.options);
-    await app.waitFor("id:usage-counts");
-    await app.waitUntil(() => !app.enabled("id:usage-counts"));
-    expect(app.texts().some((text) => /^Off\b./.test(text))).toBe(false);
+    await app.waitUntil(() => app.requests().some((r) => r.url === "http://desk.test:9877/usage"));
+    await app.waitFor("text:Privacy Policy");
+    await app.wait(100);
+    expect(app.shows("id:usage-counts")).toBe(false);
 
     const older = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": { status: 404, body: "404 page not found" } },

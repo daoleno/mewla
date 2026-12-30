@@ -1,6 +1,6 @@
 import { answerError, bodyPurpose, signedFetch, signedJSON } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
-import { readFeed, type Feed } from "./feed";
+import { readFeed, type Feed, type FeedHourName } from "./feed";
 
 /** The person's feed on their computer (daemon/server/feed.go). */
 const POST = bodyPurpose("mewla-feed:post:POST:/feed");
@@ -15,6 +15,7 @@ export async function getFeed(server: StoredServer): Promise<Feed | null> {
 
 export type FeedAction =
   | { action: "set"; enabled: boolean }
+  | { action: "hour"; hour: FeedHourName; enabled: boolean }
   | { action: "again" }
   | { action: "seen"; round: string }
   /** Cards that were before the person long enough to be read. */

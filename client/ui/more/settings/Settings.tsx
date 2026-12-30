@@ -1,7 +1,7 @@
 import { computed, effect, host, openUrl, platform, signal, Storage, setColorScheme, Text, untracked, View, lifecycle } from "nsh";
 import { openWhatsNew } from "../../whatsnew/state";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
-import manifest from "../../nsh.json";
+import mark from "../../assets/brand/mark.webp";
 import { dense } from "../../kit/density";
 import { Page, Row, Section, SwitchRow } from "../../kit/kit";
 import { Sheet } from "../../kit/Sheet";
@@ -10,21 +10,21 @@ import { followFriends, friendsEnabled } from "../friends/state";
 import { pet } from "../../pets/pets";
 import type { PageNav } from "../routes";
 import { current } from "../../session";
-import { AboutUpdateRow } from "../../update/AboutUpdateRow";
-import { earlyUpdatesChanged, runningBuild } from "../../update/packageUpdate";
+import { AboutRow } from "../../update/AboutRow";
+import { earlyUpdatesChanged } from "../../update/packageUpdate";
 import { earlyUpdates, earlyUpdatesOffered, keepEarlyUpdates, loadEarlyUpdates } from "../../update/early";
 import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
-import { chooseFeed, feed, feedOn, feedSwitch, followFeed } from "../../feed/state";
+import { feed, feedOn, followFeed } from "../../feed/state";
 import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
-import { FEED_SPENDS, feedCostLine } from "../../../core/feed/feed";
+import { feedRowValue } from "../../../core/feed/feed";
 import { offCount } from "../../../core/permissions/items";
 import { isMacApp } from "../../mac/local";
-import { MacConnectionsSection, MacGeneralRows, MacVersionRow, MacWatchRow } from "../../mac/MacSettingsRows";
+import { MacConnectionsSection, MacGeneralRows, MacWatchRow } from "../../mac/MacSettingsRows";
 
 /** The appearance this phone chose: the system's, or always light or dark. */
 export type Appearance = "system" | "light" | "dark";
@@ -167,11 +167,9 @@ export function Settings(props: { nav: PageNav }) {
             /></If>
         </If>
         {/* The Feed: on for everybody since 12-30, so no trial of Labs any more; the computer holds the switch. */}
-        <If when={feed() !== null}><SwitchRow testID="settings-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || feed()?.needs || undefined}
-          checked={feedOn() || Boolean(feed()?.needs)} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
-        {/* What it spends stands beside its switch (owner 12-30). */}
-        <If when={feed() !== null}><Row testID="settings-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={FEED_SPENDS}
-          below={<If when={feed()?.cost}>{(cost) => <Text testID="settings-feed-spent" class={`mt-0.5 ${dense({ phone: "text-sub", window: "text-mac-sub" })} text-muted-foreground`}>{feedCostLine(cost())}</Text>}</If>} /></If>
+        {/* What it took this week stands at the right (owner 12-29: nobody pays for it without knowing); its page has the switch. An amount is never cut: a long one goes under. */}
+        <If when={feed() !== null}><Row testID="settings-feed" lead={tile("reader")} title="Feed" accessibilityLabel={`Feed, ${feedRowValue(feed(), feedOn())}`} chevron
+          trailing={<Text class={`${dense({ phone: "text-body", window: "text-mac-body" })} text-right text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{feedRowValue(feed(), feedOn())}</Text>} onPress={() => props.nav.push({ name: "settings-feed" })} /></If>
         {/* Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
       </Section>
@@ -191,26 +189,23 @@ export function Settings(props: { nav: PageNav }) {
 
       {/* Usage counts: the current computer holds the switch, for itself and its phones; an older Mewla has none. */}
       <Section title="Privacy" testID="settings-privacy">
-        <If when={usageState().enabled !== null}><SwitchRow
+        {/* Locked, the computer sends none whatever the switch says (a build of our own, CI, MEWLA_TELEMETRY=0): nothing to choose, so no switch. */}
+        <If when={usageState().enabled !== null && usageState().locked === ""}><SwitchRow
           testID="usage-counts"
           lead={tile("stats")}
-          title="Share anonymous usage counts"
+          title="Share usage counts"
+          accessibilityLabel="Share anonymous usage counts"
           subtitle={usageState().error || undefined}
           checked={usageState().enabled === true}
           busy={usageState().busy}
-          disabled={usageState().locked !== ""}
           onChange={chooseUsage}
         /></If>
         <Row lead={tile("shield-check")} title="Privacy Policy" chevron onPress={() => void openUrl(PRIVACY_URL)} />
       </Section>
 
-      {/* This app's version, its update right under it (owner 12-17: the update is About's, never a card of its own). */}
+      {/* This app: its mark, name and version, and its update in the same row (owner 12-17: the update is About's, never a card of its own). */}
       <Section title="About" testID="settings-about">
-        {/* Mewla for Mac: its version and its update in one row (update/desktopUpdate). */}
-        <If when={isMacApp()} else={<>
-          <Row testID="settings-version" lead={tile("info")} title="Mewla" subtitle={runningBuild()} value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
-          <AboutUpdateRow />
-        </>}><MacVersionRow /></If>
+        <AboutRow mark={mark} />
         <MovedRow />
         <Row testID="settings-whats-new" lead={tile("bulb")} title="What's new" chevron onPress={() => openWhatsNew()} />
         <Row lead={tile("help")} title="Support" chevron onPress={() => void openUrl(SUPPORT_URL)} />

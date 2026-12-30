@@ -448,7 +448,7 @@ The daemon connects out only for features you use:
 Anonymous counts show us where setup gets stuck and what people use. They are
 on by default. Turn them off with any of:
 
-- **Settings › Privacy › Share anonymous usage counts** (this computer and its
+- **Settings › Privacy › Share usage counts** (this computer and its
   phones)
 - `mewla telemetry off` (also `on`, `status`, `show` what waits, `reset` the
   id)

@@ -205,6 +205,8 @@ type state struct {
 	// empty: nothing (Maker.LookAround).
 	Needs  string  `json:"needs,omitempty"`
 	Rounds []Round `json:"rounds,omitempty"`
+	// Skip are the hours no round is made for by itself (Hours).
+	Skip []string `json:"skip,omitempty"`
 	// Said and TakenBack are from before there was a feed.md (MoveSaid); with a
 	// Why it is what Brain had learned.
 	Said      []oldSaid `json:"said,omitempty"`
@@ -421,6 +423,21 @@ func (s *Store) Did(id, what string, at time.Time) error {
 			}
 		}
 		return ErrNotFound
+	})
+}
+
+// SetHour says whether a round is made by itself for one of the Hours.
+func (s *Store) SetHour(hour string, on bool) error {
+	if !slices.Contains(Hours, hour) {
+		return errors.New("There is no such hour.")
+	}
+	return s.change(func(kept *state) error {
+		kept.Unopened = false
+		kept.Skip = slices.DeleteFunc(kept.Skip, func(one string) bool { return one == hour })
+		if !on {
+			kept.Skip = append(kept.Skip, hour)
+		}
+		return nil
 	})
 }
 

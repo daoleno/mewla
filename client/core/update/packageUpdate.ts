@@ -337,11 +337,13 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** What runs, for Settings → About: the build, and when it came over the air, on which installed app. */
-export function runningBuildLine(
+/** What runs, to copy for support: "Mewla 0.5.46 (54699), app 0.5.42, android 16"; the app is named when the code came over the air onto an older one. */
+export function buildDetails(
+  version: string,
   shell: { version?: string | null; build?: number | null },
   running: { version: string; build: number } | null,
-): string | undefined {
-  if (running) return `Build ${running.build}, over the air on app ${shell.version ?? "?"}`;
-  return shell.build != null ? `Build ${shell.build}` : undefined;
+  system: string,
+): string {
+  const build = running?.build ?? shell.build;
+  return [`Mewla ${version}${build ? ` (${build})` : ""}`, running && shell.version && shell.version !== version ? `app ${shell.version}` : "", system].filter(Boolean).join(", ");
 }

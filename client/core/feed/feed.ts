@@ -46,13 +46,18 @@ export type FeedFrom = { item: string; run: string; title: string };
 export type FeedSaid = { at: string; text: string };
 
 /** What the feed took in dollars, at the prices the agents report: the last round, the last 7 days and the last 30. `more`: a step had no price. */
-export type FeedCost = { last: number; days7: number; days30: number; more: boolean };
+export type FeedCost = { last: number; days7: number; days30: number; more: boolean; /** The last seven of the person's days, today last; none from an older Mewla. */ byDay: FeedDay[] };
+/** `day`: "2026-12-30". */
+export type FeedDay = { day: string; usd: number };
+/** A round it makes by itself: `at` ("07:30") is when it is ready, `usd` what one like it takes. */
+export type FeedHour = { hour: FeedHourName; at: string; on: boolean; usd: number };
+export type FeedHourName = "morning" | "noon" | "evening";
 
 /**
  * The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. `needs`: it is switched
  * on but not there (`enabled` is false) for want of something on the computer, and comes by itself once that is there.
  */
-export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; needs: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
+export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; needs: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null; /** None from an older Mewla. */ hours: FeedHour[] };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => Boolean(one) && typeof one === "object") : []);
@@ -61,17 +66,36 @@ const usd = (value: unknown): number => (typeof value === "number" && Number.isF
 
 function readCost(value: unknown): FeedCost | null {
   const cost = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-  return cost && { last: usd(cost.last_usd), days7: usd(cost.days7_usd), days30: usd(cost.days30_usd), more: cost.more === true };
+  return cost && { last: usd(cost.last_usd), days7: usd(cost.days7_usd), days30: usd(cost.days30_usd), more: cost.more === true, byDay: list(cost.by_day).map((one) => ({ day: str(one.day), usd: usd(one.usd) })).filter((one) => one.day) };
+}
+const HOURS: readonly FeedHourName[] = ["morning", "noon", "evening"];
+const readHours = (value: unknown): FeedHour[] =>
+  list(value).flatMap((one) => { const hour = HOURS.find((name) => name === one.hour); return hour ? [{ hour, at: str(one.at), on: one.on === true, usd: usd(one.usd) }] : []; });
+
+/** What a day takes when every round is made, from a computer that does not say it: measured 12-29 and 12-30 on invented people's notes. */
+const DAY_USD = 1.5;
+
+/** What it took, for its page and its row: the last seven days ("$15.99"; "≈ $15.99" when a step had no price), and the last thirty when they are more. `days` begin with the first that took something. */
+export function feedSpent(cost: FeedCost | null | undefined): { usd: number; week: string; month: string; days: FeedDay[] } | null {
+  if (!cost) return null;
+  const money = cost.more ? aboutUSD : formatUSD;
+  const usd = cost.byDay.length ? cost.byDay.reduce((sum, one) => sum + one.usd, 0) : cost.days7;
+  if (usd <= 0 && cost.days30 <= 0) return null;
+  return { usd, week: money(usd), month: cost.days30 - usd >= 0.01 ? money(cost.days30) : "", days: cost.byDay.slice(Math.max(0, cost.byDay.findIndex((one) => one.usd > 0))) };
 }
 
-/** What it spends by itself, at the agents' list prices: measured 12-29 and 12-30 on invented people's notes (docs/sessions.md). */
-export const FEED_SPENDS = "On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.";
+/** What a day of its own rounds takes: "≈ $1.50". */
+export const feedADay = (hours: readonly FeedHour[]): string => aboutUSD(hours.length ? hours.reduce((sum, one) => sum + (one.on ? one.usd : 0), 0) : DAY_USD);
+export const aboutUSD = (value: number): string => (value > 0 ? `≈ ${formatUSD(value)}` : formatUSD(0));
 
-/** "Last $0.47 · Week $6.10 · Month $12.30"; a plus when it was more than that. */
-export function feedCostLine(cost: FeedCost): string {
-  const money = (value: number) => `${formatUSD(value)}${cost.more ? "+" : ""}`;
-  return `Last ${money(cost.last)} · Week ${money(cost.days7)} · Month ${money(cost.days30)}`;
+/** The value on its row in Settings: what it took this week, or whether it is on; on and not able to, its page says why. */
+export function feedRowValue(feed: Feed | null, on: boolean): string {
+  const spent = on ? feedSpent(feed?.cost) : null;
+  return feed?.needs ? "Not ready" : !on ? "Off" : spent && spent.usd > 0 ? `${spent.week} this week` : "On";
 }
+
+/** The feed with the round of one hour on or off. */
+export const withHour = (feed: Feed, hour: FeedHourName, on: boolean): Feed => ({ ...feed, hours: feed.hours.map((one) => (one.hour === hour ? { ...one, on } : one)) });
 
 function readFrom(value: unknown): FeedFrom | null {
   const from = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -121,6 +145,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
     })).filter((round) => round.id && round.cards.length > 0).sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : 0)),
     said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text) })).filter((said) => said.at && said.text),
     cost: readCost(answer?.cost),
+    hours: readHours(answer?.hours),
   };
 }
 

@@ -2,7 +2,7 @@ import { host, mount, signal, Text, View } from "nsh";
 import type { AppUpdateState } from "../../../core/update/appUpdate";
 import nacl from "../../../core/vendor/nacl";
 import { Section } from "../../kit/kit";
-import { AboutUpdateRow } from "../AboutUpdateRow";
+import { AboutRow } from "../AboutRow";
 import { type AppUpdate, createAppUpdate } from "../update";
 
 /**
@@ -37,7 +37,7 @@ update.start();
 mount(() => (
   <View class="flex-1 bg-background px-4">
     <Section title="About">
-      <AboutUpdateRow update={update} />
+      <AboutRow update={update} />
     </Section>
     {update.pending() ? <Text>Update pending</Text> : null}
   </View>

@@ -10,6 +10,7 @@ export type SettingsLinkRoute =
   | { name: "settings-providers" }
   | { name: "settings-agents" }
   | { name: "settings-friends" }
+  | { name: "settings-feed" }
   | { name: "settings-phone" }
   | { name: "settings-iphone" }
   | { name: "settings-pet" }
@@ -21,6 +22,7 @@ const PAGES: Record<string, SettingsLinkRoute> = {
   "model-providers": { name: "settings-providers" },
   agents: { name: "settings-agents" },
   friends: { name: "settings-friends" },
+  feed: { name: "settings-feed" },
   phone: { name: "settings-phone" },
   iphone: { name: "settings-iphone" },
   pet: { name: "settings-pet" },

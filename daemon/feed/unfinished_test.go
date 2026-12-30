@@ -247,7 +247,7 @@ func TestARoundsDetailGoesAndItsCostStays(t *testing.T) {
 			t.Errorf("%+v", round)
 		}
 	}
-	if cost := kept.cost(nil, noon.AddDate(0, 0, 40)); cost.Last != 1 || cost.Days != 2 {
+	if cost := kept.cost(nil, noon.AddDate(0, 0, 40), time.UTC); cost.Last != 1 || cost.Days != 2 {
 		t.Errorf("%+v", cost)
 	}
 }

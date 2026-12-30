@@ -10,7 +10,7 @@ import (
 )
 
 // View is the feed as the apps and Brain see it: the cards, and nothing of what
-// was looked for or held back.
+// was looked for or held back. Off, it has only what it costs.
 type View struct {
 	Enabled bool `json:"enabled"`
 	// Making: a round is being made, or about to be. Trouble is why the last try failed.
@@ -25,6 +25,46 @@ type View struct {
 	Said []SaidView `json:"said,omitempty"`
 	// Cost is what the feed took; nil before the first round.
 	Cost *CostView `json:"cost,omitempty"`
+	// Hours are the rounds it makes by itself in a day.
+	Hours []HourView `json:"hours"`
+}
+
+// HourView is one of the Hours: At is when its round is ready ("07:30"), USD
+// what one like it took on average, or as measured before they had one. Asking
+// for a round now takes what the morning's does.
+type HourView struct {
+	Hour string  `json:"hour"`
+	At   string  `json:"at"`
+	On   bool    `json:"on"`
+	USD  float64 `json:"usd"`
+}
+
+// What a round took on invented people's notes, 12-29 and 12-30 (docs/security-and-privacy.md).
+const (
+	wholeUSD = 0.70
+	smallUSD = 0.40
+)
+
+// hours are the Hours on the person's clock, with what each takes.
+func (s state) hours(usual time.Duration) []HourView {
+	average := func(small bool, otherwise float64) float64 {
+		sum, count := 0.0, 0
+		for _, round := range s.Rounds {
+			if round.From == nil && !round.Open && round.Small == small && !round.Cost.Unpriced && round.Cost.USD > 0 {
+				sum, count = sum+round.Cost.USD, count+1
+			}
+		}
+		if count == 0 {
+			return otherwise
+		}
+		return sum / float64(count)
+	}
+	at := func(clock time.Duration) string { return time.Time{}.Add(clock).Format("15:04") }
+	out := []HourView{{Morning, at(max(usual, dayBegins+lead)), !s.skips(Morning), average(false, wholeUSD)}}
+	for _, small := range smallHours {
+		out = append(out, HourView{small.name, at(time.Duration(small.hour) * time.Hour), !s.skips(small.name), average(true, smallUSD)})
+	}
+	return out
 }
 
 // SaidView is a line of theirs; At is its name for the app, which gives it back.
@@ -42,14 +82,32 @@ type CostView struct {
 	// More: a step ran on an agent that reports no price, or was stopped
 	// before it answered, so it was more.
 	More bool `json:"more,omitempty"`
+	// ByDay are the last costDays of the person's days, today last.
+	ByDay []DayCost `json:"by_day,omitempty"`
 }
+
+// DayCost is what one of their days took.
+type DayCost struct {
+	Day string  `json:"day"`
+	USD float64 `json:"usd"`
+}
+
+const costDays = 7
 
 // cost adds up what the feed took until now; open are the round and the result
 // that are not finished.
-func (s state) cost(open []*unfinished, now time.Time) *CostView {
+func (s state) cost(open []*unfinished, now time.Time, zone *time.Location) *CostView {
 	var out CostView
+	first := dayOfFeed(now, zone).AddDate(0, 0, 1-costDays)
+	for day := range costDays {
+		out.ByDay = append(out.ByDay, DayCost{Day: first.AddDate(0, 0, day).Format(time.DateOnly)})
+	}
 	count := func(cost Cost, at time.Time) {
 		out.Days += cost.USD
+		day := dayOfFeed(at, zone).Format(time.DateOnly)
+		if i := slices.IndexFunc(out.ByDay, func(one DayCost) bool { return one.Day == day }); i >= 0 {
+			out.ByDay[i].USD += cost.USD
+		}
 		if at.After(now.AddDate(0, 0, -7)) {
 			out.Week += cost.USD
 		}
@@ -72,7 +130,7 @@ func (s state) cost(open []*unfinished, now time.Time) *CostView {
 	for _, one := range open {
 		count(one.Cost, now)
 	}
-	if out == (CostView{}) {
+	if out.Last == 0 && out.Days == 0 && !out.More {
 		return nil
 	}
 	return &out
@@ -175,15 +233,21 @@ func inOrder(rounds []Round) []Round {
 	return out
 }
 
-// View is the feed now, as it is read. Off, it is only that.
+// View is the feed now, as it is read. Off, it has no cards.
 func (m *Maker) View() (View, error) {
 	kept, err := m.Store.now()
 	view := View{Enabled: kept.on(), Rounds: []RoundView{}}
-	if err != nil || !kept.on() {
+	if err != nil {
+		return view, err
+	}
+	clock := m.personsClock()
+	view.Hours = kept.hours(clock.usual)
+	if !kept.on() {
 		if kept.Enabled {
 			view.Needs = kept.Needs
 		}
-		return view, err
+		view.Cost = kept.cost(nil, m.now(), clock.zone)
+		return view, nil
 	}
 	view.Making = m.Making() || kept.Asked && !kept.Alone
 	if guide, err := m.Store.guide(); err == nil {
@@ -200,7 +264,7 @@ func (m *Maker) View() (View, error) {
 			open = append(open, one)
 		}
 	}
-	view.Cost = kept.cost(open, m.now())
+	view.Cost = kept.cost(open, m.now(), clock.zone)
 	if !view.Making {
 		view.Trouble = kept.Trouble
 		view.Empty = view.Trouble == "" && kept.foundNothing(m.now())

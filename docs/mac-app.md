@@ -79,7 +79,7 @@ on opens **Settings → Permissions** at that permission.
   has, it carries the Mac's own rows: **Start at login**, **Quick chat** and
   **Screen in Quick Chat** in General, **Watch** in Agents, **Connections**
   (where phones reach this Mac, and **Turn off LAN**) and the version with
-  **Check for updates** in About. The page has two groups, each with a **+ Pair** button beside its
+  its update in About. The page has two groups, each with a **+ Pair** button beside its
   title:
   - **Phones and apps**: one row per phone, browser or other Mewla app, with
     when it was last active ("12 min ago"). A device paired again (the app
@@ -132,10 +132,11 @@ To install at once: **Update now** in Brain's Chat, **Update** at the top
 right of the window, or **Restart to update to X** in the cat's menu. The
 button then reads **Updating** with the download's progress, and the window
 restarts as the new version the moment it runs; if the update fails, the
-button is **Update** again and **Settings → General** says why.
-**Settings → General** has the one update control beside the version:
-**Check for updates** (**Up to date** once it found nothing), the download,
-**Restart to update**, or **Try again** with the reason. With the daemon
+button is **Update** again and **Settings → About** says why.
+**Settings → About** has the version and its update in one row: **Up to date**
+(click the row to look again), the download, **Restart** with the version it
+goes to, or **Retry** with the reason. Right-click the row to copy the version
+and build for support. With the daemon
 stopped, the update goes in when you quit Mewla. Run from the disk image,
 **Update to X** opens the release page instead.
 
