@@ -122,6 +122,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     // A step that finishes after the page was left (Restart Mewla, Stop) opens nothing.
     if (!target || gone) return;
     dropSession();
+    const askedAt = Date.now();
     const token = ++epoch;
     const active = () => token === epoch && isCurrent(target.id);
     slowWatch.reset();
@@ -166,6 +167,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const watch = how === "watch" && !!next.agent;
     watching.set(watch ? { worker } : null);
     const viewer = new RemoteSession(target, {
+      beforeMs: Math.max(1, Date.now() - askedAt),
       watch,
       // A phone controlling the computer's own screen asks for a desktop of its stage's shape (a Mac lays itself
       // out so; the others show their screen as it is). The stage is the window below the bar and above the keys.

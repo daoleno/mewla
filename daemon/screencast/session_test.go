@@ -61,11 +61,28 @@ func TestSessionVideoAndInput(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	session, viewer, frames, channels, gotInput, inputs, inMu := startViewer(ctx, t, webrtc.Configuration{}, nil)
+	marks := make(chan string, 8)
+	session, viewer, frames, channels, gotInput, inputs, inMu := startViewer(ctx, t, webrtc.Configuration{}, nil, func(c *Config) {
+		c.Mark = func(name string) {
+			if name == "tap" || name == "tap_capture" || name == "tap_frame" {
+				marks <- name
+			}
+		}
+	})
 	defer session.Close()
 	defer viewer.Close()
-	_ = frames
 	testInput(ctx, t, session, frames, channels, gotInput, inputs, inMu)
+	session.cfg.Source.(*fakeSource).change()
+	for _, want := range []string{"tap", "tap_capture", "tap_frame"} {
+		select {
+		case got := <-marks:
+			if got != want {
+				t.Fatalf("mark %q, want %q", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("no %s", want)
+		}
+	}
 }
 
 func startViewer(ctx context.Context, t *testing.T, viewerConfig webrtc.Configuration, ice []webrtc.ICEServer, opts ...func(*Config)) (*Session, *webrtc.PeerConnection, chan int, chan *webrtc.DataChannel, chan struct{}, *[][]byte, *sync.Mutex) {

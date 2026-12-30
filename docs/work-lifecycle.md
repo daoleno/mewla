@@ -94,6 +94,10 @@ lease is at most 24 hours (86400 s). A longer one is cut to it, not refused, so
 the Worker is never stuck on it; the answer carries `"lease_capped": true` and
 `lease_seconds` is the value in force.
 
+The Turn's record keeps the declared check-in, so it holds when Mewla restarts on
+the computer that runs the Worker, as it does to update: the Worker is not then
+reported as stopped. A question to Brain (`attention`) withdraws it.
+
 A Worker that waits a long time for something outside itself (a deploy, a
 backfill, a review by a person) has no `waiting` status to report. It stays
 `running` with a lease that fits the wait, at most 24 hours, and renews it on
@@ -118,6 +122,10 @@ The reason comes from the provider's own structured record, not the screen:
   category and `apiErrorStatus`. It can follow a partial `end_turn` flush and
   still ends that Activity.
 - **Codex:** an `event_msg` of type `error` with `codex_error_info`.
+
+A compaction is not a turn. When Claude Code compacts an idle conversation to
+save its prompt cache, its summary is no input to the Worker and its last
+message stays the last one.
 
 The record is carried as `ProviderActivity.error`. Only its code and HTTP status
 are read; the message is for people. Mewla never guesses from wording, so an error

@@ -147,6 +147,18 @@ func (s *Store) EscalateStalledTurn(stall watcher.TurnStall) error {
 	if string(st.ID) != strings.TrimSpace(stall.WorkID) {
 		return nil
 	}
+	// A turn is not stopped while the check-in its Worker declared runs. The
+	// computer that runs the Worker should know; an older Mewla there forgets
+	// it when it restarts, and this record does not.
+	if stall.Reason == "stopped" {
+		turn, current, err := s.Turn(stall.SessionID)
+		if err != nil {
+			return err
+		}
+		if current && turn.TurnID == strings.TrimSpace(stall.TurnID) && turn.DeclaredUntil.After(stall.At) {
+			return nil
+		}
+	}
 	details, err := json.Marshal(turnStallDetails{
 		SessionID: stall.SessionID, TurnID: stall.TurnID, Reason: stall.Reason, Attempts: stall.Attempts,
 	})

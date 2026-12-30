@@ -228,6 +228,35 @@ func TestSuperviseDelegatedTurnsHonoursALeaseTheWorkerDeclaredOnTheTurn(t *testi
 	}
 }
 
+// A daemon that restarted since the Worker's report holds no lease for it (31
+// Dec 2026: the update to 0.5.49 restarted two computers, and both called an
+// idle Worker stopped minutes later). The turn's own record still does.
+func TestSuperviseDelegatedTurnsHonoursTheDeclaredCheckInAfterARestart(t *testing.T) {
+	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
+	submits := []string{}
+	w := newRecoveryWatcher(ledger, &submits)
+	settled := time.Date(2026, 12, 30, 16, 31, 55, 0, time.UTC)
+	until := settled.Add(12 * time.Hour)
+	stopped := func(at time.Time) probedPollWorker {
+		item := stalledPollItem(at, settled, "a1", nil)
+		item.workerSnap.Command = "claude"
+		item.content = "● Both ready for train 6.\n────\n❯ \n────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+		item.turn.DeclaredUntil = until
+		return item
+	}
+	restarted := settled.Add(104 * time.Minute)
+	for _, at := range []time.Time{restarted, restarted.Add(5 * time.Minute), until.Add(-time.Second)} {
+		w.superviseDelegatedTurns([]probedPollWorker{stopped(at)})
+	}
+	if len(ledger.stalls) != 0 {
+		t.Fatalf("a Worker inside the check-in it declared was reported stopped: %+v", ledger.stalls)
+	}
+	w.superviseDelegatedTurns([]probedPollWorker{stopped(until.Add(time.Second))})
+	if len(ledger.stalls) != 1 || ledger.stalls[0].Reason != "stopped" {
+		t.Fatalf("stalls = %+v, want one stop once the check-in ran out", ledger.stalls)
+	}
+}
+
 // recoveryLedger is a durable in-memory Work Event store for the supervisor.
 type recoveryLedger struct {
 	*fakeTurnLedger

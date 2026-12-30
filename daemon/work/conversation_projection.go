@@ -80,7 +80,7 @@ func ProjectUserAttachments(event CodexConversationEvent) CodexConversationEvent
 func LastAgentMessage(conversation CodexConversation) (text, at string) {
 	for index := len(conversation.Events) - 1; index >= 0; index-- {
 		event := conversation.Events[index]
-		if event.Kind != "user_message" && event.Kind != "assistant_message" {
+		if event.Kind != "user_message" && event.Kind != "assistant_message" || event.Origin == ConversationOriginProvider {
 			continue
 		}
 		shown := SanitizeConversationProjection(CodexConversation{Events: []CodexConversationEvent{event}}).Events

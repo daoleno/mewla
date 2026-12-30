@@ -76,6 +76,14 @@ describe("an agent's screen in Brain's chat", () => {
     await app.waitFor("id:agent-view-still", { timeout: 5_000 });
     expect(app.shows("id:agent-view-title")).toBe(true);
     await app.waitUntil(() => viewers(app, "app.socketOpened") === 1, { timeout: 10_000 });
+    // First video can precede the layout. A separate time measures when the still gives way.
+    const seen = () => app.host.posts().filter(p => p.name === "app.socketSent")
+      .map(p => (p.data as { message: { first_ms?: number; reveal_ms?: number; before_ms?: number } }).message);
+    await app.host.send("app.viewer", { type: "connected", width: 390, height: 760 });
+    await app.waitUntil(() => seen().some(m => !!m.first_ms));
+    expect(seen().some(m => !!m.reveal_ms)).toBe(false);
+    await app.host.send("app.socketPush", { message: { type: "reflow", on: true, host: "example.test" } });
+    await app.waitUntil(() => seen().some(m => !!m.reveal_ms && !!m.before_ms));
     // The view covers the chat, which stays as it is under it.
     expect(app.shows("id:composer")).toBe(true);
     await app.press("id:agent-view-back");

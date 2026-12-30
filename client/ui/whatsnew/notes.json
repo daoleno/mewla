@@ -5,6 +5,7 @@
       "date": "2026-12-31",
       "highlights": [],
       "fixes": [
+        "Brain is no longer called to an agent that is only waiting, after Mewla updates its computer.",
         "Select words in a message on your phone: Reply comes first in the menu, then Copy."
       ]
     },

@@ -752,7 +752,7 @@ export function mountScreenViewer(container, post) {
   }
 
   // Pushed video: the computer offers, this page answers through the host.
-  function startVideo() {
+  function startVideo(attempt) {
     const ticket = opening;
     let connected = false;
     keys.terminal = false; // until this connection says otherwise
@@ -770,9 +770,11 @@ export function mountScreenViewer(container, post) {
         picture = video.element;
         pictureSized(width, height);
       },
-      // The view is live with its first picture shown, not before: the page's own loading state covers
-      // the time without one.
-      frame: () => {
+      timing: (stage, ms) => {
+        if (ticket === opening) post({ type: "timing", attempt, stage, ms });
+      },
+      // Only a presented picture can uncover the view. loadeddata can be earlier.
+      frame: (metadata) => {
         if (ticket !== opening) return;
         stats.updates++;
         drawn = true;
@@ -782,7 +784,11 @@ export function mountScreenViewer(container, post) {
           shown = true;
           cover.style.display = "none";
           dropStill();
-          post({ type: "connected", width: fbW, height: fbH });
+          post({
+            type: "connected", attempt, width: fbW, height: fbH,
+            decodeMs: metadata?.processingDuration != null ? metadata.processingDuration * 1000 : undefined,
+            receiveMs: metadata?.receiveTime != null ? metadata.presentationTime - metadata.receiveTime : undefined,
+          });
           picturesSoon();
         }
       },
@@ -882,11 +888,11 @@ export function mountScreenViewer(container, post) {
   }
 
   let opening = 0;
-  function open() {
+  function open(attempt) {
     // A connection again: the picture there is stays until the new one shows.
     close(false, true);
     ++opening;
-    startVideo();
+    startVideo(attempt);
   }
 
   function close(notify, hold) {
@@ -918,7 +924,7 @@ export function mountScreenViewer(container, post) {
 
   function handle(message) {
     switch (message.type) {
-      case "open": open(); break;
+      case "open": open(message.attempt); break;
       case "close": close(false, !!message.hold); break;
       case "text": if (live()) typeText(message.text, message.mods); break;
       case "key": if (live()) withModifiers(message.mods, () => sendKey(keysymNamed(message.key), null)); break;

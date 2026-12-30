@@ -163,7 +163,9 @@ func (p *workProviderActivityProbe) ObserveProviderActivity(
 	}
 	for index := len(conversation.Events) - 1; index >= 0; index-- {
 		event := conversation.Events[index]
-		if event.Kind != "user_message" || strings.TrimSpace(event.Body) == "" {
+		// What the provider wrote itself (a compaction's summary) was sent to
+		// nobody.
+		if event.Kind != "user_message" || event.Origin == work.ConversationOriginProvider || strings.TrimSpace(event.Body) == "" {
 			continue
 		}
 		observation.AdmissionStream = strings.Join([]string{

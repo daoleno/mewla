@@ -344,6 +344,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	out := startViewerOutbox(ctx, cancel, conn, func(error) string { return "display closed" })
 	defer out.wait()
 	sendJSON := func(v any) { out.sendJSON(v) }
+	summary := newViewSummary(device.ID, "display:"+worker, clientaddr.Path(r))
 	view, err := s.displays.View(worker)
 	if err != nil {
 		sendJSON(map[string]string{"type": "error", "error": err.Error()})
@@ -396,7 +397,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		sendJSON(map[string]string{"type": "error", "error": "This display can't be shown"})
 		return
 	}
-	summary := newViewSummary(device.ID, "display:"+worker, clientaddr.Path(r))
+	summary.mark("source")
 	defer func() {
 		var castErr error
 		if cast != nil {

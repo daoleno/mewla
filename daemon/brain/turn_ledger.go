@@ -70,6 +70,12 @@ type TurnRecord struct {
 	// Control lease facts, and the sole basis for session.stale. An old turn's
 	// expired lease can never make a newer turn stale.
 	LeaseDeadline time.Time `json:"lease_deadline,omitempty"`
+	// DeclaredUntil is when the Worker said it would check in next, with its
+	// latest report of this turn, and DeclaredPhase the phase of that report;
+	// zero when it declared none. The watcher that runs the Worker holds the
+	// same in memory only, so this is what outlives its restart.
+	DeclaredUntil time.Time `json:"declared_until,omitzero"`
+	DeclaredPhase string    `json:"declared_phase,omitempty"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
@@ -252,6 +258,7 @@ func (t TurnRecord) snapshot() watcher.TurnSnapshot {
 		ProcessIdentity:        t.ProcessIdentity,
 		TranscriptBinding:      t.TranscriptBinding,
 		LeaseDeadline:          t.LeaseDeadline,
+		DeclaredUntil:          t.DeclaredUntil,
 		SignalProtocol:         t.SignalProtocol,
 		PayloadSHA256:          t.PayloadSHA256,
 		Reclaimed:              t.Reclaimed,
@@ -1057,6 +1064,26 @@ type turnMutation struct {
 	workUpdate      WorkUpdate
 	recordFact      bool
 	changed         bool
+}
+
+// declareCheckIn keeps what a Worker's own report says of its next check-in,
+// as classifier.ApplyProgress keeps it on the Session: a lease is the latest
+// word; a running report without one, in the same phase, only checks in and
+// leaves a running lease standing; any other report declares none.
+func declareCheckIn(turn *TurnRecord, fact watcher.TurnFact) {
+	if fact.Class != watcher.EvidenceControl || fact.Kind != "running" && fact.Kind != "attention" {
+		return
+	}
+	switch {
+	case fact.Kind == "running" && fact.LeaseSeconds > 0:
+		turn.DeclaredUntil = fact.At.UTC().Add(time.Duration(fact.LeaseSeconds) * time.Second)
+	case fact.Kind == "running" && turn.Status != watcher.TurnBlocked &&
+		turn.DeclaredPhase == fact.Phase && turn.DeclaredUntil.After(fact.At):
+		return
+	default:
+		turn.DeclaredUntil = time.Time{}
+	}
+	turn.DeclaredPhase = fact.Phase
 }
 
 // reduceTurnFact is the canonical transition table (worklog C.2.3). It never
@@ -2109,6 +2136,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 	}
 
 	// Apply the mutation to the ledger row.
+	declareCheckIn(&turn, fact)
 	if !mutation.admission.Empty() {
 		turn.Admission = mutation.admission
 		turn.ActivityID = firstNonEmpty(turn.ActivityID, mutation.activityID)
