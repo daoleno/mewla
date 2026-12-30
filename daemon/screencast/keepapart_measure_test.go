@@ -6,8 +6,8 @@ import (
 	"math/rand"
 	"os"
 	"sort"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -15,19 +15,21 @@ import (
 // timing after the press before it, so no press waits past the latency the link already gave that one.
 // Keys never wait, and a pointer move waits only for the press it came after.
 func TestKeepApartAddsNoLatencyBeyondTheLinks(t *testing.T) {
-	r := keepApartRun(t, rand.New(rand.NewSource(1)), linkProfile{oneWay: 20 * time.Millisecond, jitter: 4 * time.Millisecond}, 12, 120*time.Millisecond, true)
+	steady := linkProfile{oneWay: 20 * time.Millisecond, jitter: 4 * time.Millisecond}
+	r := keepApartRun(t, rand.New(rand.NewSource(1)), steady, 12, 120*time.Millisecond, true)
 	for i, p := range r.presses {
-		if p.added > 60*time.Millisecond {
+		// The viewer's stamps are whole milliseconds.
+		if p.added > steady.jitter+time.Millisecond {
 			t.Fatalf("press %d on a steady link waited %v after it arrived", i, p.added)
 		}
 	}
-	if r.keyWait > 60*time.Millisecond {
+	if r.keyWait > 0 {
 		t.Fatalf("a key waited %v", r.keyWait)
 	}
 	// One press held up by a loss, then the person goes on tapping elsewhere: no tap after it waits.
 	r = keepApartRun(t, rand.New(rand.NewSource(3)), linkProfile{oneWay: 20 * time.Millisecond, jitter: 4 * time.Millisecond, loss: 0.25, rto: 250 * time.Millisecond}, 12, 150*time.Millisecond, false)
 	for i, p := range r.presses {
-		if p.added > 60*time.Millisecond {
+		if p.added > 0 {
 			t.Fatalf("press %d elsewhere waited %v after it arrived", i, p.added)
 		}
 	}
@@ -144,67 +146,36 @@ func keepApartRun(t *testing.T, rng *rand.Rand, link linkProfile, n int, gap tim
 	}
 	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].at < msgs[j].at })
 
-	var mu sync.Mutex
-	passed := make([]time.Duration, n)
-	start := time.Now()
-	s := &Session{cfg: Config{Input: func(m []byte) error {
-		if m[0] == 5 && m[1] == 1 {
-			mu.Lock()
-			for i := range passed {
-				if passed[i] == 0 {
-					passed[i] = time.Since(start)
-					break
-				}
-			}
-			mu.Unlock()
-		}
-		return nil
-	}}}
 	var result keepApartResult
-	// The reliable channel is handled in order, one message after another; moves on their own.
-	reliable := make(chan msg, len(msgs))
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for m := range reliable {
-			began := time.Now()
-			s.reliable(m.data)
-			if m.kind == 'k' {
+	// On the test's own clock (synctest), and one message after another as they arrive: time passes only while
+	// keepApart waits or nothing has come, so what is measured is its wait and never the machine's. 12-30: a slow
+	// runner's own 99 ms on one press failed this.
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var passed []time.Duration
+		s := &Session{cfg: Config{Input: func(m []byte) error {
+			if m[0] == 5 && m[1] == 1 {
+				passed = append(passed, time.Since(start))
+			}
+			return nil
+		}}}
+		for _, m := range msgs {
+			time.Sleep(m.at - time.Since(start))
+			switch m.kind {
+			case 'm':
+				s.move(m.data)
+				result.moveWait = max(result.moveWait, time.Since(start)-m.at)
+			case 'k':
+				began := time.Now()
+				s.reliable(m.data)
 				result.keyWait = max(result.keyWait, time.Since(began))
+			case 'p':
+				s.reliable(m.data)
+				at := passed[len(result.presses)]
+				result.presses = append(result.presses, pressTiming{made: madeAt[m.idx], arrived: m.at, passed: at, added: at - m.at})
 			}
 		}
-	}()
-	var moves sync.WaitGroup
-	for _, m := range msgs {
-		if d := m.at - time.Since(start); d > 0 {
-			time.Sleep(d)
-		}
-		if m.kind == 'm' {
-			moves.Add(1)
-			go func(data []byte) {
-				defer moves.Done()
-				began := time.Now()
-				s.move(data)
-				mu.Lock()
-				result.moveWait = max(result.moveWait, time.Since(began))
-				mu.Unlock()
-			}(m.data)
-			continue
-		}
-		if m.kind == 'p' {
-			mu.Lock()
-			result.presses = append(result.presses, pressTiming{made: madeAt[m.idx], arrived: time.Since(start)})
-			mu.Unlock()
-		}
-		reliable <- m
-	}
-	close(reliable)
-	<-done
-	moves.Wait()
-	for i := range result.presses {
-		result.presses[i].passed = passed[i]
-		result.presses[i].added = max(0, passed[i]-result.presses[i].arrived)
-	}
+	})
 	return result
 }
 
