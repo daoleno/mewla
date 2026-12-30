@@ -62,7 +62,7 @@ export type ScreenHostMessage =
   /** Web: the view goes full size, and the browser's own shortcuts go to the remote. */
   | { type: "fullsize" }
   /** Where a picture shorter than the page sits. */
-  | { type: "align"; align: "top" | "center" };
+  | { type: "align"; align: "top" | "center" | "across" };
 
 export type ScreenModifier = "Command" | "Control" | "Option" | "Shift";
 export type ScreenKey =

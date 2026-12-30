@@ -58,6 +58,18 @@ const kinds = (actions: TouchAction[]) => actions.map((a) => a.type).filter((k) 
 const sent = (actions: TouchAction[]) => actions.filter((a) => a.type === "move" || a.type === "button" || a.type === "click" || a.type === "wheel" || a.type === "scroll");
 const notches = (actions: TouchAction[]) => actions.reduce((n, a) => n + (a.type === "wheel" ? a.dy : 0), 0);
 
+// 12-30: a page laid out for the phone stood in the floating window as a strip between two black bars.
+test("across: an upright picture is as wide as the view, from its top; a wide one is whole", () => {
+  const control = new TouchControl();
+  control.align = "across";
+  control.viewport(180, 112);
+  control.picture(716, 1430);
+  expect(control.view.s).toBeCloseTo(180 / 716);
+  expect([control.view.tx, control.view.ty]).toEqual([0, 0]);
+  control.picture(1280, 800);
+  expect(800 * control.view.s).toBeCloseTo(112);
+});
+
 describe("one finger acts on the computer", () => {
   test("a tap clicks where the finger is, with a ring, and the pointer goes there (resting)", () => {
     const c = desk();
@@ -155,6 +167,30 @@ describe("one finger acts on the computer", () => {
     }
     const gaps = times.slice(1).map((t, i) => t - times[i]);
     expect(gaps[gaps.length - 1]).toBeGreaterThan(gaps[0]);
+  });
+
+  // 12-30: a scroll over Wikipedia left the pointer on a link, and its preview opened over the page.
+  test("on a page touched as a page, the pointer leaves the place a scroll ended; with the handle it stays", () => {
+    for (const handle of [false, true]) {
+      const c = desk();
+      c.setHandle(handle);
+      const d = driver(c);
+      const away = () => sent(d.out).filter((a) => a.type === "move" && a.x === c.width - 1).length;
+      d.stroke([200, 470], [200, 390], 80, { hz: 120, lift: false });
+      d.wait(200);
+      expect(away()).toBe(0);
+      d.up(200, 390);
+      expect(away()).toBe(handle ? 0 : 1);
+      // A flick: once it has slowed to a stop, or as the next touch catches it.
+      d.stroke([200, 470], [200, 390], 80, { hz: 120 });
+      expect(away()).toBe(handle ? 0 : 1);
+      d.wait(3000);
+      expect(away()).toBe(handle ? 0 : 2);
+      d.stroke([200, 470], [200, 390], 80, { hz: 120 });
+      d.wait(60);
+      d.tap(200, 380);
+      expect(away()).toBe(handle ? 0 : 3);
+    }
   });
 
   test("a finger that stopped before lifting does not flick", () => {

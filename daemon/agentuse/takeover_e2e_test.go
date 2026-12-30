@@ -155,7 +155,7 @@ func viewFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, brid
 	tapField("email")
 	typeKeys("watching@example.com")
 	waitValue("email", "watching@example.com")
-	t.Logf("app in front after the watching tap and keys: %d", frontAppPID())
+	t.Logf("app in front after the watching tap and keys: %s", appNamed(frontAppPID()))
 
 	// The phone's stage, 390 points wide at 3 pixels a point, lays the display out for itself.
 	front := func(when string) { t.Logf("app in front %s: %d", when, frontAppPID()) }
@@ -168,8 +168,10 @@ func viewFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, brid
 	laid := agentWindowBounds(t)
 	page := pageSize()
 	t.Logf("laid out for the phone: %+v; the window %+v (was %+v); the page %vx%v (was %vx%v)", state, laid, before, page[0], page[1], pageBefore[0], pageBefore[1])
-	if math.Abs(page[0]-780) > 1 || math.Abs(page[1]-1500) > 2 {
-		t.Errorf("the page is %vx%v, want the phone's shape at two points a point, 780x1500", page[0], page[1])
+	// The window's page is the phone's shape at two points a point (780x1500), and drawn twice as large: the page
+	// itself is as wide as the phone.
+	if math.Abs(page[0]-390) > 1 || math.Abs(page[1]-750) > 2 || laid.Width != 780 {
+		t.Errorf("the page is %vx%v in a window %v wide, want the phone's 390x750 in 780", page[0], page[1], laid.Width)
 	}
 	// The agent goes on beside the person.
 	if err := aw.Begin(worker); err != nil {
@@ -240,7 +242,7 @@ func viewFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, brid
 	view.Fit(0, 0, 0)
 	front("after the layout ended")
 	if now := frontAppPID(); now != frontAtStart {
-		t.Errorf("the phone's view brought another app to the front: %d, was %d", now, frontAtStart)
+		t.Errorf("the phone's view brought another app to the front: %s, was %s", appNamed(now), appNamed(frontAtStart))
 	}
 	var after WindowBounds
 	for i := 0; i < 40; i++ {

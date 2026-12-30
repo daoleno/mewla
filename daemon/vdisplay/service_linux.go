@@ -146,6 +146,7 @@ type workerDisplay struct {
 	// window was laid out for the person's view, or put back.
 	fitMu        sync.Mutex // one layout at a time, whichever view asks
 	reflowed     image.Rectangle
+	bare         bool // the screen's own arrow is off the picture (hideArrow)
 	reflowHost   string
 	reflowBottom int
 	fitter       int
@@ -1306,6 +1307,7 @@ func (s *Service) Forget(worker string) {
 		return
 	}
 	w.settle.Stop()
+	w.hideArrow(false)
 	w.mu.Lock()
 	apps := w.apps
 	w.apps = nil

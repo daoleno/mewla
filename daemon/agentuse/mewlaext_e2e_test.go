@@ -622,7 +622,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	// Errorf: the steps after these still run (a hosted Mac's Chrome comes in front at the agent's first navigate,
 	// 12-01 and 12-07, on extension 0.4.4 as on 0.4.6).
 	if frontAfter := frontAppPID(); frontAfter != frontBefore {
-		t.Errorf("the app in front changed from %d to %d", frontBefore, frontAfter)
+		t.Errorf("the app in front changed from %s to %s", appNamed(frontBefore), appNamed(frontAfter))
 	}
 	after := observePersonWindow(t)
 	t.Logf("person's window after: %s", after)
@@ -737,7 +737,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		}
 	}
 	if frontAfter := frontAppPID(); frontAfter != frontBefore {
-		t.Errorf("the app in front changed from %d to %d", frontBefore, frontAfter)
+		t.Errorf("the app in front changed from %s to %s", appNamed(frontBefore), appNamed(frontAfter))
 	}
 	for _, id := range workers {
 		procs[id].close()
@@ -1128,6 +1128,12 @@ func personInFinder(t *testing.T, chromePID int) {
 	if front := frontAppPID(); front == chromePID {
 		t.Fatalf("Chrome stays in front of Finder (pid %d)", front)
 	}
+}
+
+// appNamed is a process with its program and who started it, for the log.
+func appNamed(pid int) string {
+	out, _ := exec.Command("/bin/ps", "-o", "ppid=,etime=,comm=", "-p", strconv.Itoa(pid)).Output()
+	return fmt.Sprintf("%d (%s)", pid, strings.Join(strings.Fields(string(out)), " "))
 }
 
 func frontAppPID() int {

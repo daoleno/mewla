@@ -1,19 +1,13 @@
 import { cleanup, computed, effect, Image, signal, untracked, View, type ViewRef } from "nsh";
-import { cardScreen, requestStill, screenActs, siteName, stepWords, type CardScreen, type CardSpan, type Still } from "../../core/screen/still";
+import { cardScreen, screenActs, siteName, stepWords, type CardScreen, type CardSpan, type Still } from "../../core/screen/still";
 import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
 import { inFront } from "../kit/inFront";
 import { agentDisplays, displayOfWorker, keptPictures, noteStill, picturesGiven, seenStill } from "../screenfloat/agentDisplays";
 import { agentViewUp, openAgentView } from "../screenview/open";
 import { phoneViewShape } from "../screenview/room";
+import { createTurns, followStills } from "../screenview/stills";
 import { current, workers } from "../session";
 import { Tap } from "./hold/Holdable";
-
-/** The least time between two pictures asked for: a chat's card shows what happens, the full view shows it all. */
-const GAP_MS = 500;
-const RETRY_MS = 1_500;
-const RETRY_MAX_MS = 15_000;
-/** A picture that never says it is drawn does not hold up the next. */
-const DRAWN_MS = 900;
 
 /** The thread a card stands in, as its pictures need it. */
 export interface ScreenThread {
@@ -63,35 +57,7 @@ function Drawn(props: { screen: () => CardScreen | null; title: () => string; wo
     const s = props.screen();
     return s ? `${current()?.id ?? ""}|${s.worker}|${s.live ? "live" : s.before ?? "last"}` : "";
   });
-  // Two pictures take turns: the next is drawn behind before it shows, so a new one never blinks.
-  const first = signal<Still | null>(null);
-  const second = signal<Still | null>(null);
-  const top = signal<1 | 2>(1);
-  const newest = () => (top() === 1 ? first() : second());
-  let drawing: (() => void) | null = null;
-  const drawn = (layer: 1 | 2) => {
-    if (layer === untracked(top)) return;
-    top.set(layer);
-    drawing?.();
-  };
-  const show = (still: Still) =>
-    new Promise<void>((resolve) => {
-      const layer = untracked(top) === 1 ? 2 : 1;
-      const timer = setTimeout(() => drawn(layer), DRAWN_MS);
-      drawing = () => {
-        clearTimeout(timer);
-        drawing = null;
-        resolve();
-      };
-      (layer === 1 ? first : second).set(still);
-      if (untracked(newest) === null) drawn(layer);
-    });
-  const reset = (still: Still | null) => {
-    drawing?.();
-    first.set(still);
-    second.set(null);
-    top.set(1);
-  };
+  const { first, second, top, newest, drawn, show, reset, end } = createTurns();
 
   effect(() => {
     const now = key();
@@ -109,42 +75,12 @@ function Drawn(props: { screen: () => CardScreen | null; title: () => string; wo
     const server = current();
     const s = untracked(props.screen);
     if (!on() || !s || !server) return;
-    let stopped = false;
-    let wake: (() => void) | null = null;
-    const wait = (ms: number) => new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      wake = () => { clearTimeout(timer); resolve(); };
-    });
-    const follow = async () => {
-      let after = 0;
-      let failures = 0;
-      while (!stopped) {
-        const started = Date.now();
-        try {
-          const got = await requestStill(server, s.worker, s.live ? { after, fit: untracked(phoneViewShape) } : { before: s.before });
-          if (stopped) return;
-          failures = 0;
-          if (got && got !== "same") {
-            after = got.seq;
-            noteStill(now, got);
-            await show(got);
-          }
-          if (!s.live || (got !== null && got !== "same" && got.seq === 0)) return;
-          if (got === null) await wait(RETRY_MS);
-        } catch {
-          failures += 1;
-          await wait(Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS));
-        }
-        if (!stopped) await wait(Math.max(0, GAP_MS - (Date.now() - started)));
-      }
-    };
-    void untracked(follow);
-    return () => {
-      stopped = true;
-      wake?.();
-    };
+    return untracked(() => followStills(server, s.worker, { live: s.live, before: s.before, fit: () => untracked(phoneViewShape) }, (still) => {
+      noteStill(now, still);
+      return show(still);
+    }));
   });
-  cleanup(() => drawing?.());
+  cleanup(end);
 
   let box: ViewRef | null = null;
   const place = async () => {

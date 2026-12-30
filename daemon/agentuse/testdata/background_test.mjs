@@ -42,6 +42,8 @@ const pageOf = tab => {
 
 // While set, a window being made waits for it (Chrome takes a moment to make one).
 let holdCreate = null;
+// While above 0, Chrome does not know the agent's monitor yet: a window placed on it is refused.
+let offScreen = 0;
 const port = { sent: [], onMessage: event(), onDisconnect: event(), postMessage(message) { this.sent.push(message); } };
 let manifestVersion = '0.4.1';
 let refuseInput = '';
@@ -68,6 +70,7 @@ globalThis.chrome = {
     getLastFocused: async () => ({ focused: false }),
     create: async options => {
       if (holdCreate) await holdCreate;
+      if (offScreen > 0 && offScreen--) throw new Error('Invalid value for bounds. Bounds must be at least 50% within visible screen space.');
       const window = { id: nextWindow++, left: options.left ?? 0, top: options.top ?? 0, width: options.width ?? 1000, height: options.height ?? 800 };
       windows.set(window.id, window);
       return { ...window, tabs: [makeTab(window.id)] };
@@ -138,6 +141,16 @@ const connect = async (id, bounds = { left: 0, top: 0, width: 1000, height: 800 
 
 // The extension says hello with its version when it connects to the host.
 assert.deepEqual(port.sent[0], { type: 'hello', version: '0.4.1', windows: [] });
+
+// Chrome just up, the agent's monitor new to it (12-30): the window is asked for again until Chrome knows the monitor.
+offScreen = 2;
+await hostMessage({ type: 'connect', id: 'early', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'early', label: 'early', bounds: { left: 1280, top: 0, width: 1000, height: 800 } });
+await new Promise(resolve => setTimeout(resolve, 400));
+await settle();
+assert.equal(lastTold('connected')?.id, 'early', 'a window refused while Chrome did not know its monitor was not asked for again');
+await hostMessage({ type: 'disconnect', id: 'early' });
+await settle();
+calls.length = 0;
 
 // ---- the extension updates itself: isNewer reads numbers, not text -------------------------------------
 // With no agent window open, a newer daemon's extension reloads this one; anything else does not.

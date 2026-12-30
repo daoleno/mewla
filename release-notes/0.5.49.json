@@ -3,6 +3,7 @@
   "date": "2026-12-30",
   "highlights": [],
   "fixes": [
+    "On an agent's page, its pointer shows what it presses, and its last picture stays when it ends.",
     "Titles in the Feed stand there whole, on every card and at every text size.",
     "Select words in a message on your phone: Reply comes first in the menu, then Copy."
   ]

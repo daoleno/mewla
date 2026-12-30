@@ -130,8 +130,8 @@ export interface TouchOptions {
 export class TouchControl {
   readonly view: TouchView = { s: 1, tx: 0, ty: 0, fit: 1 };
   readonly pointer: PointerState = { x: 0, y: 0, shown: false, aimed: false, pressed: false };
-  /** Where a picture shorter than the view sits. */
-  align: "top" | "center" = "center";
+  /** Where a picture shorter than the view sits; "across": an upright one is as wide as the view, from its top (a small window to watch in). */
+  align: "top" | "center" | "across" = "center";
   fineScroll: boolean;
   private handleOn: boolean;
   private fbW = 0;
@@ -165,7 +165,7 @@ export class TouchControl {
     this.vw = width;
     this.vh = height;
     if (!this.fbW) return [];
-    this.view.fit = Math.min(width / this.fbW, height / this.fbH);
+    this.view.fit = this.fitScale();
     if (wasFit) return this.fitView();
     this.clamp();
     return [{ type: "view" }];
@@ -175,7 +175,7 @@ export class TouchControl {
   size(width: number, height: number): void {
     this.vw = width;
     this.vh = height;
-    if (this.fbW) this.view.fit = Math.min(width / this.fbW, height / this.fbH);
+    if (this.fbW) this.view.fit = this.fitScale();
   }
 
   /** A new picture size: the view fits it, and nothing aimed at the old one stays. */
@@ -211,10 +211,15 @@ export class TouchControl {
 
   fitView(): TouchAction[] {
     if (!this.fbW || !this.vw) return [];
-    this.view.fit = Math.min(this.vw / this.fbW, this.vh / this.fbH);
+    this.view.fit = this.fitScale();
     this.view.s = this.view.fit;
     this.clamp();
     return [{ type: "view" }];
+  }
+
+  private fitScale(): number {
+    const across = this.vw / this.fbW;
+    return this.align === "across" && this.fbH > this.fbW ? across : Math.min(across, this.vh / this.fbH);
   }
 
   fitted(): boolean {
@@ -329,6 +334,7 @@ export class TouchControl {
     const out: TouchAction[] = [];
     if (!this.fbW) return out;
     const caught = this.fling !== null;
+    if (this.fling) this.liftOff(this.fling.remote, out);
     this.stopFling();
     this.touches.set(id, { x, y });
     const count = this.touches.size;
@@ -640,6 +646,16 @@ export class TouchControl {
       return;
     }
     this.settle(g.remote, t, out);
+    this.liftOff(g.remote, out);
+  }
+
+  /**
+   * A finger that scrolled a page and left points at nothing: the computer's pointer goes from under it to the page's
+   * edge, or it would rest on a link and open what the page shows for a mouse (12-30, Wikipedia's previews). With the
+   * pointer drawn (the handle), it stays where the person sees it.
+   */
+  private liftOff(at: Point, out: TouchAction[]): void {
+    if (!this.handleOn) out.push({ type: "move", x: this.fbW - 1, y: at.y });
   }
 
   /** At the end of a scroll, travel past half a notch sends that notch: a short deliberate drag scrolls. */
@@ -672,6 +688,7 @@ export class TouchControl {
     if (Math.hypot(f.vx, f.vy) < TOUCH.FLING_STOP || t - f.start >= TOUCH.FLING_MAX_MS || f.notches >= TOUCH.FLING_MAX_NOTCHES) {
       this.fling = null;
       this.carry.x = this.carry.y = 0;
+      this.liftOff(f.remote, out);
     }
   }
 

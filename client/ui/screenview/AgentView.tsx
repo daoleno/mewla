@@ -4,10 +4,12 @@ import { BackHandler } from "nsh/mobile";
 import { CAPSULE } from "../../core/shell/capsule";
 import { backMark } from "../../core/tray/model";
 import { motion } from "../../core/motion/tokens";
-import { screenActs, siteName, stepWords } from "../../core/screen/still";
+import { screenActs, siteName, stepWords, type Still } from "../../core/screen/still";
 import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
+import { inFront } from "../kit/inFront";
+import { Spinner } from "../kit/kit";
 import { createMenuAnchor, showMenu, type MenuItem } from "../kit/Menu";
 import { curve } from "../kit/moves";
 import { isMacApp } from "../mac/app";
@@ -23,6 +25,7 @@ import { CapsuleBack, PageHeader, PageStack } from "../shell/NavPage";
 import { tray } from "../tray/state";
 import { agentView, agentViewUp, type AgentViewRequest } from "./open";
 import { phoneViewTop } from "./room";
+import { createTurns, followStills } from "./stills";
 
 /** From this width the still is shown whole rather than across: a phone's page across a desktop would be a poster. */
 const WIDE = 700;
@@ -33,6 +36,8 @@ const OVER = 40;
 const UNDER_TOGGLES = 15;
 /** The live picture may be laid out for this view a moment after it comes: the still waits for that, this long at most. */
 const LAID_OUT_MS = 1_600;
+/** With no live picture by then, the view says so, and the still keeps up with the page. */
+const LATE_MS = 3_000;
 /** Pulled down this far, or flicked, it closes. */
 const PULL = 110;
 const FLICK = 0.6;
@@ -44,9 +49,23 @@ export function AgentViewHost() {
 }
 
 function AgentView(props: { request: AgentViewRequest }) {
-  const { worker, title, live, still, from } = props.request;
+  const { worker, title, still, from } = props.request;
   const server = untracked(current)?.id;
-  const stage = createStage({ server: current, active: () => live, focus: worker, over: true });
+  const stage = createStage({ server: current, active: () => props.request.live, focus: worker, over: true });
+  // The agent finished while the person looked on: its last picture stays, as its card's does.
+  const over = computed(() => props.request.live && !stage.issue() && stage.displays() !== null && !stage.current());
+  const live = () => props.request.live && !over();
+  /** The picture under the live one: the card's as it was pressed, the last kept one once the agent is done. */
+  const last = signal<Still | null>(still);
+  let watched = worker;
+  effect(() => {
+    const id = stage.current()?.id;
+    if (id) watched = id;
+  });
+  effect(() => {
+    const at = current();
+    if (over() && at) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
+  });
   // 0: the card's picture in the chat; 1: the whole view.
   const open = createAnimatedValue(0);
   const pull = createAnimatedValue(0);
@@ -58,7 +77,10 @@ function AgentView(props: { request: AgentViewRequest }) {
   const bar = signal(0);
   const top = () => (onPhoneLayout() ? phoneViewTop() : bar());
   /** The still's width here: the view's, and on a wide window no more than shows it whole. */
-  const width = () => (room() < WIDE || !still ? room() : Math.min(room(), (windowSize().height - top()) * (still.width / still.height)));
+  const width = () => {
+    const shown = last();
+    return room() < WIDE || !shown ? room() : Math.min(room(), (windowSize().height - top()) * (shown.width / shown.height));
+  };
   const side = () => (room() - width()) / 2;
   const home = signal(from);
 
@@ -69,16 +91,29 @@ function AgentView(props: { request: AgentViewRequest }) {
     const session = stage.session();
     const phase = session?.phase();
     const laidOut = session?.reflow().on;
-    const none = stage.displays() !== null && !stage.current();
+    const issue = stage.issue();
     untracked(() => {
-      if (!live || ready()) return;
-      if (none || stage.issue() || phase === "lost" || session?.locked()) return ready.set(true);
+      if (!live() || ready()) return;
+      if (issue || phase === "lost" || session?.locked()) return ready.set(true);
       if (phase !== "live") return;
       if (laidOut) return ready.set(true);
       patience ??= setTimeout(() => ready.set(true), LAID_OUT_MS);
     });
   });
   cleanup(() => clearTimeout(patience));
+
+  // A live picture that takes long, or finds no way here at all: never a still that passes for it.
+  const overdue = signal(false);
+  const lateness = props.request.live ? setTimeout(() => overdue.set(true), LATE_MS) : undefined;
+  cleanup(() => clearTimeout(lateness));
+  const waits = computed(() => live() && overdue() && !ready());
+  const fresh = createTurns();
+  effect(() => {
+    const at = current();
+    if (!waits() || !at || !inFront()) return;
+    return untracked(() => followStills(at, stage.current()?.id ?? worker, { live: true }, fresh.show));
+  });
+  cleanup(fresh.end);
 
   const go = (to: 0 | 1) => {
     if (untracked(reduceMotion)) return open.timing(to, { duration: motion.dur.fast, easing: "linear" });
@@ -135,17 +170,22 @@ function AgentView(props: { request: AgentViewRequest }) {
       {/* The app's own header (a Session's), drawn before the picture: its fade is for a page that scrolls under it, and this one does not. */}
       <View class="absolute bottom-0 top-0" style={{ left: safeArea().left, width: room(), opacity: late, transform: [{ translateY: pull }], pointerEvents: "box-none" }}>
         <View style={{ height: top() || undefined }} {...drag.panHandlers}>
-          <Header stage={stage} title={title} live={live} worker={worker} onClose={() => void close()} onHeight={(height) => bar.set(height)} />
+          <Header stage={stage} title={title} live={live()} waits={waits} worker={worker} onClose={() => void close()} onHeight={(height) => bar.set(height)} />
         </View>
       </View>
       <View class="absolute bottom-0 overflow-hidden" style={{ left: safeArea().left, width: room(), top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
-        <View class="absolute inset-0" style={{ opacity: early, backgroundColor: still?.edge ?? undefined }} />
-        <If when={live}>
-          <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() ? 1 : 0 }}>
+        <View class="absolute inset-0 bg-black" style={{ opacity: early, backgroundColor: stage.issue() ? undefined : last()?.edge }} />
+        <If when={live() || (over() && !last())}>
+          <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() || over() ? 1 : 0 }}>
             <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
           </View>
         </If>
-        <If when={still}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live && ready()} zoom={!live} rest={early} onDrawn={() => drawn.set(true)} />}</If>
+        <If when={last()}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live() && ready()} zoom={!live()} rest={early} fresh={fresh} onDrawn={() => drawn.set(true)} />}</If>
+        <If when={waits()}>
+          <View testID="agent-view-wait" class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
+            <View class="size-11 items-center justify-center rounded-full bg-black/60"><Spinner size={20} tone="onBlackSoft" /></View>
+          </View>
+        </If>
       </View>
     </View>
   );
@@ -159,17 +199,27 @@ function onAndroidBack(listener: () => boolean): void {
 
 /**
  * The card's picture, at the view's width and from its top, until the live one is there. Its first part has the card's
- * own shape, so the first frame is the card; what the card cut off comes as it grows.
+ * own shape, so the first frame is the card; what the card cut off comes as it grows. Newer ones (`fresh`) stand over it.
  */
-function Cover(props: { src: string; shape: number; width: () => number; side: () => number; over: () => boolean; zoom: boolean; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
+function Cover(props: { src: string; shape: number; width: () => number; side: () => number; over: () => boolean; zoom: boolean; fresh: ReturnType<typeof createTurns>; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
   const height = () => props.width() / props.shape;
   const cut = () => Math.min(height(), props.width() / CARD_SHAPE);
   const image = () => <Image src={props.src} fadeDuration={0} onLoad={props.onDrawn} accessibilityElementsHidden style={{ width: props.width(), height: height() }} />;
+  const newer = (n: 1 | 2, still: () => Still | null) => (
+    <If when={still()}>
+      <Image testID="agent-view-newer" src={still()!.src} fadeDuration={0} onLoad={() => props.fresh.drawn(n)} accessibilityElementsHidden
+        class="absolute left-0 top-0" style={{ width: props.width(), height: (props.width() * still()!.height) / still()!.width, zIndex: props.fresh.top() === n ? 1 : 0 }} />
+    </If>
+  );
   return (
     <If when={!props.zoom} else={<View class="absolute inset-0"><ZoomImage testID="agent-view-last" src={props.src} name="The last picture" onFail={() => {}} /></View>}>
       <View testID="agent-view-still" class="absolute bottom-0 top-0" style={{ left: props.side(), width: props.width(), opacity: props.over() ? 0 : 1, pointerEvents: "none", transitionProperty: "opacity", transitionDuration: motion.dur.base }}>
         <If when={height() > cut() + 1}><View class="absolute left-0 top-0" style={{ opacity: props.rest }}>{image()}</View></If>
         <View class="absolute left-0 top-0 overflow-hidden" style={{ width: props.width(), height: cut() }}>{image()}</View>
+        <View class="absolute inset-0" style={{ opacity: props.rest }}>
+          {newer(1, props.fresh.first)}
+          {newer(2, props.fresh.second)}
+        </View>
       </View>
     </If>
   );
@@ -179,7 +229,7 @@ function Cover(props: { src: string; shape: number; width: () => number; side: (
  * The app's header on it: a phone's capsule as a Session's (Back, the name, what it does and where under it, ⋯), else the
  * bar every page has. Back goes to the chat, where the picture came from.
  */
-function Header(props: { stage: Stage; title: string; live: boolean; worker: string; onClose: () => void; onHeight: (height: number) => void }) {
+function Header(props: { stage: Stage; title: string; live: boolean; waits: () => boolean; worker: string; onClose: () => void; onHeight: (height: number) => void }) {
   const stage = props.stage;
   const agent = () => stage.current();
   const display = () => displayOfWorker(agentDisplays(), agent()?.id ?? props.worker);
@@ -188,6 +238,7 @@ function Header(props: { stage: Stage; title: string; live: boolean; worker: str
   const site = () => siteName(stage.host() || display()?.page);
   const said = () => {
     if (!props.live) return "Done";
+    if (props.waits()) return "Connecting";
     if (agent()?.stopped) return ["Stopped", site()].filter(Boolean).join(" · ");
     const found = workers().find((w) => w.id === (agent()?.id ?? props.worker));
     const acts = screenActs(display(), Boolean(found) && isWorkerActivelyRunning(found!.status));
