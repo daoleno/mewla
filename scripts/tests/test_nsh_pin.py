@@ -16,7 +16,7 @@ class NshPinTest(unittest.TestCase):
         version = version.group(1)
         self.assertIn('base="https://github.com/longbridge/nsh/releases/download/$version"', fetch)
         # Each archive comes from that release, checked against a pinned checksum; nothing from anywhere else.
-        for archive in ("nsh-linux-x86_64.tar.gz", "nsh-macos-arm64.tar.gz", "nsh-embed-android.zip", "nsh-embed-ios.zip"):
+        for archive in ("nsh-linux-x86_64.tar.gz", "nsh-macos-arm64.tar.gz", "nsh-web.tar.gz", "nsh-embed-android.zip", "nsh-embed-ios.zip"):
             self.assertRegex(fetch, rf"fetch {re.escape(archive)} [0-9a-f]{{64}}\)")
         self.assertEqual(re.findall(r"https://[^\s\"']+", fetch), ["https://github.com/longbridge/nsh/releases/download/$version"])
 

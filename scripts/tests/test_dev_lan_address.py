@@ -34,6 +34,13 @@ esac
 """
 
 
+FAKE_NSH = """#!/bin/sh
+echo "→ dev server ws://127.0.0.1:$4/ws"
+echo "  devices on this network: ws://192.168.110.223:$4/ws?token=0a1b2c"
+exec sleep 20
+"""
+
+
 class Host:
     """A scratch host: a fake `ip`, a virtual-interface directory, and copies of the scripts with a fake gradlew."""
 
@@ -49,13 +56,16 @@ class Host:
         bin_dir.mkdir()
         (bin_dir / "ip").write_text(FAKE_IP)
         (bin_dir / "ip").chmod(0o755)
+        # `nsh dev`: prints its addresses, the network's with the token another machine brings, and serves until it is stopped.
+        (bin_dir / "nsh").write_text(FAKE_NSH)
+        (bin_dir / "nsh").chmod(0o755)
         scripts = self.dir / "client/scripts"
         scripts.mkdir(parents=True)
         for name in ("lan-address.sh", "dev-android.sh"):
             shutil.copy2(SCRIPTS / name, scripts / name)
         android = self.dir / "client/android"
         android.mkdir()
-        # Records how it was called and stops dev-android.sh there (no build, no nsh dev).
+        # Records how it was called and stops dev-android.sh there (no build).
         (android / "gradlew").write_text('#!/bin/sh\necho "$@" > "$FAKE_NET/gradlew"\nexit 7\n')
         (android / "gradlew").chmod(0o755)
         self.env = {
@@ -136,7 +146,7 @@ class DevAndroidBuildsWithTheLanAddress(unittest.TestCase):
     def test_it_builds_with_the_lan_address_and_says_which(self):
         host = self.host(THIS_HOST, THIS_HOST_DEFAULT, virtual=("Meta", "docker0", "br-6c6117e104a1"))
         run = host.run("dev-android.sh")
-        self.assertIn("-Pmewla.devServer=ws://192.168.110.223:8790/ws", host.gradlew_args or "", run.stderr)
+        self.assertIn("-Pmewla.devServer=ws://192.168.110.223:8790/ws?token=0a1b2c", host.gradlew_args or "", run.stderr)
         self.assertIn("LAN address: 192.168.110.223 (enp11s0)", run.stderr)
 
     def test_with_no_lan_address_it_does_not_build(self):
@@ -149,7 +159,7 @@ class DevAndroidBuildsWithTheLanAddress(unittest.TestCase):
     def test_dev_host_wins(self):
         host = self.host("21: Meta    inet 198.18.0.1/30 scope global Meta\n", virtual=("Meta",))
         run = host.run("dev-android.sh", DEV_HOST="10.1.2.3", PORT="8800")
-        self.assertIn("-Pmewla.devServer=ws://10.1.2.3:8800/ws", host.gradlew_args or "", run.stderr)
+        self.assertIn("-Pmewla.devServer=ws://10.1.2.3:8800/ws?token=0a1b2c", host.gradlew_args or "", run.stderr)
         self.assertIn("LAN address: 10.1.2.3 (DEV_HOST)", run.stderr)
 
 

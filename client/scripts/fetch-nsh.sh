@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pinned NSH release into $NSH_HOME (default ~/.nsh): the CLI (it carries this machine's
-# runtime and the web runtime) and the Android AARs the app embeds ($NSH_HOME/embed/android); with --ios,
+# runtime), the web runtime and the Android AARs the app embeds ($NSH_HOME/embed/android); with --ios,
 # NativeShell(.Dev).xcframework into client/ios/Frameworks. Checksums are pinned here: nothing is
 # installed that was not checked (NSH 0.5 also adds other platforms' runtimes on demand; the app's
 # builds use none of them).
@@ -29,6 +29,16 @@ if [[ "$("$home/bin/nsh" --version 2>/dev/null | cut -d' ' -f2)" != "${version#v
   [[ ! -e "$home" ]] || { echo "$home holds another NSH; set NSH_HOME to a new directory" >&2; exit 1; }
   tar -xzf "$cli" -C "$work"
   mkdir -p "$(dirname "$home")" && mv "$work/nsh" "$home"
+fi
+
+# The web runtime: since 0.12.0 the CLI archive no longer carries it. `nsh package --target web` would fetch it by itself,
+# past the checksums here, and a dev server without it gives browsers no page.
+if [[ ! -f "$home/runtime/web/.$version" ]]; then
+  web=$(fetch nsh-web.tar.gz 40ea13cb20c3de7aa9c103f639432f640dee311004269d7ddad4e6844d29136a)
+  mkdir -p "$work/web"
+  tar -xzf "$web" -C "$work/web"
+  rm -rf "$home/runtime/web" && mv "$work/web/nsh/runtime/web" "$home/runtime/web"
+  touch "$home/runtime/web/.$version"
 fi
 
 # The Android AARs (Gradle reads $NSH_HOME/embed/android/nsh(-dev).aar); since 0.5.0 the CLI archive no longer carries them.
