@@ -1,5 +1,6 @@
 import { signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
+import { namesWork } from "../timeline/workHeaders";
 import { ScreenRequestError, type AgentDisplay } from "./screen";
 
 /**
@@ -130,61 +131,32 @@ export function siteName(page: string | undefined): string {
   return (page ?? "").replace(/^www\./, "");
 }
 
-/** Which picture a card shows. */
+/** What a chat's card has of its agent's screen. */
 export interface CardScreen {
   worker: string;
-  /** The Worker's screen now; else what is kept of it, before `before` when that is set. */
+  /** Its screen as it is now; else the last picture kept of it. */
   live: boolean;
-  before?: number;
-}
-
-/** From when a card's turn is, to when the next one of the same screen begins (Unix ms; none: it is the newest). */
-export interface CardSpan {
-  since: number;
-  until?: number;
+  /** Its picture stands in the chat; else the card is its line, and the picture is a press away. */
+  shown: boolean;
 }
 
 /** A display has something of its agent's on it. */
 const drawn = (display: AgentDisplay) => (display.browser ?? 0) > 0 || display.apps > 0;
 
-/** The phone's clock and the computer's are this close. */
-const CLOCKS_MS = 5_000;
+/** An agent that has not used its screen for this long is done with it (the daemon's stills.apart). */
+const REST_S = 180;
 
 /**
- * The screen one card shows, or null when its turn had none: a Work's (`work`), or a Session's own (`worker`). The
- * newest card has the live screen; an earlier one the last picture from before the next began, and only one taken in its
- * own turn.
+ * What the one card of a Work's screen (`work`), or of a Session's own (`worker`), has; null: nothing. The picture stands
+ * in the chat only while the agent works there, or when the page is the person's now (a sign-in, a code, a payment).
  */
-export function cardScreen(of: { work?: string; worker?: string }, span: CardSpan, displays: readonly AgentDisplay[], kept: readonly KeptPictures[]): CardScreen | null {
-  const mine = (id: string, work: string | undefined) => (of.worker ? id === of.worker : Boolean(of.work) && work === of.work);
-  if (span.until === undefined) {
-    const live = displays.filter((d) => mine(d.id, d.work) && drawn(d)).sort((a, b) => (a.idle_s ?? 0) - (b.idle_s ?? 0))[0];
-    if (live && (live.idle_s ?? 0) * 1000 <= Math.max(0, Date.now() - span.since) + CLOCKS_MS) return { worker: live.id, live: true };
-  }
-  const past = kept.filter((k) => mine(k.id, k.work) && k.last >= span.since && (span.until === undefined || k.first < span.until)).sort((a, b) => b.last - a.last)[0];
-  if (!past) return null;
-  return { worker: past.id, live: false, before: span.until };
-}
-
-/** The first reply that names a Work may come a moment after its Worker's first picture. */
-const LEAD_MS = 120_000;
-
-/**
- * Each reply's place in its Work's story: for a Work named in several replies, when each was said, so a picture goes to
- * the one in whose time it was taken. `says` gives the Works a reply heads a part with.
- */
-export function workSpans(replies: readonly { id: string; at: number; works: readonly string[] }[]): Map<string, CardSpan> {
-  const out = new Map<string, CardSpan>();
-  const last = new Map<string, string>();
-  for (const reply of replies) {
-    for (const work of reply.works) {
-      const key = `${reply.id}\n${work}`;
-      if (out.has(key)) continue;
-      const before = last.get(work);
-      if (before) out.get(before)!.until = reply.at;
-      out.set(key, { since: before ? reply.at : reply.at - LEAD_MS });
-      last.set(work, key);
-    }
-  }
-  return out;
+export function cardScreen(of: { work?: string; worker?: string }, displays: readonly AgentDisplay[], kept: readonly KeptPictures[], running: (worker: string) => boolean): CardScreen | null {
+  const mine = (id: string, work: string | undefined) => (of.worker ? id === of.worker : Boolean(of.work && work) && namesWork(of.work!, work!));
+  const there = displays.filter((d) => mine(d.id, d.work) && drawn(d)).sort((a, b) => (a.idle_s ?? 0) - (b.idle_s ?? 0));
+  const works = there.find((d) => d.handoff || d.left || (!d.stopped && running(d.id) && (d.idle_s ?? 0) < REST_S));
+  if (works) return { worker: works.id, live: true, shown: true };
+  const stopped = there.find((d) => d.stopped);
+  if (stopped) return { worker: stopped.id, live: true, shown: false };
+  const last = kept.filter((k) => mine(k.id, k.work)).sort((a, b) => b.last - a.last)[0];
+  return last ? { worker: last.id, live: false, shown: false } : null;
 }

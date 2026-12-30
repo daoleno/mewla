@@ -365,11 +365,17 @@ monitor at a time, as in [Agents' windows and displays](#agents-windows-and-disp
 ## An agent's screen in the chat
 
 While an agent uses its browser or a desktop app, its screen stands in the
-chat, in the turn that started it: in Brain's chat under the Work's name, in a
-Session after the last step that used it. The card says what the agent does
-now ("Opening github.com", "Typing in “Search”") and its picture moves with
-the page. There is one card for each screen and turn. When the agent is done,
-the last picture stays. No picture is kept of a page left for you.
+chat, once: in Brain's chat under the newest reply about its Work (when there
+is none, where the agent began to use it), in a Session after the last step
+that used it. The card says what the agent does now ("Opening github.com",
+"Typing in “Search”") and its picture moves with the page.
+
+When the agent ends, or has not used its screen for three minutes, the card
+goes back to its line; the screen button there opens the last picture. A page
+the agent left for you (a sign-in, a code, a payment) stays, and no picture of
+it is kept. A page with nothing on it (about:blank, one still loading) is no
+picture: the card has none until there is something to see, and the last
+picture is the one before it.
 
 - **On a phone** the page is laid out for the phone's width while its card is
   on screen, so you can read it in the chat; the agent is told, and a page size

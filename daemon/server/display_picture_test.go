@@ -13,7 +13,7 @@ import (
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
-// oneScreen is a Worker's display with a grey picture, or nothing once gone.
+// oneScreen is a Worker's display with a page half grey, or nothing once gone.
 type oneScreen struct {
 	Displays
 	mu   sync.Mutex
@@ -35,7 +35,13 @@ func (o *oneScreen) View(string) (*vdisplay.Viewer, error) {
 
 func (o *oneScreen) Glance(string) (*vdisplay.Viewer, error) {
 	return &vdisplay.Viewer{
-		Next:  vdisplay.Pictures(func([]byte) ([]byte, int, int) { return make([]byte, 64*40*4), 64, 40 }, make(chan struct{})),
+		Next: vdisplay.Pictures(func([]byte) ([]byte, int, int) {
+			pix := make([]byte, 64*40*4)
+			for i := range pix[:64*20*4] {
+				pix[i] = 128
+			}
+			return pix, 64, 40
+		}, make(chan struct{})),
 		Close: func() {},
 	}, nil
 }

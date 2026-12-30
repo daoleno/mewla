@@ -119,14 +119,11 @@ export type BrainWorkEventTimelineItem = {
   catPerched?: boolean;
 };
 
-/** An agent's screen in the turn that used it (screenRows.ts): the live picture, or the turn's last one. */
+/** An agent's screen (screenRows.ts): its picture while it works there, then its line. */
 export type AgentScreenTimelineItem = {
   type: "agent-screen";
   id: string;
   timestamp?: string;
-  /** From when to when pictures are this turn's (core/screen/still.ts). */
-  since: number;
-  until?: number;
   /** Brain's thread: the Work whose Worker's screen it is. None: the Session's own. */
   work?: string;
 };

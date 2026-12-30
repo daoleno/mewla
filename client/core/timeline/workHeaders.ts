@@ -16,7 +16,8 @@ export const WORK_HEADER = "work-header";
 export interface WorkHeaderNode {
   type: "custom";
   name: typeof WORK_HEADER;
-  attributes: { id: string; label: string };
+  /** `again`: the reply headed a part with this Work before; its screen is there. */
+  attributes: { id: string; label: string; again?: string };
 }
 
 /** The Work a link names: its id, or null for any other link. */
@@ -30,6 +31,11 @@ export function workLinkId(url: string): string | null {
     // Not percent-encoded: as written.
   }
   return /^[\w.:-]+$/.test(id) ? id : null;
+}
+
+/** Whether a reply's Work id is this Work's: whole, or the short form Brain also writes. */
+export function namesWork(written: string, work: string): boolean {
+  return written === work || (written.length >= 8 && work.startsWith(written));
 }
 
 /** Whether a reply may hold a Work's link: only such a reply is read for headers. */
@@ -98,6 +104,7 @@ function leadingLink(content: readonly MarkInline[] | undefined): { url: string;
  */
 export function markWorkHeaders<T extends MarkDocument>(document: T, source?: string): T {
   let changed = false;
+  const headed = new Set<string>();
   const blocks = document.blocks.flatMap((block): MarkBlock[] => {
     if (block.type !== "paragraph" && block.type !== "heading") return [block];
     const link = leadingLink(block.content);
@@ -111,7 +118,9 @@ export function markWorkHeaders<T extends MarkDocument>(document: T, source?: st
       if (end < 0 || !source.slice(end + link.url.length).includes("\n")) return [block];
     }
     changed = true;
-    const node: WorkHeaderNode = { type: "custom", name: WORK_HEADER, attributes: { id: workLinkId(link.url)!, label: plain(link.content).trim() } };
+    const id = workLinkId(link.url)!;
+    const node: WorkHeaderNode = { type: "custom", name: WORK_HEADER, attributes: { id, label: plain(link.content).trim(), ...(headed.has(id) ? { again: "1" } : {}) } };
+    headed.add(id);
     return link.rest.length ? [node as unknown as MarkBlock, { type: "paragraph", content: link.rest }] : [node as unknown as MarkBlock];
   });
   return changed ? { ...document, blocks } : document;
@@ -149,7 +158,7 @@ export function worksOnScreen(works: readonly string[], headers: readonly Header
   const parts = [...headers].sort((a, b) => a.top - b.top).map((header, index, all) => ({ ...header, end: all[index + 1]?.top ?? Infinity }));
   const opening = !parts.length || parts[0]!.top >= PART_SHOWN;
   return works.filter((work) => {
-    const own = parts.filter((part) => part.work === work || (part.work.length >= 8 && work.startsWith(part.work)));
+    const own = parts.filter((part) => namesWork(part.work, work));
     return own.length ? own.some((part) => part.top <= viewport - PART_SHOWN && part.end >= PART_SHOWN) : opening;
   });
 }

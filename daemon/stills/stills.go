@@ -54,7 +54,7 @@ const (
 
 var logger = applog.Component("stills")
 
-// ErrNone says there is no picture of the Worker's screen.
+// ErrNone says there is no picture of the Worker's screen, or none with something on it (nothingOn).
 var ErrNone = errors.New("no picture of this agent's screen")
 
 // Screens are the agents' screens pictures are made from.
@@ -318,9 +318,14 @@ func (b *Book) load() {
 		files, _ := os.ReadDir(filepath.Join(b.dir, w.Name()))
 		var times []int64
 		for _, f := range files {
-			if at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".webp"), 10, 64); err == nil {
-				times = append(times, at)
+			at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".webp"), 10, 64)
+			if err != nil {
+				continue
 			}
+			if info, err := f.Info(); err == nil && blankFile(filepath.Join(b.dir, w.Name(), f.Name()), info.Size()) {
+				continue
+			}
+			times = append(times, at)
 		}
 		if len(times) > 0 {
 			slices.Sort(times)
@@ -549,6 +554,15 @@ func (b *Book) run(worker string, l *live) {
 		}
 		seen = picture.Seq
 		still, err := encode(picture)
+		if errors.Is(err, ErrNone) {
+			// Between two pages, or done with them: the last picture stands until there is something to see.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(between - time.Since(started)):
+			}
+			continue
+		}
 		if err != nil {
 			return
 		}
@@ -567,7 +581,7 @@ func (b *Book) run(worker string, l *live) {
 	}
 }
 
-// encode makes a picture small.
+// encode makes a picture small: ErrNone when there is nothing on it.
 func encode(p vdisplay.Picture) (Still, error) {
 	if p.Width <= 0 || p.Height <= 0 || len(p.Pix) < p.Stride*(p.Height-1)+p.Width*4 {
 		return Still{}, errors.New("the display has no picture")
@@ -588,6 +602,9 @@ func encode(p vdisplay.Picture) (Still, error) {
 	if w != p.Width || h != p.Height {
 		out = image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
+	}
+	if nothingOn(out) {
+		return Still{}, ErrNone
 	}
 	var buf bytes.Buffer
 	if err := webp.Encode(&buf, out, webp.Options{Quality: quality, Method: 2}); err != nil {

@@ -64,7 +64,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   });
   effect(() => {
     const at = current();
-    if (over() && at) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
+    if (at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
   });
   // 0: the card's picture in the chat; 1: the whole view.
   const open = createAnimatedValue(0);

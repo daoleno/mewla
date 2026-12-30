@@ -21,21 +21,25 @@ const said = (id: string, seq: number, ms: number, role: "user" | "assistant", b
 const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
 const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
 
-type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; title?: string; platform?: "android" | "ios" };
+type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; /** The Worker's turn is over. */ ended?: boolean; /** Its page has nothing on it. */ nothing?: boolean };
 async function brainWith(shape: Shape = {}) {
-  const events = [said("u1", 1, ago(30), "user", "Read about wolves"), said("a1", 2, ago(28), "assistant", shape.reply ?? "[Wolves](mewla://brain/work/w1)\n\nReading it now.")];
+  const events = [
+    ...(shape.before ? [said("a0", 0, ago(3_600), "assistant", shape.before)] : []),
+    said("u1", 1, ago(30), "user", "Read about wolves"), said("a1", 2, ago(28), "assistant", shape.reply ?? "[Wolves](mewla://brain/work/w1)\n\nReading it now."),
+    ...(shape.after ? [said("a2", 3, ago(5), "assistant", shape.after)] : []),
+  ];
   const app = await open(APP, {
     platform: shape.platform ?? "android", width: 390, height: 844, storage: paired,
     host: phoneHost({
       brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
-      conversations: { "brain-host": events, "%1": [] }, worker_sessions: [worker],
+      conversations: { "brain-host": events, "%1": [] }, worker_sessions: [shape.ended ? { ...worker, status: "done" } : worker],
     }, sockets),
     network: {
       ...expoTokenService,
       [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
       [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
-      [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: picture(1),
+      [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: shape.nothing ? { status: 204, body: "" } : picture(1),
       [`GET ${BASE}/display/picture?worker=%251&after=1&fit=${FIT}`]: picture(2),
       [`GET ${BASE}/display/picture?worker=%251&after=2&fit=${FIT}`]: { status: 204, body: "" },
     },
@@ -152,14 +156,58 @@ describe("an agent's screen in Brain's chat", () => {
     expect(app.shows("id:composer")).toBe(true);
   }, 25_000);
 
-  test("done, the card stays as the last picture and opens as one: no live view is asked for", async () => {
-    const app = await brainWith({ displays: [] });
-    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+  // 12-31, the owner's phone: 「这个 screen 都完结了，没有办法再给它展示一下这样一个空白的东西了吧？」
+  test("done, the card is its line again, and one press opens the last picture: no live view is asked for", async () => {
+    const app = await brainWith({ displays: [], ended: true });
+    await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen")).toBe(false);
+    expect(app.shows("id:work-header")).toBe(true);
     expect(app.texts().some((t) => /Scrolling/.test(t))).toBe(false);
-    await app.press("id:agent-screen");
+    await app.press("id:agent-screen-open");
     await app.waitFor("id:agent-view-last", { timeout: 5_000 });
     expect(app.texts()).toContain("Done");
     expect(viewers(app, "app.socketOpened")).toBe(0);
+    await app.press("id:agent-view-back");
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+  }, 25_000);
+
+  test("its picture goes from the chat as the agent ends, its window still there on an empty page", async () => {
+    let displays: unknown[] = [live];
+    const app = await brainWith({ displays: () => displays });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen-open")).toBe(false);
+    displays = [{ ...live, idle_s: 200 }];
+    await app.waitUntil(() => !app.shows("id:agent-screen"), { timeout: 10_000 });
+    expect(app.shows("id:work-header")).toBe(true);
+    await app.press("id:agent-screen-open");
+    // What was last seen is there at once, and not the empty page.
+    await app.waitFor("id:agent-view-last", { timeout: 5_000 });
+    expect(viewers(app, "app.socketOpened")).toBe(0);
+  }, 25_000);
+
+  test("a page left for the person stays after its agent ended", async () => {
+    const app = await brainWith({ displays: [{ ...live, left: true, idle_s: 600 }], ended: true });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen-open")).toBe(false);
+  }, 25_000);
+
+  test("live with nothing to show yet, the card is its line alone", async () => {
+    const app = await brainWith({ nothing: true, kept: [] });
+    await app.waitFor("text:/Scrolling en\\.wikipedia\\.org/", { timeout: 10_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.includes("/display/picture")), { timeout: 5_000 });
+    await app.wait(500);
+    expect(app.shows("id:agent-screen")).toBe(false);
+    expect(app.shows("id:work-header")).toBe(true);
+  }, 25_000);
+
+  test("a Work's screen is in the chat once, at the newest reply about it", async () => {
+    const app = await brainWith({ kept: [{ id: "%1", work: "w1", first: ago(3_000), last: ago(2), starts: [ago(3_000), ago(1_500), ago(20)] }], before: "[Wolves](mewla://brain/work/w1)\n\nStarted.", after: "The release is out." });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.count("id:agent-screen")).toBe(1);
+    expect(app.count("id:work-header")).toBe(2);
+    const y = (what: string) => app.layout(what)!.y;
+    expect(y("id:agent-screen")).toBeGreaterThan(y("text:Started."));
+    expect(y("id:agent-screen")).toBeLessThan(y("text:Reading it now."));
   }, 25_000);
 
   test("a computer that gives no pictures keeps the floating window", async () => {
@@ -192,6 +240,27 @@ describe("an agent's screen in its own Session", () => {
     await app.waitFor("id:agent-screen", { timeout: 10_000 });
     expect(app.count("id:agent-screen")).toBe(1);
     await app.waitUntil(() => !app.shows("id:screen-float"), { timeout: 5_000 });
+  }, 25_000);
+
+  test("done, the Session has a line to its last picture", async () => {
+    const app = await open(APP, {
+      platform: "android", width: 390, height: 844, storage: paired,
+      host: phoneHost({ brain: { chat_thread_id: "t-now", host_worker }, worker_sessions: [{ ...worker, status: "done" }], conversations: { "%1": [
+        said("u1", 1, ago(30), "user", "Read about wolves"), call("c1", 2, ago(20)), said("a1", 3, ago(15), "assistant", "Read it."),
+      ] } }, sockets),
+      network: {
+        ...expoTokenService,
+        [`GET ${BASE}/display`]: json({ displays: [live], available: true, video: "webrtc", pictures: true, kept: [{ id: "%1", first: ago(20), last: ago(16), starts: [ago(20)] }] }),
+        [`GET ${BASE}/screen?video=webrtc`]: json(linux),
+        [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
+      },
+    });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/%251" });
+    await app.waitFor("id:session-screen-line", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen")).toBe(false);
+    await app.press("id:session-screen-line");
+    await app.waitFor("id:agent-view-last", { timeout: 5_000 });
   }, 25_000);
 
   test("a Session without a chat (its terminal) keeps the floating window", async () => {

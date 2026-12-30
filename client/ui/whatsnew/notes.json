@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.53",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "An agent done with its screen leaves a line in the chat, not an empty picture."
+      ]
+    },
+    {
       "version": "0.5.52",
       "date": "2026-12-31",
       "highlights": [],

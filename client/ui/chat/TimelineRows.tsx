@@ -50,7 +50,8 @@ import { PRESS, PRESSED } from "../kit/press";
 import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { nav } from "../shell/nav";
-import { createCardScreen, ScreenPicture, type ThreadScreens } from "./ScreenPicture";
+import type { CardScreen } from "../../core/screen/still";
+import { createCardScreen, ScreenMark, ScreenPicture, type ThreadScreens } from "./ScreenPicture";
 import { agentDisplays, displayOfWorker } from "../screenfloat/agentDisplays";
 import { isMermaidLanguage } from "../../core/mermaid/mermaid";
 import { MermaidBlock } from "../mermaid/MermaidBlock";
@@ -550,7 +551,7 @@ export function WorkHeader(props: { id: string; label: string; screens?: ThreadS
     const t = tray();
     return workHeaderRow([...t.fresh, ...t.progress, ...t.stuck, ...t.waiting, ...t.parts, ...t.today, ...t.done], t.needs, props.id, props.label);
   });
-  const { screen, words } = createCardScreen(() => ({ work: props.id }), () => props.screens?.spanOf(props.message?.() ?? "", props.id), () => row().title);
+  const { screen, words } = createCardScreen(() => (props.screens?.placeOf(props.message?.() ?? "", props.id) ? { work: props.id } : null), () => row().title);
   // While its agent uses a screen, the line says what it does there; asking for the person comes first.
   const said = computed((): TrayRow => (words() && !row().needs ? { ...row(), line: words() } : row()));
   return (
@@ -560,9 +561,10 @@ export function WorkHeader(props: { id: string; label: string; screens?: ThreadS
         <RowTile tile={() => row().tile} mark={() => row().mark} />
         <RowText row={said} unselectable />
         <RowEnd row={said} unselectable />
+        <ScreenMark screen={screen} title={() => row().title} />
         <If when={props.onOpen}><KitIcon name="chevron-right" size={16} tone="faint" /></If>
       </Tap>
-      <If when={props.screens && screen()}><View class="px-2 pb-2"><ScreenPicture screen={screen} title={() => row().title} words={words} thread={props.screens!} /></View></If>
+      <If when={props.screens}><ScreenPicture screen={screen} title={() => row().title} words={words} thread={props.screens!} /></If>
     </View>
   );
 }
@@ -675,7 +677,7 @@ function workCardState(model: WorkCardModel, lines: readonly WorkWorkerLine[]): 
  * A Work with one Session (SPEC §11 Work card): that Session's tray row inside a card, so its title is written once.
  * Needing you, its line is the ask and it ends in the red tag: Approve answers at once, Answer opens the Session.
  */
-function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWorkerLine | undefined; agent: () => ReturnType<WorkCardHandlers["agentOf"]>; handlers?: WorkCardHandlers; /** What its agent does on its screen now. */ says?: () => string; open: () => void }) {
+function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWorkerLine | undefined; agent: () => ReturnType<WorkCardHandlers["agentOf"]>; handlers?: WorkCardHandlers; /** What its agent does on its screen now. */ says?: () => string; /** Its screen in this card, and the press to it from the line. */ screen: () => CardScreen | null; mark: () => JSX.Element; open: () => void }) {
   const sessionId = () => props.line()?.sessionId ?? props.model().sessionId;
   const request = () => (sessionId() ? tray().needs.find((r) => r.workerId === sessionId()) : undefined);
   const sending = signal(false);
@@ -726,7 +728,7 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
       class="min-h-[68px] flex-row items-center gap-3.5 overflow-hidden rounded-(--radius-group) bg-card px-4 py-3 active:opacity-70">
       <RowTile tile={() => row().tile} mark={() => row().mark} />
       <RowText row={() => { const r = request(); return r ? { ...row(), line: missed() ? `Didn't reach ${current()?.name || "your computer"}` : r.ask ?? r.title, mark: undefined } : props.says?.() ? { ...row(), line: props.says() } : row(); }} />
-      <WorkerScreenButton worker={sessionId} />
+      <If when={props.screen()} else={<WorkerScreenButton worker={sessionId} />}>{props.mark()}</If>
       <If when={request()} else={<RowEnd row={row} />}><Button testID={request()?.oneTap ? "work-card-approve" : "work-card-answer"} disabled={sending()} hitSlop={7} style={PRESS} activeStyle={PRESSED} onPress={() => (request()?.oneTap ? void approve() : press())}
           class={`h-[30px] items-center justify-center rounded-full bg-seal px-3 active:opacity-70 ${sending() ? "" : "disabled:opacity-40"}`}>
           {/* SPEC §16.2 pattern 5 in a 30 pt pill, as the tray's: the 16 pt ring from `wait.quiet`, the pill keeps its size. */}
@@ -835,14 +837,16 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; screen
   // Brain's question on this Work: the card is the question (an open Work only; the model says when it asks).
   const asks = computed(() => (workCardAsks(props.item()) ? props.item().currentWork : undefined));
   const title = () => model().shownTitle || model().title;
-  const { screen, words } = createCardScreen(() => ({ work: model().workId }), () => props.screens?.spanOf(props.item().id, model().workId), title);
+  const { screen, words } = createCardScreen(() => (props.screens?.placeOf(props.item().id, model().workId) ? { work: model().workId } : null), title);
+  const mark = () => <ScreenMark screen={screen} title={title} />;
   return (
-    <View class={screen() && !asks() ? "overflow-hidden rounded-(--radius-group) bg-card" : ""}>
+    <View class={screen()?.shown && !asks() ? "overflow-hidden rounded-(--radius-group) bg-card" : ""}>
       <If when={asks()} else={<If when={shape() === "line"} else={<If when={shape() === "result"} else={<If when={shape() === "one"} else={<View testID={state().dot === "seal" ? "work-needs" : "work-card"} class="overflow-hidden rounded-(--radius-group) bg-card">
           <Tap testID="work-card-title" disabled={!props.handlers} onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[52px] flex-row items-center gap-2 px-4 active:opacity-70">
             <Text class="min-w-0 flex-1 text-body font-semibold line-clamp-1">{model().title}</Text>
             <If when={state().dot}><View class={`size-2 rounded-full ${state().dot === "seal" ? "bg-seal" : "bg-foreground"}`} /></If>
             <Text testID="work-card-state" class="text-sub text-muted-foreground">{state().words}</Text>
+            {mark()}
             <KitIcon name="chevron-right" size={16} tone="faint" />
           </Tap>
           {/* Several Workers: the judge's line for the Work, then how many Workers, which Work detail lists (owner's
@@ -860,13 +864,14 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; screen
                   <KitIcon name="chevron-right" size={16} tone="faint" />
                 </Tap></If>
             </></If>
-        </View>}><OneSessionWork model={model} line={() => lines()[0]} agent={agent} handlers={props.handlers} says={words} open={() => props.handlers?.onTitle(model().workId)} /></If>}><View testID="work-result" class="gap-3 rounded-(--radius-group) bg-card p-4">
+        </View>}><OneSessionWork model={model} line={() => lines()[0]} agent={agent} handlers={props.handlers} says={words} mark={mark} screen={screen} open={() => props.handlers?.onTitle(model().workId)} /></If>}><View testID="work-result" class="gap-3 rounded-(--radius-group) bg-card p-4">
           <Tap testID="work-result-open" label={`Open ${model().title}`} disabled={!props.item().onPress} onPress={open} class="-my-1 min-h-[52px] flex-row items-center gap-3 active:opacity-70">
             <WorkLogo agent={agent()} size={28} />
             <View ref={heading.ref} testID={heading.testID()} class={`min-w-0 flex-1 ${heading.class()}`}>
               <Text class="text-body font-semibold line-clamp-1">{model().title}</Text>
               <Text class="text-caption text-muted-foreground line-clamp-1">{resultMeta(model(), agent()?.name)}</Text>
             </View>
+            {mark()}
             <View testID="work-unread" class="size-2 rounded-full bg-foreground" />
             <KitIcon name="chevron-right" size={18} tone="faint" />
           </Tap>
@@ -876,9 +881,10 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; screen
           class="min-h-[44px] flex-row items-center gap-2.5 active:opacity-70">
           <WorkLogo agent={agent()} size={20} />
           <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1"><Text class="font-semibold text-foreground">{model().title}</Text>{model().summary ? ` · ${oneLine(model().summary)}` : ""}</Text>
+          {mark()}
           <KitIcon name="check" size={18} tone="soft" />
         </Tap></If>}>{(work) => <WorkQuestion work={work} handlers={props.handlers} />}</If>
-      <If when={props.screens && !asks() && screen()}><View class="px-2 pb-2"><ScreenPicture screen={screen} title={title} words={words} thread={props.screens!} /></View></If>
+      <If when={props.screens && !asks()}><ScreenPicture screen={screen} title={title} words={words} thread={props.screens!} /></If>
     </View>
   );
 }

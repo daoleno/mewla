@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
-import { cardScreen, parseKept, parseStill, saysChinese, screenActs, stepWords, workSpans } from "./still";
+import { cardScreen, parseKept, parseStill, saysChinese, screenActs, stepWords } from "./still";
 
 const display = (over: Partial<AgentDisplay> = {}): AgentDisplay => ({ id: "mh-1", width: 1280, height: 800, apps: 0, browser: 1, idle_s: 0, work: "w1", ...over });
 
@@ -39,38 +39,36 @@ describe("a picture from the computer", () => {
   });
 });
 
-describe("one card per screen and turn", () => {
+describe("what a card has of its agent's screen", () => {
   const now = Date.now();
-  test("the newest card has the live screen, the one before it its own last picture", () => {
-    const spans = workSpans([
-      { id: "r1", at: now - 600_000, works: ["w1"] },
-      { id: "r2", at: now - 300_000, works: ["w2"] },
-      { id: "r3", at: now - 60_000, works: ["w1", "w1"] },
-    ]);
-    const first = spans.get("r1\nw1")!;
-    const newest = spans.get("r3\nw1")!;
-    expect(first).toEqual({ since: now - 720_000, until: now - 60_000 });
-    expect(newest).toEqual({ since: now - 60_000 });
-    const kept = [{ id: "mh-1", work: "w1", first: now - 590_000, last: now - 1_000 }];
-    expect(cardScreen({ work: "w1" }, newest, [display()], kept)).toEqual({ worker: "mh-1", live: true });
-    expect(cardScreen({ work: "w1" }, first, [display()], kept)).toEqual({ worker: "mh-1", live: false, before: now - 60_000 });
-    expect(cardScreen({ work: "w2" }, spans.get("r2\nw2")!, [display()], kept)).toBeNull();
+  const kept = [{ id: "mh-0", work: "w1", first: now - 900_000, last: now - 800_000 }, { id: "mh-1", work: "w1", first: now - 590_000, last: now - 1_000 }];
+  const runs = () => true;
+  const ended = () => false;
+  test("the picture stands in the chat while the agent works there", () => {
+    expect(cardScreen({ work: "w1" }, [display()], kept, runs)).toEqual({ worker: "mh-1", live: true, shown: true });
+    // Between two calls it thinks, or runs a command: a picture that came and went would move the chat each time.
+    expect(cardScreen({ work: "w1" }, [display({ idle_s: 100 })], kept, runs)).toEqual({ worker: "mh-1", live: true, shown: true });
   });
-  test("the reply that tells the result has no second copy of the last picture", () => {
-    const spans = workSpans([{ id: "r1", at: now - 600_000, works: ["w1"] }, { id: "r2", at: now - 1_000, works: ["w1"] }]);
-    const kept = [{ id: "mh-1", work: "w1", first: now - 500_000, last: now - 30_000 }];
-    const idle = [display({ idle_s: 30 })];
-    expect(cardScreen({ work: "w1" }, spans.get("r2\nw1")!, idle, kept)).toBeNull();
-    expect(cardScreen({ work: "w1" }, spans.get("r1\nw1")!, idle, kept)).toEqual({ worker: "mh-1", live: false, before: now - 1_000 });
+  test("done, only its line, and the last picture is a press away", () => {
+    const last = { worker: "mh-1", live: false, shown: false };
+    expect(cardScreen({ work: "w1" }, [], kept, ended)).toEqual(last);
+    // Its window is still there, on about:blank as the owner's 0G Worker left it 12-31, or on its last page.
+    expect(cardScreen({ work: "w1" }, [display()], kept, ended)).toEqual(last);
+    expect(cardScreen({ work: "w1" }, [display({ idle_s: 200 })], kept, runs)).toEqual(last);
   });
-  test("a reply after the work is done shows no old picture again", () => {
-    const kept = [{ id: "mh-1", work: "w1", first: now - 900_000, last: now - 800_000 }];
-    expect(cardScreen({ work: "w1" }, { since: now - 60_000 }, [], kept)).toBeNull();
-    expect(cardScreen({ work: "w1" }, { since: now - 60_000 }, [display({ idle_s: 800 })], kept)).toBeNull();
+  test("a page left for the person stays: it is what the turn was for", () => {
+    for (const theirs of [{ handoff: true }, { left: true }]) {
+      expect(cardScreen({ work: "w1" }, [display({ ...theirs, idle_s: 900 })], [], ended)).toEqual({ worker: "mh-1", live: true, shown: true });
+    }
   });
-  test("a screen with nothing on it is no picture", () => {
-    expect(cardScreen({ worker: "mh-1" }, { since: now }, [display({ browser: 0 })], [])).toBeNull();
-    expect(cardScreen({ worker: "mh-1" }, { since: now }, [display()], [])).toEqual({ worker: "mh-1", live: true });
-    expect(cardScreen({}, { since: now }, [display({ work: undefined })], [])).toBeNull();
+  test("a stopped agent's screen is a press away as it stands, to go on with", () => {
+    expect(cardScreen({ work: "w1" }, [display({ stopped: true })], kept, runs)).toEqual({ worker: "mh-1", live: true, shown: false });
+  });
+  test("a screen with nothing on it, and one nobody has a picture of, is none", () => {
+    expect(cardScreen({ worker: "mh-1" }, [display({ browser: 0 })], [], runs)).toBeNull();
+    expect(cardScreen({ worker: "mh-1" }, [display()], [], ended)).toBeNull();
+    expect(cardScreen({ work: "w2" }, [display()], kept, runs)).toBeNull();
+    expect(cardScreen({}, [display({ work: undefined })], [], runs)).toBeNull();
+    expect(cardScreen({ worker: "mh-1" }, [display()], [], runs)).toEqual({ worker: "mh-1", live: true, shown: true });
   });
 });
