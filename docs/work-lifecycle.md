@@ -1338,6 +1338,17 @@ inner payload stay ambiguous; they are not automatically replayed. A previously
 expired or superseded handler is not recreated by digest matching, and evidence
 from a different or older native activity cannot be attributed to today's turn.
 
+Claude Code takes a message while it compacts but writes it down only when the
+compaction ends, together with everything else sent meanwhile and dated when it
+was sent. That can be minutes, longer than Mewla waits for the first proof, so
+the event's lease is held as ambiguous until a Host lane pass finds the message
+in the Host's transcript. It may be any message since the submission, not only
+the newest, and is looked for by its digest even when Brain has changed the Work
+since or Chat no longer shows it. It belongs to the native activity that took it;
+two events taken into one activity both stay with Brain until that ends. While a
+lease is held, a Trigger's next firings wait behind it: their outputs gather and
+go out as one firing once the held one is delivered and handled.
+
 Claude process observation retains explicit `--resume`, `-r` and `--session-id`
 identities as a minimal command. Admission probes can therefore read a resumed
 transcript older than the Host process, using the same provider-native session

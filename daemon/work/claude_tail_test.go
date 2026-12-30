@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type claudeTailFixture struct {
@@ -114,5 +115,52 @@ func TestClaudeTailParseSkipsSmallTranscripts(t *testing.T) {
 	}
 	if _, ok, err := parseClaudeConversationTail(f.write(t)); ok || err != nil {
 		t.Fatalf("small transcript ok=%v err=%v, want the full parse", ok, err)
+	}
+}
+
+// Proving what Claude was given reads back to when it was sent, however many
+// events came after; what Chat shows stays the newest.
+func TestClaudeConversationSinceHoldsEveryLaterEvent(t *testing.T) {
+	f := &claudeTailFixture{}
+	started := time.Date(2026, 12, 30, 1, 0, 0, 0, time.UTC)
+	stamp := func(n int) string { return started.Add(time.Duration(n) * time.Second).Format(time.RFC3339) }
+	for n := 0; n < 2000; n++ {
+		f.turn(n)
+		for back, at := 2, stamp(2*n); back > 0; back, at = back-1, stamp(2*n+1) {
+			line := &f.lines[len(f.lines)-back]
+			from := strings.Index(*line, `"timestamp":"`) + len(`"timestamp":"`)
+			*line = (*line)[:from] + at + (*line)[from+strings.Index((*line)[from:], `"`):]
+		}
+	}
+	path := f.write(t)
+	since := started.Add(2 * 1000 * time.Second)
+	for _, tail := range []bool{false, true} {
+		if tail {
+			withSmallClaudeTail(t)
+		}
+		conversation, err := parseClaudeConversationSince(path, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts := 0
+		for _, event := range conversation.Events {
+			if event.Kind == "user_message" && !parseNormalizedCodexTimestamp(event.Timestamp).Before(since) {
+				prompts++
+			}
+		}
+		if prompts != 1000 {
+			t.Fatalf("tail=%v: %d of the 1000 prompts since", tail, prompts)
+		}
+		if tail && len(conversation.Events) == 4000 {
+			t.Fatal("the whole transcript was read for its second half")
+		}
+		turns := conversation.Turns
+		if len(turns) < 1000 || turns[len(turns)-1] != *conversation.Activity || turns[len(turns)-1000].StartedAt != normalizeCodexTimestamp(stamp(2000)) {
+			t.Fatalf("tail=%v: %d turns do not name the one of each prompt", tail, len(turns))
+		}
+	}
+	shown, err := parseClaudeConversationFull(path)
+	if err != nil || len(shown.Events) != maxCodexConversationEvents {
+		t.Fatalf("shown events=%d err=%v", len(shown.Events), err)
 	}
 }
