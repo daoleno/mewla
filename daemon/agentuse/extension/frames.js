@@ -49,3 +49,25 @@ if (window === top)
     event.preventDefault();
     chrome.runtime.sendMessage({ type: 'mewla-picker', x: event.clientX, y: event.clientY }).catch(() => {});
   }, true);
+
+// A press that lands in a field that takes text, or leaves it: the extension tells the person's view of a page laid
+// out for their phone (its keyboard comes up for their own press), and drops it for any other page. Only that it
+// takes text is said, never which field or what is in it.
+let inField = false;
+addEventListener('click', event => {
+  if (!event.isTrusted)
+    return;
+  let at = document.activeElement;
+  for (let inner; at && (inner = chrome.dom.openOrClosedShadowRoot(at)?.activeElement);)
+    at = inner;
+  const typed = at?.tagName === 'INPUT' ? /^(text|search|url|tel|email|password|number)$/.test(at.type) : at?.tagName === 'TEXTAREA';
+  const now = !!at && ((typed && !at.readOnly && !at.disabled) || at.isContentEditable);
+  if (!now && !inField)
+    return;
+  inField = now;
+  try {
+    chrome.runtime.sendMessage({ type: 'mewla-field', on: now }).catch(() => {});
+  } catch {
+    // This extension was replaced; the page's next load has the new one's.
+  }
+}, true);

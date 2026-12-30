@@ -47,6 +47,8 @@ export type ScreenHostMessage =
   | { type: "controls"; on: boolean }
   /** The agent's own pointer on the page, for the viewer to draw where it acts (parts of the picture's width and height). */
   | ({ type: "agent" } & AgentPoint)
+  /** A press on the agent's page landed in a field that takes text, or left it: the viewer answers with the same when it was the person's own. */
+  | { type: "field"; on: boolean }
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
   /** The person has other computers: the app's keys that go to them are not the remote's, and what the view shows is told for coming back to it. */
@@ -78,6 +80,8 @@ export type ScreenViewerMessage =
   | { type: "disconnected"; clean: boolean }
   | { type: "zoom"; zoom: number }
   | { type: "haptic" }
+  /** The person's own tap landed in a field that takes text (the keyboard comes up), or left it. */
+  | { type: "field"; on: boolean }
   /** What the view shows now, a small JPEG as a data URL (`others`). */
   | { type: "picture"; image: string }
   /** The picture has the keyboard, or lost it (to something else in the app, or with the whole window). */
@@ -106,7 +110,7 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
+const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "field", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
 /** A copied picture is the one long message. */
 const LONGEST = 1_000_000;
 const LONGEST_CLIPBOARD = 24_000_000;

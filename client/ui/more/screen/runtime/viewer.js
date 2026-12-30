@@ -24,6 +24,8 @@ const NOTCH_REMOTE = 120;
 const MIN_NOTCH_LOCAL = 8;
 // Room kept around the field the keyboard comes up for.
 const KEYBOARD_MARGIN = 48;
+// The page's word that a press landed in a text field comes this soon after the person's own tap, also over the relay.
+const OWN_TAP_MS = 2_000;
 const KNOB = TOUCH.KNOB_R * 2;
 /** The agent's pointer: how long it glides to a place, and how long it stays with nothing to do. */
 const AGENT_GLIDE_MS = 280;
@@ -927,6 +929,8 @@ export function mountScreenViewer(container, post) {
         drawZoom();
         break;
       case "agent": agentPointed(message); break;
+      // The page's word on a press: it is the person's when their finger was just there, else the agent's.
+      case "field": if (performance.now() - tappedAt < OWN_TAP_MS) post({ type: "field", on: message.on }); break;
       case "computer":
         macComputer = !!message.mac;
         keys.mac = macComputer;
@@ -969,7 +973,8 @@ export function mountScreenViewer(container, post) {
 
   // A tap since the picture came: the keyboard keeps the point it clicked in sight.
   let tapped = false;
-  overlay.addEventListener("pointerup", () => { tapped = true; });
+  let tappedAt = -Infinity;
+  overlay.addEventListener("pointerup", () => { tapped = true; tappedAt = performance.now(); });
   let lastSize = { w: root.clientWidth, h: root.clientHeight };
   // The scale the view had before the keyboard came up, while it is up; null when it isn't.
   let beforeKeyboard = null;

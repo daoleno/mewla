@@ -96,6 +96,12 @@ func TestDisplayListStopAndViewer(t *testing.T) {
 		t.Fatalf("pointer = %s", raw)
 	}
 
+	s.AgentField("w1", true)
+	var field struct{ On bool }
+	if raw := v.next("field"); json.Unmarshal(raw, &field) != nil || !field.On {
+		t.Fatalf("field = %s", raw)
+	}
+
 	// Stop from the HTTP side holds the agent off.
 	post := func(body string) int {
 		req, _ := http.NewRequest("POST", h.URL+"/display", strings.NewReader(body))

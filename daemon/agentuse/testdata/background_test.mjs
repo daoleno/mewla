@@ -264,6 +264,12 @@ await settleInput();
 measured = undefined;
 assert.deepEqual([callsOf('debugger.sendCommand').at(-1).args[2].x, callsOf('debugger.sendCommand').at(-1).args[2].y], [195, 250], "the person's tap missed on a page drawn larger");
 
+// A press in a text field is told for the page laid out for the person, and for no other window's.
+chrome.runtime.onMessage.fire({ type: 'mewla-field', on: true }, { id: chrome.runtime.id, tab: { id: 9999, windowId: 9999 } }, () => {});
+assert.equal(told('field').length, 0);
+chrome.runtime.onMessage.fire({ type: 'mewla-field', on: true }, { id: chrome.runtime.id, tab: { ...tabs.get(agent.tabId) } }, () => {});
+assert.deepEqual(told('field'), [{ type: 'field', id: 'phone', on: true }]);
+
 // A field that opens Chrome's own picker: Chrome places that by the tab's zoom, so the page is zoomed until its next
 // one and the press, held back meanwhile, is made there again.
 calls.length = 0;

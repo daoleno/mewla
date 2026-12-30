@@ -916,6 +916,11 @@ async function checkAwayWindows() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'status' && sender.id === chrome.runtime.id)
     sendResponse({ connected: !!port, sessions: sessions.size });
+  if (message?.type === 'mewla-field' && sender.id === chrome.runtime.id && sender.tab) {
+    const window = [...sessions.values()].find(session => session._laidOut(sender.tab.windowId));
+    if (window)
+      tell({ type: 'field', id: window.id, on: !!message.on });
+  }
   if (message?.type === 'mewla-picker' && sender.id === chrome.runtime.id && sender.tab) {
     const window = [...sessions.values()].find(session => session.windowId === sender.tab.windowId);
     void Promise.resolve(window?.picker?.(sender.tab.id, Number(message.x), Number(message.y))).catch(error => debugLog('picker', error));

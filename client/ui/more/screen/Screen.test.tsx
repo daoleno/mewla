@@ -270,6 +270,16 @@ describe("Screen: the live viewer", () => {
     await app.waitUntil(() => app.value("id:remote-keyboard") === KEYBOARD_SENTINEL);
   });
 
+  test("the person's own tap in a text field of the page brings the keyboard up; one beside it puts it away", async () => {
+    const app = await open(HARNESS, { ...options({ [`GET ${SCREEN}`]: json(base) }), platform: "android" as const });
+    await goLive(app);
+    expect(app.shows("id:remote-key-bar")).toBe(false);
+    await app.host.send("app.viewer", { type: "field", on: true });
+    await app.waitFor("id:remote-key-bar");
+    await app.host.send("app.viewer", { type: "field", on: false });
+    await app.waitUntil(() => !app.shows("id:remote-key-bar"));
+  });
+
   test("a switch of computer closes the viewer", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), "GET http://laptop.test:9877/screen?video=webrtc": json({ ...base, name: "Laptop" }) }));
     await goLive(app);
