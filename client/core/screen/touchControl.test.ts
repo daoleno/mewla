@@ -58,6 +58,18 @@ const kinds = (actions: TouchAction[]) => actions.map((a) => a.type).filter((k) 
 const sent = (actions: TouchAction[]) => actions.filter((a) => a.type === "move" || a.type === "button" || a.type === "click" || a.type === "wheel" || a.type === "scroll");
 const notches = (actions: TouchAction[]) => actions.reduce((n, a) => n + (a.type === "wheel" ? a.dy : 0), 0);
 
+// 12-30: a page laid out for the phone stood in the floating window as a strip between two black bars.
+test("across: an upright picture is as wide as the view, from its top; a wide one is whole", () => {
+  const control = new TouchControl();
+  control.align = "across";
+  control.viewport(180, 112);
+  control.picture(716, 1430);
+  expect(control.view.s).toBeCloseTo(180 / 716);
+  expect([control.view.tx, control.view.ty]).toEqual([0, 0]);
+  control.picture(1280, 800);
+  expect(800 * control.view.s).toBeCloseTo(112);
+});
+
 describe("one finger acts on the computer", () => {
   test("a tap clicks where the finger is, with a ring, and the pointer goes there (resting)", () => {
     const c = desk();

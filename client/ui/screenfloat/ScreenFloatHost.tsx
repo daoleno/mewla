@@ -386,7 +386,7 @@ function RemoteContent(props: RemoteContentProps) {
   // resize has settled; the window keeps the shape it opened with, so the two never chase each other. No pointer handle
   // or zoom button: the window is for watching.
   // On a desktop there is no keyboard to make room for: the display is laid out again when its slot gets shorter too.
-  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: "center", controls: false, reflow: display, fitSettleMs: display ? RESHAPE_SETTLE_MS : 0, fitShrink: display && !mobile });
+  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: display ? "across" : "center", controls: false, reflow: display, fitSettleMs: display ? RESHAPE_SETTLE_MS : 0, fitShrink: display && !mobile });
   const shape = first.width > 0 && first.height > 0 ? first.width / first.height : 0;
   session.connect();
   // A view that ends while the app is in front tries again by itself (floatRetryDelay), and the window closes itself

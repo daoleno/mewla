@@ -21,7 +21,7 @@ const said = (id: string, seq: number, ms: number, role: "user" | "assistant", b
 const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
 const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
 
-type Shape = { displays?: unknown[]; kept?: unknown[]; pictures?: boolean; reply?: string; title?: string; platform?: "android" | "ios" };
+type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; title?: string; platform?: "android" | "ios" };
 async function brainWith(shape: Shape = {}) {
   const events = [said("u1", 1, ago(30), "user", "Read about wolves"), said("a1", 2, ago(28), "assistant", shape.reply ?? "[Wolves](mewla://brain/work/w1)\n\nReading it now.")];
   const app = await open(APP, {
@@ -32,7 +32,7 @@ async function brainWith(shape: Shape = {}) {
     }, sockets),
     network: {
       ...expoTokenService,
-      [`GET ${BASE}/display`]: json({ displays: shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
+      [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
       [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
       [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: picture(1),
@@ -84,6 +84,41 @@ describe("an agent's screen in Brain's chat", () => {
     // The page keeps the phone's shape a while: the next opening finds it laid out.
     expect(app.host.posts().some((p) => p.name === "app.socketSent" && (p.data as { message: { type?: string } }).message.type === "away")).toBe(true);
     expect(app.shows("id:agent-screen")).toBe(true);
+  }, 25_000);
+
+  // 12-30, through a relay with no way for the video: the view stood 13 s on the card's picture as if it were live.
+  test("with no live picture after a while the view says so, and its picture still keeps up with the page", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-still", { timeout: 5_000 });
+    await app.wait(1_000);
+    expect(app.shows("id:agent-view-wait")).toBe(false);
+    const asked = () => app.requests().filter((r) => r.url.includes("/display/picture")).length;
+    const before = asked();
+    await app.waitFor("id:agent-view-wait", { timeout: 5_000 });
+    await app.waitFor("text:Connecting", { timeout: 2_000 });
+    await app.waitUntil(() => app.shows("id:agent-view-newer"), { timeout: 5_000 });
+    expect(asked()).toBeGreaterThan(before);
+    await app.press("id:agent-view-back");
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+  }, 25_000);
+
+  // 12-30: the agent finished while the person looked on, and the view was "Nothing on screen", white on the page's white.
+  test("an agent that finishes while its view is open leaves its last picture there, done; another's screen does not take its place", async () => {
+    const other = { ...live, id: "%2", work: "w2" };
+    let displays: unknown[] = [live, other];
+    const app = await brainWith({ displays: () => displays });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-still", { timeout: 5_000 });
+    displays = [other];
+    await app.waitFor("id:agent-view-last", { timeout: 10_000 });
+    expect(app.texts()).toContain("Done");
+    expect(app.shows("id:agent-view-live")).toBe(false);
+    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/display/picture?worker=%251")), { timeout: 5_000 });
+    await app.press("id:agent-view-back");
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
   }, 25_000);
 
   test("its header pulled down closes it; pulled a little, it stays", async () => {

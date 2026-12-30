@@ -130,8 +130,8 @@ export interface TouchOptions {
 export class TouchControl {
   readonly view: TouchView = { s: 1, tx: 0, ty: 0, fit: 1 };
   readonly pointer: PointerState = { x: 0, y: 0, shown: false, aimed: false, pressed: false };
-  /** Where a picture shorter than the view sits. */
-  align: "top" | "center" = "center";
+  /** Where a picture shorter than the view sits; "across": an upright one is as wide as the view, from its top (a small window to watch in). */
+  align: "top" | "center" | "across" = "center";
   fineScroll: boolean;
   private handleOn: boolean;
   private fbW = 0;
@@ -165,7 +165,7 @@ export class TouchControl {
     this.vw = width;
     this.vh = height;
     if (!this.fbW) return [];
-    this.view.fit = Math.min(width / this.fbW, height / this.fbH);
+    this.view.fit = this.fitScale();
     if (wasFit) return this.fitView();
     this.clamp();
     return [{ type: "view" }];
@@ -175,7 +175,7 @@ export class TouchControl {
   size(width: number, height: number): void {
     this.vw = width;
     this.vh = height;
-    if (this.fbW) this.view.fit = Math.min(width / this.fbW, height / this.fbH);
+    if (this.fbW) this.view.fit = this.fitScale();
   }
 
   /** A new picture size: the view fits it, and nothing aimed at the old one stays. */
@@ -211,10 +211,15 @@ export class TouchControl {
 
   fitView(): TouchAction[] {
     if (!this.fbW || !this.vw) return [];
-    this.view.fit = Math.min(this.vw / this.fbW, this.vh / this.fbH);
+    this.view.fit = this.fitScale();
     this.view.s = this.view.fit;
     this.clamp();
     return [{ type: "view" }];
+  }
+
+  private fitScale(): number {
+    const across = this.vw / this.fbW;
+    return this.align === "across" && this.fbH > this.fbW ? across : Math.min(across, this.vh / this.fbH);
   }
 
   fitted(): boolean {

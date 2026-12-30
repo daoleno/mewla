@@ -87,7 +87,9 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
     equals: (a, b) => a.length === b.length && a.every((row, i) => JSON.stringify(row) === JSON.stringify(b[i])),
   });
   const currentId = computed(() => {
-    const id = pickStageAgent(agents(), picked() ?? opts.focus, shown);
+    const asked = picked() ?? opts.focus;
+    // Opened on one agent's screen (`over`), it is that one's to its end: never another's in its place.
+    const id = opts.over && asked ? (agents().find((agent) => agent.id === asked)?.id ?? null) : pickStageAgent(agents(), asked, shown);
     shown = id;
     return id;
   });
