@@ -620,6 +620,19 @@ describe("the Feed", () => {
     expect(at().map((one) => one![0])).toEqual(before.map((one) => one![0]));
   });
 
+  test("opened while a round is still being made, its next cards wait too", async () => {
+    const app = await scene({ takes: 2500 });
+    await app.host.send("feed.look", 2500);
+    await app.waitFor("label:Feed, something new", { timeout: 6_000 });
+    await app.wait(2_600);
+    await openFeed(app);
+    const at = () => ["fc-9", "fc-1", "fc-2"].map((id) => place(app, id));
+    const before = at();
+    expect([before.every(Boolean), app.shows("id:turning")]).toEqual([true, true]);
+    await app.waitFor("1 new", { timeout: 6_000 });
+    expect([at(), app.shows("A lamp that follows the moon")]).toEqual([before, false]);
+  });
+
   test("left while it looks, it goes on, and the cat has it afterwards", async () => {
     const app = await scene({ takes: 800 });
     await openFeed(app);

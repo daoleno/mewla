@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -180,6 +181,16 @@ func lookAt(picture image.Image) Look {
 	return look
 }
 
+// lookIn is lookAt for a picture as it is kept; nil when it cannot be read.
+func lookIn(kept io.Reader) *Look {
+	picture, _, err := image.Decode(kept)
+	if err != nil {
+		return nil
+	}
+	look := lookAt(picture)
+	return &look
+}
+
 // middleOf is where the picture has most to see, by colour, contrast and skin,
 // when it is cut to shape, and how much of that stays.
 func middleOf(p pixels, ground [3]float64, s signs, shape float64) (x, y, held float64) {
@@ -275,9 +286,8 @@ func (s *Store) lookAgain(ctx context.Context) {
 					return
 				}
 				defer raw.Close()
-				if picture, _, err := image.Decode(raw); err == nil {
-					is := lookAt(picture)
-					seen[file] = &is
+				if look := lookIn(raw); look != nil {
+					seen[file] = look
 				}
 			})
 		}

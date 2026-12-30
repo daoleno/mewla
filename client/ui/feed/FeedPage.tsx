@@ -105,7 +105,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       // A round still being made when the page opens goes on growing.
       const late = before ? rounds.filter((round) => !before.rounds.has(round.id)) : all?.making ? rounds.slice(0, 1) : [];
       if (late.length) apart.set(new Set([...apart(), ...late.map((round) => round.id)]));
-      if (!before?.cards.size) filling = true;
+      if (before ? !before.cards.size : !cards.length) filling = true;
       const fresh = before && !filling ? cards.filter((id) => !before.cards.has(id)) : [];
       const held = new Set([...waiting(), ...fresh].filter((id) => cards.includes(id)));
       if (held.size || waiting().size) waiting.set(held);

@@ -352,7 +352,6 @@ type fetched struct {
 	kind          string
 	width, height int
 	print         uint64
-	look          *Look
 }
 
 // fetchShots gets the pictures at these addresses, of this page, those that show
