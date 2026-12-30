@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, Image, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { cardScreen, screenActs, siteName, stepWords, type CardScreen, type Still } from "../../core/screen/still";
-import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
+import { mayUseScreen } from "../../core/sessions/workerStatusPresentation";
 import { Icon } from "../kit/Icon";
 import { inFront } from "../kit/inFront";
 import { animateLayout } from "../kit/moves";
@@ -27,7 +27,7 @@ export interface ThreadScreens extends ScreenThread {
 
 /** What a card has of its agent's screen (`of` null: this card is not its place), and what the agent does there now in a few words ("" when it does nothing). */
 export function createCardScreen(of: () => { work?: string; worker?: string } | null, title: () => string) {
-  const running = (id: string) => workers().some((w) => w.id === id && isWorkerActivelyRunning(w.status));
+  const running = (id: string) => mayUseScreen(workers().find((w) => w.id === id));
   const screen = computed((): CardScreen | null => {
     const who = of();
     return who && picturesGiven() ? cardScreen(who, agentDisplays(), keptPictures(), running) : null;

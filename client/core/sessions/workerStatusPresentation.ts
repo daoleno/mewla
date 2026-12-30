@@ -6,6 +6,15 @@ export function isWorkerActivelyRunning(status: WorkerStatus): boolean {
   return status === 'running';
 }
 
+/**
+ * An agent that may be at its screen: one that runs, or a delegated one whose turn the daemon only knows was handed to it
+ * ("unknown" until the turn ends, 12-31: its card stayed without a picture all that while). Whether it is at its screen,
+ * the screen's own last use says.
+ */
+export function mayUseScreen(worker: Pick<Worker, 'status' | 'delegated'> | undefined): boolean {
+  return Boolean(worker) && (isWorkerActivelyRunning(worker!.status) || (worker!.status === 'unknown' && worker!.delegated === true));
+}
+
 export function workerStatusLabel(status: WorkerStatus): string {
   switch (status) {
     case 'failed':

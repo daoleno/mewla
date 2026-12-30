@@ -21,7 +21,7 @@ const said = (id: string, seq: number, ms: number, role: "user" | "assistant", b
 const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
 const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
 
-type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; /** The Worker's turn is over. */ ended?: boolean; /** Its page has nothing on it. */ nothing?: boolean };
+type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; /** The Worker's turn is over. */ ended?: boolean; /** The daemon only knows its turn was handed to it. */ unsure?: boolean; /** Its page has nothing on it. */ nothing?: boolean };
 async function brainWith(shape: Shape = {}) {
   const events = [
     ...(shape.before ? [said("a0", 0, ago(3_600), "assistant", shape.before)] : []),
@@ -32,7 +32,7 @@ async function brainWith(shape: Shape = {}) {
     platform: shape.platform ?? "android", width: 390, height: 844, storage: paired,
     host: phoneHost({
       brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
-      conversations: { "brain-host": events, "%1": [] }, worker_sessions: [shape.ended ? { ...worker, status: "done" } : worker],
+      conversations: { "brain-host": events, "%1": [] }, worker_sessions: [{ ...worker, status: shape.ended ? "done" : shape.unsure ? "unknown" : worker.status }],
     }, sockets),
     network: {
       ...expoTokenService,
@@ -189,6 +189,13 @@ describe("an agent's screen in Brain's chat", () => {
     const app = await brainWith({ displays: [{ ...live, left: true, idle_s: 600 }], ended: true });
     await app.waitFor("id:agent-screen", { timeout: 10_000 });
     expect(app.shows("id:agent-screen-open")).toBe(false);
+  }, 25_000);
+
+  // 12-31: one agent in four had its turn "unknown" to the daemon until it ended, and its card had no picture at all.
+  test("an agent the daemon is not sure of has its picture while it uses its screen", async () => {
+    const app = await brainWith({ unsure: true });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.waitFor("text:/Scrolling en\\.wikipedia\\.org/", { timeout: 5_000 });
   }, 25_000);
 
   test("live with nothing to show yet, the card is its line alone", async () => {

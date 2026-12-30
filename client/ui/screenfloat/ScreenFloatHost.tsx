@@ -23,7 +23,7 @@ import {
 } from "../../core/screen/float";
 import { haltDisplay, listDisplays, SCREEN_TOO_OLD, screenRequest, ScreenRequestError, type ScreenAgent } from "../../core/screen/screen";
 import { floatedScreenAgents } from "../../core/screen/screenPageModel";
-import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
+import { mayUseScreen } from "../../core/sessions/workerStatusPresentation";
 import type { StoredServer } from "../../core/storedServerContract";
 import { Spinner } from "../kit/kit";
 import { LINUX_MODIFIERS, MAC_MODIFIERS, RemoteSession, RemoteView } from "../more/screen/RemoteView";
@@ -84,7 +84,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   // A computed: only whether something runs. A Session's own news (its activity, its output, several a second
   // while Workers run) must not run the reads below again: each one signs two requests on the JS thread, and
   // Brain's thread stuttered under them (owner 11-13).
-  const running = computed(() => workers().some((worker) => isWorkerActivelyRunning(worker.status)));
+  const running = computed(() => workers().some(mayUseScreen));
   const mayUse = () => running();
   // A display outlives its agent's turn (a page left for the person); while one is open it is read now and then.
   const leftOpen = computed(() => displays().length > 0);
@@ -171,7 +171,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
     for (const display of displays()) {
       const worker = list.find((candidate) => candidate.id === display.id);
       const key = `display:${display.id}`;
-      if (displayShown(display, { running: worker ? isWorkerActivelyRunning(worker.status) : false, shown: shown.has(key) })) {
+      if (displayShown(display, { running: mayUseScreen(worker), shown: shown.has(key) })) {
         out.push(displaySource(display, worker?.name));
       }
     }
