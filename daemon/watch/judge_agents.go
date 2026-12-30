@@ -302,6 +302,9 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		// that writes for strangers or searches the web has no use for it.
 		env = append(env, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1")
 	}
+	if j.once {
+		env = append(env, "DISABLE_PROMPT_CACHING=1")
+	}
 	stdout, stderr, runErr := j.commandEnv(ctx, dir, env, path, prompt, args...)
 	var result claudeResult
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {

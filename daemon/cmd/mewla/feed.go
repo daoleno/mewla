@@ -36,7 +36,7 @@ func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func
 	ask := func(task, model, effort, budget string, web bool) feed.AskFunc {
 		asker := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Model: model, Web: web, SearchOnly: web, Strict: true,
+			Preferred: preferred, BudgetUSD: budget, Effort: effort, Model: model, Web: web, SearchOnly: web, Strict: true, Once: !web,
 		})
 		askers[task] = asker
 		return func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
@@ -50,23 +50,27 @@ func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func
 			return asker.Ask(ctx, system, prompt, schema)
 		}
 	}
-	// Looking is nine tenths of a round's tokens, so the small model does it; it cites a page
-	// that does not say the thing now and then, which the check finds. Not every subscription has it:
-	// refused before it began, the next one looks.
-	small, next := ask(feedFindTask, "haiku", "medium", "2", true), ask(feedFindTask, "", "low", "2", true)
-	find := func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
-		answer, usage, err := small(ctx, system, prompt, schema)
-		if errors.Is(err, watch.ErrRefused) {
-			return next(ctx, system, prompt, schema)
+	// Looking and checking are nine tenths of a round's tokens, so the small model does
+	// them. Looking, it cites a page that does not say the thing now and then, which the
+	// check finds; checking a few finds at a time it was as strict as the large one
+	// (12-30: 26 finds alike, none of 8 false ones let through). Not every subscription
+	// has it: refused before it began, the next one is asked.
+	small := func(task, effort, budget string, web bool) feed.AskFunc {
+		small, next := ask(task, "haiku", effort, budget, web), ask(task, "", "low", budget, web)
+		return func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
+			answer, usage, err := small(ctx, system, prompt, schema)
+			if errors.Is(err, watch.ErrRefused) {
+				return next(ctx, system, prompt, schema)
+			}
+			return answer, usage, err
 		}
-		return answer, usage, err
 	}
 	return &feed.Maker{
 		Store: store,
 		Read:  ask(feedReadTask, "", "medium", "2", false),
 		Hold:  ask(feedHoldTask, "", "low", "0.5", false),
-		Find:  find,
-		Check: ask(feedCheckTask, "", "low", "0.5", false),
+		Find:  small(feedFindTask, "medium", "2", true),
+		Check: small(feedCheckTask, "low", "0.5", false),
 		Write: ask(feedWriteTask, "", "medium", "0.5", false),
 		Ready: func() error {
 			if brain.HostOff() {
@@ -128,7 +132,7 @@ const (
 	feedLook = 2 * time.Minute
 	// What the reader is given of the person's messages: the latest, each cut.
 	feedAskedDays  = 7
-	feedAskedRunes = 20_000
+	feedAskedRunes = 10_000
 	feedAskedEach  = 300
 	feedWorks      = 60
 	feedActions    = 20

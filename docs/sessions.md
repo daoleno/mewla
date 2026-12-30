@@ -331,25 +331,25 @@ press **Look now**: the first cards take about a minute and a half.
   Away for a month, you find one round. A computer that runs or a Mewla left
   open doesn't count as you. When you are back, a round that fell due is made
   while you look.
-- Pulled down, a line on top says that it is looking, and the cards come one by
-  one as each is ready. If you read further down meanwhile, they wait behind
-  **New** at the top. You can leave: it goes on, and the cat has the paper
-  afterwards. The line also says when nothing was found, or why it failed.
+- Pulled down, only the arrow at the top turns while it looks. The first cards
+  come as soon as one search has some, the others together at the end; they wait
+  behind **New** at the top. You can leave: it goes on, and the cat has the paper
+  afterwards. A short line says when nothing was found, or why it failed.
 - A round uses your agent's plan or key. **Settings → General → Feed** shows
   what the last seven days took at the agent's list prices, day by day (press a
   day for its own), with the steps that failed, and the last 30 days once they
   took more. **≈** stands where the figure is not exact: a step ran on an agent
-  that gives no price, or was stopped before it answered. Before you have had
-  one, it says what a day would take.
+  that gives no price, or was stopped before it answered. What a day will take
+  is told from the last five rounds of each kind; before you have had one, from
+  what one took when it was measured.
 - The three rounds of a day stand there with their times and what each takes.
   **Tap one to turn it off**: without the first, a day begins with the small one
   at noon; without any, the Feed looks only when you pull it down.
 - A round cut short by a restart
-  goes on from the steps already done. One measured on 28 December 2026 brought
-  17 cards in just over three minutes for $0.90 at list prices, and the next
-  one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards
-  for $0.23 to $0.45. Three small ones, measured on 30 December, brought 3 to 5
-  cards in under two minutes for $0.36 to $0.44.
+  goes on from the steps already done. Measured on 30 December 2026 at list
+  prices, a round over full notes brought 9 or 10 cards in three minutes for
+  about $0.58, and one over few notes 10 cards in two minutes for $0.39. Most
+  of that is the web search, at a cent for each.
 - Searching the web needs Claude Code on the computer. Without it there is no Feed yet,
   no cat on the message box and no button; it comes by itself once Claude Code is there, unless you turned it off. The other steps run on
   Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
