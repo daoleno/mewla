@@ -93,6 +93,8 @@ export interface FloatPage {
   phonePage: boolean;
   /** Screen, the full view of the displays and the Mac, is open. */
   screenPage: boolean;
+  /** The thread in front: "brain", a Session's Worker, or none. A display its card shows live there does not float over it. */
+  thread?: string | null;
 }
 
 /**
@@ -116,6 +118,15 @@ export function floatSources(
     if (hidden.has(key) && !(source.asking && hiddenDuring.get(key) !== source.asking)) return false;
     return page.owner === null || source.owner === null || source.owner === page.owner;
   });
+}
+
+/**
+ * The screens without those the thread in front shows itself, live, in a card (ui/chat/ScreenPicture.tsx): in Brain's
+ * every display that belongs to a Work, in a Session's its own. The same picture is never there twice.
+ */
+export function withoutCarded(all: readonly ScreenSource[], displays: readonly AgentDisplay[], thread: string | null | undefined): readonly ScreenSource[] {
+  if (!thread) return all;
+  return all.filter((source) => source.kind !== "display" || (thread === "brain" ? !displays.some((d) => d.id === source.owner && d.work) : source.owner !== thread));
 }
 
 // Hiding: the person closes the window for one Worker; it stays closed for that Worker until they open the screen's

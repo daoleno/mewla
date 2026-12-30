@@ -30,7 +30,7 @@ import { tile } from "../../kit/RowTile";
 import { Icon, type IconName } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
 import type { PageNav } from "../routes";
-import { agentDisplays, displayOfWorker } from "../../screenfloat/agentDisplays";
+import { agentDisplays, displayOfWorker, heardDisplays } from "../../screenfloat/agentDisplays";
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView, STILL_QUIET_MS } from "./RemoteView";
 import { lastPicture } from "./lastPicture";
 import { canSwitch } from "../../computer/quickSwitch";
@@ -146,7 +146,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       try {
         const list = await listDisplays(target);
         if (!active()) return;
-        agentDisplays.set(list.available ? list.displays : []);
+        heardDisplays(list);
       } catch {
         // An older daemon, or a moment away: its own screen, as before.
       }
@@ -351,7 +351,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const timer = setInterval(() => {
       void listDisplays(target)
         .then((list) => {
-          if (isCurrent(target.id) && !gone) agentDisplays.set(list.available ? list.displays : []);
+          if (isCurrent(target.id) && !gone) heardDisplays(list);
         })
         .catch(() => {
           // An older daemon, or a moment away: the next read says.

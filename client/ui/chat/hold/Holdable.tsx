@@ -33,11 +33,11 @@ const HoldPress = context<((e: PressEvent) => void) | null>(null);
 export const TextSelects = context<() => boolean>(() => true);
 
 /** A button inside a piece that can be held: a tap is its own, a hold the piece's. */
-export function Tap(props: { testID?: string; label?: string; disabled?: boolean; onPress?: () => void; class?: string; ref?: (node: ViewRef | null) => void; children: JSX.Element }) {
+export function Tap(props: { testID?: string; label?: string; disabled?: boolean; onPress?: () => void; class?: string; style?: ViewProps["style"]; ref?: (node: ViewRef | null) => void; children: JSX.Element }) {
   const hold = HoldPress();
   return (
     <View ref={props.ref} testID={props.testID} role="button" accessible accessibilityLabel={props.label} accessibilityState={props.disabled ? { disabled: true } : undefined}
-      onPress={props.disabled ? undefined : () => props.onPress?.()} onLongPress={hold ?? undefined} delayLongPress={HOLD_MS} class={props.class}>
+      onPress={props.disabled ? undefined : () => props.onPress?.()} onLongPress={hold ?? undefined} delayLongPress={HOLD_MS} class={props.class} style={props.style}>
       {props.children}
     </View>
   );

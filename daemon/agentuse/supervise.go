@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 )
@@ -121,12 +122,12 @@ func SuperviseMCP(argv, env []string, gate Gate, stdin io.Reader, stdout, stderr
 	}
 }
 
-// Gate is the daemon's say over each browser tool call of a Worker: Begin may
-// refuse it (the person took the window over, or stopped the Worker), and End
+// Gate is the daemon's say over each browser tool call of a Worker: Begin says
+// what the call does (nil: nothing to tell of) and may refuse it (the person took the window over, or stopped the Worker), and End
 // returns what the person did in the window meanwhile, for the Worker to hear
 // with the result. A Gate that cannot reach the daemon lets the call through.
 type Gate interface {
-	Begin() error
+	Begin(step *agentstep.Step) error
 	End() []string
 }
 
@@ -241,7 +242,11 @@ func (s *supervisor) relayIn(r io.Reader) {
 					continue
 				}
 				if msg.Method == "tools/call" && strings.HasPrefix(msg.Params.Name, "browser_") && len(msg.ID) > 0 && s.gate != nil {
-					if err := s.gate.Begin(); err != nil {
+					var step *agentstep.Step
+					if does, ok := agentstep.OfBrowser(msg.Params.Name, msg.Params.Arguments); ok {
+						step = &does
+					}
+					if err := s.gate.Begin(step); err != nil {
 						s.refuse(msg.ID, err.Error())
 						continue
 					}

@@ -29,11 +29,17 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 				return control.ErrorResponse("browser_denied", err.Error())
 			}
 		}
+		if a.stills != nil && req.BrowserRequest.Step != nil {
+			a.stills.Began(req.WorkerID, *req.BrowserRequest.Step)
+		}
 		return control.Response{OK: true, Browser: &browser.Response{}}
 	case "end":
 		var notes []string
 		if gate != nil {
 			notes = gate.End(req.WorkerID)
+		}
+		if a.stills != nil {
+			a.stills.Ended(req.WorkerID)
 		}
 		// What the browser said about the Worker's pages (a page Chrome took from it and did not give back).
 		if a.agentUse != nil {

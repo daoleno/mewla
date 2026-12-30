@@ -41,6 +41,9 @@ export function timelineItemsSemanticEqual(
   ) {
     return false;
   }
+  if (left.type === "agent-screen" && right.type === "agent-screen") {
+    return left.since === right.since && left.until === right.until && left.work === right.work;
+  }
   if (left.type === "message" && right.type === "message") {
     return (
       left.role === right.role &&

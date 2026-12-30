@@ -362,11 +362,38 @@ monitor at a time, as in [Agents' windows and displays](#agents-windows-and-disp
   1280×800) is what you see, scaled to your screen. A page too large for its
   monitor is refused and the agent is told to use a smaller size.
 
+## An agent's screen in the chat
+
+While an agent uses its browser or a desktop app, its screen stands in the
+chat, in the turn that started it: in Brain's chat under the Work's name, in a
+Session after the last step that used it. The card says what the agent does
+now ("Opening github.com", "Typing in “Search”") and its picture moves with
+the page. There is one card for each screen and turn. When the agent is done,
+the last picture stays. No picture is kept of a page left for you.
+
+- **On a phone** the page is laid out for the phone's width while its card is
+  on screen, so you can read it in the chat; the agent is told, and a page size
+  it set itself stays.
+- **Press it** and the picture grows into the full view. Tap, scroll and type there as on any page while the
+  agent keeps working. **⋯** has **Stop**, **Resume** and the keyboard.
+- **Close** with Back or by pulling the header down: you are back in the chat
+  where you were. The page keeps the phone's shape for five
+  minutes, so opening it again is immediate.
+
+Pictures of an agent's screen are kept on its computer (`screen-pictures` in
+Mewla's state folder, readable by your user only) for 14 days, at most 60 for
+each agent, and are sent to your paired devices only.
+
+This is for agents on a display of their own: Linux's virtual screen, and
+agents' windows on macOS and Windows. A Mac's own screen and the phone float
+(below).
+
 ## The floating screen
 
-While the agent of the Session or Work you are looking at uses a screen, that
-screen floats over the page as a small live window: its Linux display, the
-Mac's screen, or the phone (see [Phone use](phone.md)). On a page that belongs
+While the agent of the Session or Work you are looking at uses a screen that
+the chat has no card for, that screen floats over the page as a small live
+window: the Mac's own screen, the phone (see [Phone use](phone.md)), or an
+agent's display on a page that is not its chat. On a page that belongs
 to no Session or Work, it shows whichever agent uses a screen. It disappears
 when the agent is done, and on that screen's own page.
 

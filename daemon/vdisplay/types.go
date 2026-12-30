@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/screencast"
 )
 
@@ -81,6 +82,14 @@ type Info struct {
 	// Front: the person brought the window onto the computer's own screen, in
 	// front (a Mac's agent window), until they put it back.
 	Front bool `json:"front,omitempty"`
+	// Step is what the agent does on it now, or did last (stills.Book).
+	Step *agentstep.Step `json:"step,omitempty"`
+	// Work is the Work its agent does, "" for none.
+	Work string `json:"work,omitempty"`
+	// Viewers is how many views of it are open now; Laid says its window is laid
+	// out for one, or still is after it (AwayKeep). Both for the daemon itself.
+	Viewers int  `json:"-"`
+	Laid    bool `json:"-"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:

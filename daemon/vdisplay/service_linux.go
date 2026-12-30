@@ -1111,6 +1111,28 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	}, nil
 }
 
+// Glance is the pictures of a Worker's display alone (Next and Close): what the
+// small picture in a chat is made from. It is no view of the person's: nothing
+// is laid out for it, no input goes through it, and the display is no less idle.
+func (s *Service) Glance(worker string) (*Viewer, error) {
+	w, err := s.get(context.Background(), worker, false)
+	if err != nil {
+		return nil, err
+	}
+	client := w.screen.client
+	changed, stop := client.Watch()
+	var once sync.Once
+	return &Viewer{
+		Next: Pictures(func(dst []byte) ([]byte, int, int) {
+			w.mu.Lock()
+			r := viewRect(w.rect, w.reflowed)
+			w.mu.Unlock()
+			return client.CropInto(dst, r), r.Dx(), r.Dy()
+		}, changed),
+		Close: func() { once.Do(stop) },
+	}, nil
+}
+
 // keepLayout keeps the layout of view id, gone while its app was away, for
 // awayKeep: a view that fits meanwhile takes it over as usual (the one that
 // came back, in the same shape, lays nothing out again); otherwise it is
@@ -1252,7 +1274,8 @@ func (s *Service) List() []Info {
 			continue
 		}
 		w.mu.Lock()
-		info := Info{ID: w.worker, Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page}
+		info := Info{ID: w.worker, Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page,
+			Viewers: w.viewers, Laid: !w.reflowed.Empty()}
 		if w.acting == 0 {
 			info.IdleS = int(time.Since(w.used).Seconds())
 		}

@@ -3,6 +3,18 @@
   "date": "2026-12-30",
   "highlights": [
     {
+      "id": "0.5.48-screen-card",
+      "title": "Watch your agent in the chat",
+      "line": "What it does now, and its screen, live. Press the picture to look closer or step in.",
+      "media": {
+        "scene": "screen-card"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      }
+    },
+    {
       "id": "0.5.48-feed-covers",
       "title": "A Feed worth looking at",
       "line": "Pictures cut around what matters, and big words where there is no picture.",

@@ -74,6 +74,7 @@ import (
 	"github.com/daoleno/mewla/daemon/setup"
 	"github.com/daoleno/mewla/daemon/statedir"
 	"github.com/daoleno/mewla/daemon/stats"
+	"github.com/daoleno/mewla/daemon/stills"
 	"github.com/daoleno/mewla/daemon/usage"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 	"github.com/daoleno/mewla/daemon/watch"
@@ -1466,6 +1467,21 @@ func runDaemon(args []string, stderr io.Writer) error {
 	} else {
 		bindAgentScreenLifetime(controlHandler, browserManager, displayService)
 	}
+	// The small pictures of agents' screens a chat shows, from the displays just installed.
+	var agentScreens stills.Screens = displayService
+	if agentWindows != nil {
+		agentScreens = agentWindows
+	}
+	agentStills := stills.New(filepath.Join(authManager.StorageDir(), "screen-pictures"), agentScreens)
+	agentStills.SetWorks(func(worker string) string {
+		if works := brainService.SessionWorks([]string{worker}); len(works) > 0 {
+			return works[0].WorkID
+		}
+		return ""
+	})
+	defer agentStills.Close()
+	srv.SetStills(agentStills)
+	controlHandler.stills = agentStills
 	// A Work whose Worker left a page or app open on its display is not closed by the judge (and its Session with it).
 	brainService.SetOpenScreens(func(id string) bool {
 		return displayService.InUse(id) || (agentWindows != nil && agentWindows.InUse(id))

@@ -52,11 +52,13 @@ import { askSessionWork, sessionWorkOf } from "../computer/sessionWorks";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
+import { sessionChat } from "../screenfloat/agentDisplays";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
 import { workFiles } from "../work/state";
 import { settingsLinkRoutes } from "../../core/settings/settingsLink";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
+import { AgentViewHost } from "../screenview/AgentView";
 import { workLinkOf } from "../sessions/workLinks";
 import { asRestore, besideNav, besidePages, besideShown, closeBeside, enlargeInspector, goHome, inspectorEnlarged, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, restoreInspector, setBesidePages, catOpen, shown, trayOpen, type BesideRoute } from "./nav";
 import type { PageNav } from "../more/routes";
@@ -150,6 +152,7 @@ const floatPage = () => {
     owner: routeOwner(top, (id) => workFiles().find((item) => item.id === id)?.frontmatter.worker_session),
     screenPage: top?.name === "screen",
     phonePage: top?.name === "settings-phone",
+    thread: top?.name === "home" ? "brain" : top?.name === "session" && top.workerId === sessionChat() ? top.workerId ?? null : null,
   };
 };
 
@@ -312,6 +315,7 @@ function Overlays(props: { bottomInset?: () => number }) {
           screensUp.set(count);
           screenAsking.set(asking);
         }} onFocus={(inside) => screenFocused.set(inside)} />
+      <AgentViewHost />
       <WhatsNewSheet />
       <NewSession onCreated={(workerId, fromSession, hint) => (fromSession ? replaceSession({ name: "session", workerId, hint }) : openSession(workerId, hint))} />
       <ServicesSheet onOpenSession={(workerId) => openSession(workerId)} />

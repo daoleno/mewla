@@ -31,6 +31,7 @@ var privateAllowedPaths = map[string]bool{
 	"/screen/viewer":           true,
 	"/display":                 true,
 	"/display/viewer":          true,
+	"/display/picture":         true,
 	"/browser":                 true,
 	"/resources":               true,
 	"/devices":                 true,

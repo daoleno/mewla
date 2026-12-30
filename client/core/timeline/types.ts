@@ -22,7 +22,8 @@ export type TimelineItem =
   | PluginNoticeTimelineItem
   | GrantRequestTimelineItem
   | ComicTimelineItem
-  | AnsweredTimelineItem;
+  | AnsweredTimelineItem
+  | AgentScreenTimelineItem;
 
 /** An answered request's sealed line, where it was asked (WIRE §2); `keys` are its card keys. */
 export type AnsweredTimelineItem = {
@@ -116,6 +117,18 @@ export type BrainWorkEventTimelineItem = {
   canOpenSession?: boolean;
   /** Brain only: the cat sits on this slip because its Work needs you. */
   catPerched?: boolean;
+};
+
+/** An agent's screen in the turn that used it (screenRows.ts): the live picture, or the turn's last one. */
+export type AgentScreenTimelineItem = {
+  type: "agent-screen";
+  id: string;
+  timestamp?: string;
+  /** From when to when pictures are this turn's (core/screen/still.ts). */
+  since: number;
+  until?: number;
+  /** Brain's thread: the Work whose Worker's screen it is. None: the Session's own. */
+  work?: string;
 };
 
 // Brain's Work: one source (core/work/types).

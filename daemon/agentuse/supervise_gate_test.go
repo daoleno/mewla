@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/daoleno/mewla/daemon/agentstep"
 )
 
 type fakeGate struct {
@@ -15,9 +17,10 @@ type fakeGate struct {
 	begins  int
 	ends    int
 	pending int
+	steps   []agentstep.Step
 }
 
-func (g *fakeGate) Begin() error {
+func (g *fakeGate) Begin(step *agentstep.Step) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.refuse != nil {
@@ -25,6 +28,9 @@ func (g *fakeGate) Begin() error {
 	}
 	g.begins++
 	g.pending++
+	if step != nil {
+		g.steps = append(g.steps, *step)
+	}
 	return nil
 }
 func (g *fakeGate) End() []string {
@@ -66,6 +72,9 @@ func TestAGateTellsTheAgentWhatThePersonDidWithTheResult(t *testing.T) {
 	}
 	if gate.begins != 2 || gate.ends != 2 || gate.pending != 0 {
 		t.Fatalf("begins %d ends %d", gate.begins, gate.ends)
+	}
+	if len(gate.steps) != 2 || gate.steps[0].Do != "open" {
+		t.Fatalf("the gate heard steps %+v", gate.steps)
 	}
 	_ = s.in.Close()
 	s.finish(t)

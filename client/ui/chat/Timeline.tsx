@@ -9,7 +9,7 @@ import { delayed } from "../kit/wait";
 import { derived } from "../kit/derived";
 import { motion } from "../../core/motion/tokens";
 import { color, withAlpha } from "../kit/colors";
-import { brain, currentTransport } from "../session";
+import { brain, currentTransport, workers } from "../session";
 import type { CapsuleReading } from "../shell/Capsule";
 import { CAPSULE } from "../../core/shell/capsule";
 import { noteScroll } from "../pets/hold";
@@ -29,7 +29,7 @@ import type { ComicTimelineItem } from "../../core/comics/comic";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { ABOVE, BELOW, sameNeighbours, toolNeighbours } from "../../core/timeline/toolGroups";
-import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PieceReaction, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
+import type { AgentScreenTimelineItem, AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PieceReaction, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
 import { seenUnreadResults, workCardModel } from "../../core/timeline/workCardModel";
 import { type UpdateLineItem, withUpdateLines } from "../../core/timeline/updateLines";
@@ -54,8 +54,13 @@ import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
 import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, workCardAsks, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
+import { withWorkScreens, type WorkPlace } from "../../core/timeline/screenRows";
+import { keptPictures } from "../screenfloat/agentDisplays";
+import { createCardScreen, ScreenPicture, type ThreadScreens } from "./ScreenPicture";
+import { workSpans } from "../../core/screen/still";
+import { withoutSessionId } from "../../core/sessions/listRow";
 import { createToldSeen } from "./toldSeen";
-import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
+import { headedWorks, markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
 import { ComicRow, type ComicHandlers } from "./comic/ComicRow";
 import { AnsweredRow } from "./RequestCard";
@@ -173,6 +178,8 @@ export type MessageHandlers = {
   asks?: AskHost;
   /** The thread's own: its ask cards on screen, and the one the person was brought to. */
   askViews?: AskViews;
+  /** The live pictures of its agents' screens. Set by the thread itself, for one that is open and not read back in Find. */
+  screens?: ThreadScreens;
   /** Set by the thread: where its replies' Work headers are. */
   headerPlaces?: HeaderPlaces;
   /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
@@ -499,7 +506,7 @@ function ReplyText(props: ReplyTextProps) {
       renderTableActions={(table) => <TableMark table={table} />}
       classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
       onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-      renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}
+      renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}
       renderImage={(image) => {
         const key = pictureKey(props.item().id, image.src);
         return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={props.width} onOpen={() => props.handlers.openPicture?.(key)}
@@ -560,9 +567,33 @@ function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | 
   );
 }
 
+/** An agent's screen where it began to be used: in Brain's thread under its Work's heading, in a Session's with what it does there. */
+function AgentScreen(props: { item: () => AgentScreenTimelineItem; handlers: MessageHandlers }) {
+  return (
+    <If when={props.item().work} else={<SessionScreen item={props.item} handlers={props.handlers} />}>
+      <View class="px-4"><WorkHeader id={props.item().work!} label="An agent's screen" screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} message={() => props.item().id} /></View>
+    </If>
+  );
+}
+
+/** A Session's own screen, in the turn that used it: what the agent does there now, and the picture. */
+function SessionScreen(props: { item: () => AgentScreenTimelineItem; handlers: MessageHandlers }) {
+  const worker = () => (props.item().work ? "" : props.handlers.screens?.name ?? "");
+  const name = () => withoutSessionId(workers().find((w) => w.id === worker())?.name) || "The agent's screen";
+  const { screen, words } = createCardScreen(() => ({ worker: worker() }), () => ({ since: props.item().since, until: props.item().until }), name);
+  return (
+    <If when={props.handlers.screens && screen()}>
+      <View class="px-4 py-1"><View testID="session-screen" class="gap-2 rounded-(--radius-group) bg-card p-2">
+        <If when={words()}><View class="px-2 pt-1"><Text testID="session-screen-says" class="text-sub text-muted-foreground line-clamp-1">{words()}</Text></View></If>
+        <ScreenPicture screen={screen} title={name} words={words} thread={props.handlers.screens!} />
+      </View></View>
+    </If>
+  );
+}
+
 /** A Work's card or result: held, it lifts as one. One that asks has its own answers. */
 function HeldCard(props: { item: () => BrainWorkEventTimelineItem; handlers: MessageHandlers }) {
-  const card = () => <WorkCard item={props.item} handlers={props.handlers.work} />;
+  const card = () => <WorkCard item={props.item} screens={props.handlers.screens} handlers={props.handlers.work} />;
   const model = () => workCardModel(props.item());
   const about = (): MessageReply => ({ messageId: props.item().event.event_id, from: "brain", words: pieceWords(model().summary || model().state), work: { id: model().workId, title: model().title } });
   const held = props.handlers.hold && props.handlers.holdLayer
@@ -605,6 +636,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const comic = as("comic") as () => ComicTimelineItem;
   const answered = as("answered") as () => AnsweredTimelineItem;
   const work = as("brain-work-event") as () => BrainWorkEventTimelineItem;
+  const screen = as("agent-screen") as () => AgentScreenTimelineItem;
   // The files a reply names as links, which preview them (`onLink`): a home path at once, any other (`worklog/a.md`)
   // once the Session's computer said it is a file there. Made again only when the text or that answer changes.
   const linked = createReplyLinks(() => props.handlers.fileIdentity?.() ?? null);
@@ -666,7 +698,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class={room()}>
       <If when={lit()}><FindWell /></If>
-      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><View class="px-4 py-1"><HeldCard item={work} handlers={props.handlers} /></View></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
+      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"} else={<If when={kind() === "agent-screen"}><AgentScreen item={screen} handlers={props.handlers} /></If>}><View class="px-4 py-1"><HeldCard item={work} handlers={props.handlers} /></View></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} sleeping={() => props.handlers.sleeping?.() ?? ""} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
@@ -711,6 +743,23 @@ function UpdateLine(props: { item: () => UpdateLineItem }) {
  */
 const AT_END = 48;
 
+const named = new WeakMap<object, readonly string[]>();
+/** The replies and cards that show a Work, in order, with when each was said. */
+function workPlaces(items: readonly TimelineItem[]): WorkPlace[] {
+  const out: WorkPlace[] = [];
+  for (const item of items) {
+    let works: readonly string[] = [];
+    if (item.type === "agent-screen") works = item.work ? [item.work] : [];
+    else if (item.type === "brain-work-event") works = [item.event.work_id ?? ""].filter(Boolean);
+    else if (item.type === "message" && item.role === "assistant" && mayNameWork(item.body ?? "")) {
+      works = named.get(item) ?? headedWorks(item.body ?? "");
+      named.set(item, works);
+    }
+    if (works.length) out.push({ id: item.type === "message" ? item.messageId ?? item.id : item.id, at: Date.parse(item.timestamp ?? "") || Date.now(), works });
+  }
+  return out;
+}
+
 /** The thread's foot as a row of its list. */
 type FootRow = { type: "thread-foot"; id: string };
 const FOOT: FootRow = { type: "thread-foot", id: "thread-foot" };
@@ -743,6 +792,11 @@ export function ChatTimeline(props: {
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
    */
   capsule?: { top: () => number; reading: CapsuleReading };
+  /**
+   * Whose agents' screens it shows: `thread` "brain", or the Session's Worker. `works`: Brain's, with its Workers' screens
+   * where they were used; "now" while the thread goes on, "past" for one read back. None: no pictures (Find).
+   */
+  screens?: { thread: string; works?: () => "now" | "past" };
   /** Set while the person reads back, away from the newest end. */
   away?: Signal<boolean>;
   /** How much of the thread's foot lies under what floats over it (the composer's `over`): the newest row ends above it. */
@@ -826,9 +880,14 @@ export function ChatTimeline(props: {
   // A day's label is the same object while its day and its label are: made anew on every update, each one was a new row.
   const dividers = new Map<string, DateDividerItem>();
   type Row = TimelineItem | DateDividerItem | UpdateLineItem | FootRow;
+  // Brain's: each Worker's screen where it began to use it (core/timeline/screenRows.ts).
+  const shownItems = derived((): TimelineItem[] => {
+    const items = props.items();
+    return props.screens?.works ? withWorkScreens(items, workPlaces(items), keptPictures(), props.screens.works() === "now") as TimelineItem[] : items;
+  });
   // The thread's rows as they are now (derived: a run cut off keeps the rows it had, and the next change makes them).
   const target = derived((): Row[] => {
-    const all = withUpdateLines(withDayDividers(props.items()).map((row) => {
+    const all = withUpdateLines(withDayDividers(shownItems()).map((row) => {
       if (row.type !== "date-divider") return row;
       const kept = dividers.get(row.id);
       if (kept?.label === row.label) return kept;
@@ -1173,6 +1232,10 @@ export function ChatTimeline(props: {
     seen: (news) => props.handlers?.work?.onTold?.(news),
   });
   handlers.headerPlaces = toldSeen;
+  if (props.screens) {
+    const spans = derived(() => workSpans(workPlaces(shownItems())), { equals: (a, b) => a === b || JSON.stringify([...a]) === JSON.stringify([...b]) });
+    handlers.screens = { name: props.screens.thread, shown: () => shown(), spanOf: (reply, work) => spans().get(`${reply}\n${work}`) };
+  }
   let lastTraced = Number.NaN;
   // With the side rail up (iPhone Duo) the window has no status bar at its top, yet UIKit keeps a tap region there
   // (`_addWindowTopTapRegion` → `UIStatusBarManager handleTapAction:` → scroll to top): a press on the capsule's cat

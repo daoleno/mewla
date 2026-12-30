@@ -214,7 +214,7 @@ export class RemoteSession {
         this.viewerReady = true;
         this.stopViewerWatch?.();
         this.stopViewerWatch = null;
-        this.post([{ type: "align", align: this.align }, { type: "computer", mac: this.mac }, { type: "others", on: this.others }, ...(this.options.controls === false ? [{ type: "controls" as const, on: false }] : [])], true);
+        this.post([{ type: "align", align: this.align }, { type: "computer", mac: this.mac }, { type: "others", on: this.others }, { type: "controls", on: this.hasControls }], true);
         this.flush();
         return;
       case "signal":
@@ -320,6 +320,12 @@ export class RemoteSession {
     this.phase.set("paused");
   }
 
+  /** The person closed the view and may open it again in a moment: an agent display keeps its layout for it, as for one that went away. */
+  leave(): void {
+    if (this.options.reflow) this.connection?.control({ type: "away" });
+    this.disconnect("left");
+  }
+
   connect(): void {
     // A picture showing (live, or kept still while away) stays until the new connection's first frame.
     const held = this.pictured;
@@ -372,7 +378,7 @@ export class RemoteSession {
         ready: () => {},
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
-        reflow: (state) => attempt === this.attempt && this.reflow.set(state),
+        reflow: (state) => attempt === this.attempt && this.laidOut(state),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
         shapeProblem: (problem) => attempt === this.attempt && this.shapeProblem.set(problem),
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),
@@ -483,7 +489,8 @@ export class RemoteSession {
     this.connection = null;
     connection?.close();
     // The layout rides on the socket: closing it puts the agent's window back.
-    this.reflow.set(NO_REFLOW);
+    if (hold) this.reflow.set(NO_REFLOW); // the picture held still stays as it was
+    else this.laidOut(NO_REFLOW);
     this.fitted = null;
     this.rtt.set(null);
     if (connection || !hold) this.post([{ type: "close", hold }]);
@@ -501,6 +508,20 @@ export class RemoteSession {
   private mac = false;
 
   /** The computer is a Mac (an older one's video carries the cursor without saying so). */
+  /**
+   * The viewer's own controls: the pointer's handle, zoom and paste. A page that fills the view is a page: it is read
+   * and pressed as it is (pinch still zooms), with nothing over it.
+   */
+  private get hasControls(): boolean {
+    return this.options.controls !== false && !untracked(this.reflow).on;
+  }
+
+  private laidOut(state: StageReflow): void {
+    const had = this.hasControls;
+    this.reflow.set(state);
+    if (this.hasControls !== had) this.post([{ type: "controls", on: this.hasControls }]);
+  }
+
   setMac(on: boolean): void {
     if (on === this.mac) return;
     this.mac = on;

@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/browser"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/vdisplay"
@@ -56,6 +58,16 @@ func (a *controlApp) handleDisplayControl(req control.Request) control.Response 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	if a.stills != nil {
+		program := ""
+		if len(req.DisplayAction.Command) > 0 {
+			program = filepath.Base(req.DisplayAction.Command[0])
+		}
+		if step, ok := agentstep.OfDisplay(req.DisplayAction.Action, program); ok {
+			a.stills.Began(req.WorkerID, step)
+		}
+		defer a.stills.Ended(req.WorkerID)
+	}
 	result, err := a.displays.Act(ctx, req.WorkerID, *req.DisplayAction)
 	if err != nil {
 		return control.ErrorResponse("display_failed", err.Error())

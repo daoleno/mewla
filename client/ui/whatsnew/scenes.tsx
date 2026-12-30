@@ -410,6 +410,49 @@ function ScreenReflow() {
   );
 }
 
+/** An agent's screen in the chat: its card says what it does, a press grows its picture into the whole view, and it goes back. */
+function ScreenCard() {
+  const card = loop([{ offset: 0, opacity: 1 }, { offset: 0.36, opacity: 1 }, { offset: 0.42, opacity: 0 }, { offset: 0.86, opacity: 0 }, { offset: 0.94, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const view = loop([{ offset: 0, opacity: 0, scale: 0.86 }, { offset: 0.34, opacity: 0, scale: 0.86 }, { offset: 0.42, opacity: 1, scale: 1 }, { offset: 0.84, opacity: 1, scale: 1 }, { offset: 0.92, opacity: 0, scale: 0.86 }, { offset: 1, opacity: 0, scale: 0.86 }]);
+  const page = () => (
+    <>
+      <View class="h-[6px] w-[64px] rounded-full bg-foreground opacity-80" />
+      <View class="h-[26px] rounded-[4px] bg-add opacity-70" />
+      <View class="h-[4px] w-[84px] rounded-full bg-track" />
+      <View class="h-[4px] w-[70px] rounded-full bg-track" />
+    </>
+  );
+  return (
+    <View class="h-[176px] w-[132px] overflow-hidden rounded-[18px] bg-background">
+      <View class="absolute inset-0 gap-1.5 px-2 pt-3" style={card}>
+        <View class="h-[14px] w-[64px] self-end rounded-[7px] bg-card" />
+        <View class="mt-1 gap-1 rounded-[9px] bg-card p-1.5">
+          <View class="h-[5px] w-[50px] rounded-full bg-foreground opacity-80" />
+          <Text class="text-[7px] text-muted-foreground">Reading github.com</Text>
+          <View class="h-[58px] gap-1.5 overflow-hidden rounded-[6px] border border-border bg-white p-1.5">{page()}</View>
+        </View>
+        <View class="mt-0.5 h-[4px] w-[86px] rounded-full bg-track" />
+      </View>
+      <View class="absolute inset-0 bg-background" style={view}>
+        <View class="h-[24px] flex-row items-center justify-between px-2 pt-1">
+          <View class="h-[15px] flex-1 flex-row items-center gap-1.5 rounded-full bg-card px-1.5">
+            <Icon name="chevron-left" size={8} tone="ink" />
+            <View class="h-[4px] w-[44px] rounded-full bg-foreground opacity-80" />
+            <View class="flex-1" />
+            <Icon name="more-horizontal" size={8} tone="ink" />
+          </View>
+        </View>
+        <View class="flex-1 gap-2 bg-white px-2 pt-2">
+          {page()}
+          <View class="h-[4px] w-[90px] rounded-full bg-track" />
+          <View class="h-[4px] w-[58px] rounded-full bg-track" />
+          <View class="mt-1 h-[14px] items-center justify-center rounded-[4px] bg-add"><Text class="text-[7px] font-semibold text-white">Merge</Text></View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** Screen on a phone: a tap lands near a small button, the pointer's handle brings it onto it, a tap on the handle clicks. */
 function ScreenPointer() {
   // The pointer appears where the tap landed, then the handle carries it 14 px left onto the button.
@@ -2196,6 +2239,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-diagram": ChatDiagram,
   "chat-copy": ChatCopy,
   "screen-reflow": ScreenReflow,
+  "screen-card": ScreenCard,
   "screen-pointer": ScreenPointer,
   "screen-clipboard": ScreenClipboard,
   "picture-save": PictureSave,

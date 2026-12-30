@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/agentuse"
 	"github.com/daoleno/mewla/daemon/browser"
 	"github.com/daoleno/mewla/daemon/control"
@@ -26,8 +27,8 @@ func newBrowserGate(stateDir, worker string) agentuse.Gate {
 	return controlGate{cfg: cliConfig{stateDir: stateDir}, worker: worker}
 }
 
-func (g controlGate) call(action string) (*browser.Response, error) {
-	resp, err := callControl(g.cfg, control.Request{Type: "browser", WorkerID: g.worker, BrowserRequest: &browser.Request{Action: action}})
+func (g controlGate) call(ask browser.Request) (*browser.Response, error) {
+	resp, err := callControl(g.cfg, control.Request{Type: "browser", WorkerID: g.worker, BrowserRequest: &ask})
 	if err != nil {
 		return nil, nil
 	}
@@ -42,13 +43,13 @@ func (g controlGate) call(action string) (*browser.Response, error) {
 	return resp.Browser, nil
 }
 
-func (g controlGate) Begin() error {
-	_, err := g.call("begin")
+func (g controlGate) Begin(step *agentstep.Step) error {
+	_, err := g.call(browser.Request{Action: "begin", Step: step})
 	return err
 }
 
 func (g controlGate) End() []string {
-	r, _ := g.call("end")
+	r, _ := g.call(browser.Request{Action: "end"})
 	if r == nil {
 		return nil
 	}
@@ -77,6 +78,6 @@ func (g controlGate) Leave(what string) (string, error) {
 
 // Kept says whether the Worker's window stays open as its tools go.
 func (g controlGate) Kept() bool {
-	r, _ := g.call("kept")
+	r, _ := g.call(browser.Request{Action: "kept"})
 	return r != nil && r.Kept
 }

@@ -18,6 +18,7 @@ import {
   requestId,
   screenTarget,
   type FloatPage,
+  withoutCarded,
   type ScreenSource,
 } from "../../core/screen/float";
 import { haltDisplay, listDisplays, SCREEN_TOO_OLD, screenRequest, ScreenRequestError, type ScreenAgent } from "../../core/screen/screen";
@@ -31,7 +32,7 @@ import { PhoneLiveView } from "../phone/contract";
 import { phoneAvailable, phoneControl, phoneStatus } from "../phone/state";
 import { current, workers } from "../session";
 import { ScreenFloat, type FloatMenuItem } from "./ScreenFloat";
-import { agentDisplays } from "./agentDisplays";
+import { agentDisplays, forgetDisplays, heardDisplays, picturesGiven } from "./agentDisplays";
 
 /** How often the current computer is asked which agents use a screen, while one might. */
 const POLL_MS = 3_000;
@@ -69,7 +70,7 @@ export interface ScreenFloatHostProps {
  */
 export function ScreenFloatHost(props: ScreenFloatHostProps) {
   const displays = agentDisplays;
-  displays.set([]);
+  forgetDisplays();
   const mac = signal<ScreenAgent[]>([]);
   const picked = signal<string | null>(null);
   const tick = signal(0);
@@ -98,7 +99,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
       if (key === reset) return;
       reset = key;
       mac.set([]);
-      if (server !== resetServer) displays.set([]);
+      if (server !== resetServer) forgetDisplays();
       resetServer = server;
     });
   });
@@ -126,7 +127,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
           : listDisplays(server).then(
               (result) => {
                 if (!result.available) gone.display = true;
-                return result.displays;
+                return result;
               },
               (error) => {
                 if (error instanceof ScreenRequestError && (error.status === 404 || error.status === 503)) gone.display = true;
@@ -144,7 +145,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
             ),
       ]);
       if (stopped || current()?.id !== server.id) return;
-      if (shownNow) displays.set(shownNow);
+      if (shownNow) heardDisplays(shownNow);
       if (status) mac.set(floatedScreenAgents(status));
     };
     const wake = `${server.id}:${enabled}:${tick()}`;
@@ -243,7 +244,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
     if (inFront()) untracked(() => reopen(() => false));
   });
 
-  const sources = computed(() => floatSources(all(), props.page(), hiddenSet(), closed(), hiddenDuring()));
+  const sources = computed(() => floatSources(picturesGiven() ? withoutCarded(all(), displays(), props.page().thread) : all(), props.page(), hiddenSet(), closed(), hiddenDuring()));
   const source = () => pickSource(sources(), picked());
   effect(() => {
     const list = sources();
