@@ -1,0 +1,137 @@
+import { describe, expect, open, test, type StubResponse } from "nsh/test";
+import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
+
+// Owner 12-30: 「我们操作 Computer，操作浏览器，能做到像 muse 这么丝滑得 uiux 吗」. An agent's screen is a card in the turn it works
+// in: what it does now and the picture, moving; one press grows it into the full view, and closing is back in the chat.
+const APP = "../screenfloat/testing/FloatViewerApp.tsx";
+const BASE = "http://127.0.0.1:1";
+const VIEWER = "ws://127.0.0.1:1/display/viewer";
+const JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+const json = (body: unknown): StubResponse => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const picture = (seq: number) => json({ seq, at: Date.now(), width: 390, height: 760, jpeg: JPEG, edge: "#fafafa" });
+const linux = { supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" };
+const sockets = { "app.socketOpened": () => null, "app.socketClosed": () => null, "app.socketSent": () => null };
+const ago = (seconds: number) => Date.now() - seconds * 1000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
+const said = (id: string, seq: number, ms: number, role: "user" | "assistant", body: string) => ({ id, seq, timestamp: iso(ms), kind: `${role}_message`, role, body });
+const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
+const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
+
+type Shape = { displays?: unknown[]; kept?: unknown[]; pictures?: boolean; reply?: string; title?: string; platform?: "android" | "ios" };
+async function brainWith(shape: Shape = {}) {
+  const events = [said("u1", 1, ago(30), "user", "Read about wolves"), said("a1", 2, ago(28), "assistant", shape.reply ?? "[Wolves](mewla://brain/work/w1)\n\nReading it now.")];
+  const app = await open(APP, {
+    platform: shape.platform ?? "android", width: 390, height: 844, storage: paired,
+    host: phoneHost({
+      brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
+      conversations: { "brain-host": events, "%1": [] }, worker_sessions: [worker],
+    }, sockets),
+    network: {
+      ...expoTokenService,
+      [`GET ${BASE}/display`]: json({ displays: shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
+      [`GET ${BASE}/screen?video=webrtc`]: json(linux),
+      [`GET ${BASE}/display/picture?worker=%251`]: picture(1),
+      [`GET ${BASE}/display/picture?worker=%251&after=1`]: picture(2),
+      [`GET ${BASE}/display/picture?worker=%251&after=2`]: { status: 204, body: "" },
+    },
+  });
+  await app.waitFor("id:composer", { timeout: 10_000 });
+  return app;
+}
+const viewers = (app: Awaited<ReturnType<typeof brainWith>>, name: "app.socketOpened" | "app.socketClosed") => app.host.posts().filter((p) => p.name === name && (p.data as { url: string }).url.startsWith(VIEWER)).length;
+
+describe("an agent's screen in Brain's chat", () => {
+  test("stands under its Work's header: the picture and what it does now; it does not float over the chat as well", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.count("id:agent-screen")).toBe(1);
+    await app.waitFor("text:/Scrolling en\\.wikipedia\\.org/", { timeout: 5_000 });
+    // It asks for the next picture after the one it has.
+    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/display/picture?worker=%251&after=2")), { timeout: 10_000 });
+    expect(app.shows("id:screen-float")).toBe(false);
+  }, 25_000);
+
+  test("a reply that names no Work has the card where its Worker began", async () => {
+    const app = await brainWith({ reply: "On it." });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.count("id:agent-screen")).toBe(1);
+    expect(app.shows("id:screen-float")).toBe(false);
+  }, 25_000);
+
+  test("a Chinese task's step is said in Chinese", async () => {
+    const app = await brainWith({ title: "查一下狼的资料" });
+    await app.waitFor("text:/往下看 en\\.wikipedia\\.org/", { timeout: 10_000 });
+  }, 25_000);
+
+  test("one press opens the full view with the card's picture standing until the live one is there; Close is back in the chat", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.includes("/display/picture")), { timeout: 5_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-still", { timeout: 5_000 });
+    expect(app.shows("id:agent-view-title")).toBe(true);
+    await app.waitUntil(() => viewers(app, "app.socketOpened") === 1, { timeout: 10_000 });
+    // The view covers the chat, which stays as it is under it.
+    expect(app.shows("id:composer")).toBe(true);
+    await app.press("id:agent-view-close");
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+    await app.waitUntil(() => viewers(app, "app.socketClosed") === 1, { timeout: 5_000 });
+    // The page keeps the phone's shape a while: the next opening finds it laid out.
+    expect(app.host.posts().some((p) => p.name === "app.socketSent" && (p.data as { message: { type?: string } }).message.type === "away")).toBe(true);
+    expect(app.shows("id:agent-screen")).toBe(true);
+  }, 25_000);
+
+  test("Android's Back closes the view, not the chat", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view", { timeout: 5_000 });
+    await app.back();
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+    expect(app.shows("id:composer")).toBe(true);
+  }, 25_000);
+
+  test("done, the card stays as the last picture and opens as one: no live view is asked for", async () => {
+    const app = await brainWith({ displays: [] });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.texts().some((t) => /Scrolling/.test(t))).toBe(false);
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-last", { timeout: 5_000 });
+    expect(app.texts()).toContain("Done");
+    expect(viewers(app, "app.socketOpened")).toBe(0);
+  }, 25_000);
+
+  test("a computer that gives no pictures keeps the floating window", async () => {
+    const app = await brainWith({ pictures: false, kept: [] });
+    await app.waitFor("id:screen-float", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen")).toBe(false);
+  }, 25_000);
+});
+
+describe("an agent's screen in its own Session", () => {
+  const call = (id: string, seq: number, ms: number) => ({ id, seq, timestamp: iso(ms), kind: "tool", tool_name: "mcp__mewla_chrome__browser_navigate", status: "done", tool: { kind: "tool", status: "done", duration_ms: 400, name: "mcp__mewla_chrome__browser_navigate" } });
+
+  test("one card in the turn that used it, after the last call that did, and no floating window over it", async () => {
+    const app = await open(APP, {
+      platform: "android", width: 390, height: 844, storage: paired,
+      host: phoneHost({ brain: { chat_thread_id: "t-now", host_worker }, worker_sessions: [worker], conversations: { "%1": [
+        said("u1", 1, ago(30), "user", "Read about wolves"), call("c1", 2, ago(20)), said("a1", 3, ago(15), "assistant", "The page is open."), call("c2", 4, ago(10)), said("a2", 5, ago(5), "assistant", "Reading its second half."),
+      ] } }, sockets),
+      network: {
+        ...expoTokenService,
+        [`GET ${BASE}/display`]: json({ displays: [live], available: true, video: "webrtc", pictures: true, kept: [] }),
+        [`GET ${BASE}/screen?video=webrtc`]: json(linux),
+        [`GET ${BASE}/display/picture?worker=%251`]: picture(1),
+        [`GET ${BASE}/display/picture?worker=%251&after=1`]: { status: 204, body: "" },
+      },
+    });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/%251" });
+    await app.waitFor("text:Reading its second half.", { timeout: 10_000 });
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    expect(app.count("id:agent-screen")).toBe(1);
+    await app.waitUntil(() => !app.shows("id:screen-float"), { timeout: 5_000 });
+  }, 25_000);
+});

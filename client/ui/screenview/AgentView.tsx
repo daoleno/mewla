@@ -26,7 +26,8 @@ const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent
 
 /** The one full view over the app (Shell.tsx): the chat under it stays as it is, so closing is back in its place at once. */
 export function AgentViewHost() {
-  return <>{((run) => untracked(() => (run ? <AgentView request={agentView()!} /> : null)))(agentView()?.run ?? 0)}</>;
+  // A new run is a new view: nothing of the last one's stays in it.
+  return <Each of={agentView() ? [agentView()!] : []} key={(request) => request.run}>{(request) => <AgentView request={untracked(request)} />}</Each>;
 }
 
 function AgentView(props: { request: AgentViewRequest }) {
@@ -84,7 +85,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   effect(() => {
     if (current()?.id !== server) untracked(() => agentView.set(null));
   });
-  if (platform.os !== "web") cleanup(BackHandler.on("press", () => { void close(); return true; }));
+  onAndroidBack(() => { void close(); return true; });
 
   const drag = PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
@@ -125,6 +126,12 @@ function AgentView(props: { request: AgentViewRequest }) {
       </View>
     </View>
   );
+}
+
+/** Android's Back while the view is up; a browser has its own back (NSH's web runtime has no `BackHandler.on`). */
+function onAndroidBack(listener: () => boolean): void {
+  if (platform.os === "web") return;
+  cleanup(BackHandler.on("press", listener));
 }
 
 /**
@@ -168,8 +175,8 @@ function Bar(props: { stage: Stage; title: string; live: boolean; worker: string
       <View class="min-w-0 shrink flex-row">
         <Button testID="agent-view-title" accessibilityLabel={`${name()}, ${said()}${several() ? ", switch agent" : ""}`} disabled={!several()} onPress={() => stage.setSwitcher(true)}
           class="h-11 min-w-0 shrink items-center justify-center rounded-full bg-card px-5 shadow-[0_1px_3px_rgb(19_20_22_/_0.1)] active:opacity-70 disabled:opacity-100">
-          <Text class="text-sub font-semibold leading-[18px] text-foreground line-clamp-1">{name()}</Text>
-          <Text testID="agent-view-says" class="text-caption leading-4 text-muted-foreground line-clamp-1">{said()}</Text>
+          <Text class="text-sub font-semibold leading-tight text-foreground line-clamp-1">{name()}</Text>
+          <Text testID="agent-view-says" class="text-caption leading-tight text-muted-foreground line-clamp-1">{said()}</Text>
         </Button>
       </View>
       <If when={props.live && agent()} else={<View class="size-11" />}>
