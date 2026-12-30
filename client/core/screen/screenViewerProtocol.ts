@@ -20,6 +20,21 @@ export type ScreenSignal =
     }
   | { type: "ice"; candidate: Record<string, unknown> | null };
 
+/** What an agent's mouse did on its page, and where: parts of the page's width and height. */
+export interface AgentPoint {
+  act: "move" | "press" | "scroll";
+  x: number;
+  y: number;
+}
+
+/** The computer's word on it, or null for anything else. */
+export function parseAgentPoint(message: Record<string, unknown>): AgentPoint | null {
+  const { act, x, y } = message;
+  if (act !== "move" && act !== "press" && act !== "scroll") return null;
+  if (typeof x !== "number" || typeof y !== "number" || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+  return { act, x, y };
+}
+
 export type ScreenHostMessage =
   /** The socket is open: the computer's offer follows. */
   | { type: "open" }
@@ -30,6 +45,8 @@ export type ScreenHostMessage =
   | { type: "key"; key: ScreenKey; mods: ScreenModifier[] }
   /** Whether the viewer draws its own controls (the pointer's handle, the zoom button): not in the floating window. */
   | { type: "controls"; on: boolean }
+  /** The agent's own pointer on the page, for the viewer to draw where it acts (parts of the picture's width and height). */
+  | ({ type: "agent" } & AgentPoint)
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
   /** The person has other computers: the app's keys that go to them are not the remote's, and what the view shows is told for coming back to it. */

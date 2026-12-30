@@ -375,7 +375,8 @@ the last picture stays. No picture is kept of a page left for you.
   on screen, so you can read it in the chat; the agent is told, and a page size
   it set itself stays.
 - **Press it** and the picture grows into the full view. Tap, scroll and type there as on any page while the
-  agent keeps working. **⋯** has **Stop**, **Resume** and the keyboard.
+  agent keeps working. Its own pointer shows where it moves and presses. **⋯** has **Stop**, **Resume** and the
+  keyboard.
 - **Close** with Back or by pulling the header down: you are back in the chat
   where you were. The page keeps the phone's shape for five
   minutes, so opening it again is immediate.

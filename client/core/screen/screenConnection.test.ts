@@ -4,7 +4,7 @@ import type { StoredServer } from "../storedServerContract";
 import { FakeSocket, installMemoryPlatform } from "../testing/memoryPlatform";
 import { listDisplays, ScreenConnection, SCREEN_TOO_OLD } from "./screen";
 import { screenDtlsPurpose, sdpFingerprints } from "./screenIdentity";
-import type { ScreenSignal } from "./screenViewerProtocol";
+import { parseAgentPoint, type ScreenSignal } from "./screenViewerProtocol";
 
 const SDP = "v=0\r\na=fingerprint:sha-256 AB:CD:01\r\nm=video\r\n";
 
@@ -88,4 +88,10 @@ describe("ScreenConnection", () => {
     expect(old.sockets).toHaveLength(0);
     expect(old.closed).toEqual([{ reason: SCREEN_TOO_OLD, outdated: true }]);
   });
+});
+
+test("the agent's pointer is a place on its page; anything else is not one", () => {
+  expect(parseAgentPoint({ type: "pointer", act: "press", x: 0.5, y: 0.25 })).toEqual({ act: "press", x: 0.5, y: 0.25 });
+  for (const wrong of [{ act: "jump", x: 0.5, y: 0.5 }, { act: "move", x: 1.2, y: 0.5 }, { act: "move", x: "0.5", y: 0.5 }, { act: "move", x: 0.5 }, { act: "move", x: NaN, y: 0 }])
+    expect(parseAgentPoint(wrong)).toBeNull();
 });

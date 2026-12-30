@@ -527,6 +527,8 @@ export class RelayConnection {
       throw new Error(lostMessage());
     if (root && ACTS_IN_TAB.test(method))
       this._show(tabId);
+    if (root && method === 'Input.dispatchMouseEvent')
+      this._home.pointed?.(tabId, params);
     const session = this._sessions.get(tabId);
     // A page size the agent pins: its window takes that size first (or the size is refused, and the page keeps
     // its own), so the person watching the window sees the page the agent tests, whole.

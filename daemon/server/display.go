@@ -127,6 +127,48 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(body).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "webp": still.WebP, "edge": still.Edge})
 }
 
+// agentPointers tells the open views of a Worker's display where its agent's
+// pointer is.
+type agentPointers struct {
+	mu    sync.Mutex
+	next  int
+	views map[string]map[int]func(act string, x, y float64)
+}
+
+func (p *agentPointers) watch(worker string, hear func(act string, x, y float64)) (stop func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.views == nil {
+		p.views = map[string]map[int]func(string, float64, float64){}
+	}
+	if p.views[worker] == nil {
+		p.views[worker] = map[int]func(string, float64, float64){}
+	}
+	p.next++
+	id := p.next
+	p.views[worker][id] = hear
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if delete(p.views[worker], id); len(p.views[worker]) == 0 {
+			delete(p.views, worker)
+		}
+	}
+}
+
+// AgentPointed tells whoever watches a Worker's page what its agent's mouse
+// did and where: parts of the page's width and height.
+func (s *Server) AgentPointed(worker, act string, x, y float64) {
+	if !(x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+		return
+	}
+	s.pointers.mu.Lock()
+	defer s.pointers.mu.Unlock()
+	for _, hear := range s.pointers.views[worker] {
+		hear(act, x, y)
+	}
+}
+
 func stillShape(fit string) (stills.Shape, bool) {
 	var shape stills.Shape
 	size, dpr, _ := strings.Cut(fit, "@")
@@ -306,6 +348,11 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
 		})
 	}
+	// The agent's pointer on the page, for the view to draw: {"type":"pointer","act":"move"|"press"|"scroll","x":…,"y":…}, parts
+	// of the page's width and height. A slow viewer misses some; the agent's browser never waits for it.
+	defer s.pointers.watch(worker, func(act string, x, y float64) {
+		out.advise(map[string]any{"type": "pointer", "act": act, "x": x, "y": y})
+	})()
 	// Input that cannot reach the page is said: {"type":"input","problem":"…"},
 	// and {"type":"input"} once it reaches it again.
 	if view.Trouble != nil {

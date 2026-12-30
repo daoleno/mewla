@@ -131,6 +131,8 @@ let away = false;
 let awayPoll;
 const AGENT_KEEP_MS = 10 * 60_000;
 // What the person's input from Screen may be (AgentWindow.input).
+/** The least time between two moves of the agent's pointer told to the person's view, which glides between them. */
+const POINTED_GAP_MS = 60;
 const INPUT_METHODS = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']);
 let keepTimer;
 
@@ -374,6 +376,22 @@ class AgentWindow {
   /** Whether a window is this agent's window or one of its popups while laid out for the phone. */
   _laidOut(windowId) {
     return !!this.reflowed && (windowId === this.windowId || this.reflowed.popups.has(windowId));
+  }
+
+  /**
+   * The agent's mouse moved over or pressed the page that is laid out for the person: where, as parts of the page's
+   * width and height, for their view to show its pointer (the page itself shows none for DevTools' events).
+   */
+  pointed(tabId, { type, x, y }) {
+    const act = { mouseMoved: 'move', mousePressed: 'press', mouseWheel: 'scroll' }[type];
+    if (!this.reflowed || !act || (act !== 'press' && Date.now() - (this._pointedAt ?? 0) < POINTED_GAP_MS))
+      return;
+    this._pointedAt = Date.now();
+    // The event counts in the page's own pixels, the tab in its window's: a page zoomed for the phone has fewer.
+    void Promise.all([chrome.tabs.get(tabId), chrome.tabs.getZoom(tabId)]).then(([tab, zoom]) => {
+      if (tab?.active && tab.width && tab.height && tab.windowId === this.windowId)
+        tell({ type: 'pointer', id: this.id, act, x: x * zoom / tab.width, y: y * zoom / tab.height });
+    }).catch(() => {});
   }
 
   async _zoom(tabId, zoom) {

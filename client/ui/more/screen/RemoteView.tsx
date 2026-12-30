@@ -379,6 +379,7 @@ export class RemoteSession {
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
         reflow: (state) => attempt === this.attempt && this.laidOut(state),
+        agent: (point) => attempt === this.attempt && untracked(this.reflow).on && this.post([{ type: "agent", ...point }]),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
         shapeProblem: (problem) => attempt === this.attempt && this.shapeProblem.set(problem),
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),

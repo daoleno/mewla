@@ -1378,6 +1378,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 			(*also)(key, host)
 		}
 	}
+	agentUse.Bridge().Pointed = func(key, act string, x, y float64) {
+		if worker := browserManager.WorkerOf(key); worker != "" {
+			srv.AgentPointed(worker, act, x, y)
+		}
+	}
 	srv.SetBrowser(browserManager)
 	// What the screen, the displays, Chrome and the phone call a Worker
 	// when another one is refused: a Worker another computer's Brain started

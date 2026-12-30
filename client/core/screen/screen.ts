@@ -9,7 +9,7 @@ import { parseStreamStats, type ScreenStreamStats } from "./screenStream";
 import { parseReflow, type StageReflow } from "./stage";
 import { offerIsTheComputers, signAnswer } from "./screenIdentity";
 import { parseKept, type KeptPictures, type ScreenStep } from "./still";
-import { isSignal, type ScreenSignal } from "./screenViewerProtocol";
+import { isSignal, parseAgentPoint, type AgentPoint, type ScreenSignal } from "./screenViewerProtocol";
 
 /**
  * Screen: the computer's own screen (Mac, Windows) or an agent's display (Linux),
@@ -255,6 +255,8 @@ export interface ScreenConnectionHandlers {
   streamStats?(stats: ScreenStreamStats): void;
   /** An agent display's browser window was laid out for this view, or put back (the display viewer's `fit`). */
   reflow?(state: StageReflow): void;
+  /** The agent's pointer moved over or pressed the page. */
+  agent?(point: AgentPoint): void;
   /** Why the person's input cannot reach what an agent display shows; "" once it can again. */
   inputProblem?(problem: string): void;
   /** The computer could not lay its own screen out in this phone's shape ("layout", "asleep"): it shows as it is. */
@@ -379,6 +381,9 @@ export class ScreenConnection {
       else if (message.type === "reflow") {
         const state = parseReflow(message as Record<string, unknown>);
         if (state) this.handlers.reflow?.(state);
+      } else if (message.type === "pointer") {
+        const point = parseAgentPoint(message as Record<string, unknown>);
+        if (point) this.handlers.agent?.(point);
       } else if ((message.type === "rtc" || message.type === "ice") && isSignal(message)) this.fromComputer(message);
       else if (message.type === "error" && typeof message.error === "string") this.reason = message.error;
     };

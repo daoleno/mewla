@@ -25,6 +25,9 @@ const MIN_NOTCH_LOCAL = 8;
 // Room kept around the field the keyboard comes up for.
 const KEYBOARD_MARGIN = 48;
 const KNOB = TOUCH.KNOB_R * 2;
+/** The agent's pointer: how long it glides to a place, and how long it stays with nothing to do. */
+const AGENT_GLIDE_MS = 280;
+const AGENT_REST_MS = 6000;
 
 const STYLE = `
 .mewla-screen{position:absolute;inset:0;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -35,6 +38,11 @@ const STYLE = `
 .mewla-screen .touch{position:absolute;inset:0;touch-action:none;z-index:2}
 .mewla-screen .keys{all:unset;position:absolute;left:0;top:0;width:1px;height:1em;font-size:16px;opacity:0;overflow:hidden;white-space:pre;pointer-events:none;z-index:0}
 .mewla-screen .cursor{position:absolute;left:0;top:0;width:18px;height:24px;display:none;pointer-events:none;z-index:3;margin:-1px 0 0 -1px;transform-origin:1px 1px}
+.mewla-screen .agent{position:absolute;left:0;top:0;width:22px;height:29px;margin:-1px 0 0 -1px;transform-origin:1px 1px;pointer-events:none;z-index:2;opacity:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.3));transition:transform .28s cubic-bezier(.3,.7,.2,1),opacity .2s}
+.mewla-screen .agent.on{opacity:1}
+.mewla-screen .agent path{transition:transform .12s;transform-origin:1px 1px}
+.mewla-screen .agent.press path{transform:scale(.8)}
+@media (prefers-reduced-motion:reduce){.mewla-screen .agent{transition:opacity .2s}}
 .mewla-screen .cursor.pressed path{fill:#3a3a3c}
 .mewla-screen .knob{position:absolute;left:0;top:0;width:${KNOB}px;height:${KNOB}px;margin:-${KNOB / 2}px 0 0 -${KNOB / 2}px;border-radius:50%;box-sizing:border-box;display:none;pointer-events:none;z-index:3;transition:background-color .12s,border-color .12s,opacity .12s}
 .mewla-screen .knob{border:1.5px solid rgba(255,255,255,.75);background:rgba(0,0,0,.12);box-shadow:0 0 0 1px rgba(0,0,0,.25);opacity:.55}
@@ -78,6 +86,9 @@ export function mountScreenViewer(container, post) {
   // The computer's pointer, drawn here at finger speed, and its handle.
   root.insertAdjacentHTML("beforeend", '<svg class="cursor" viewBox="0 0 18 24"><path d="M1 1v19l5-5 3.5 7 3-1.5L9 13.5h7z" fill="#000" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>');
   const cursorEl = root.lastChild;
+  // The agent's own pointer, on a page whose picture has none (its browser is driven without the mouse).
+  root.insertAdjacentHTML("beforeend", cursorEl.outerHTML.replace('"cursor"', '"agent"'));
+  const agentEl = root.lastChild;
   const knobEl = doc.createElement("div");
   knobEl.className = "knob";
   root.appendChild(knobEl);
@@ -159,6 +170,7 @@ export function mountScreenViewer(container, post) {
     if (picture) picture.style.transform = transform;
     if (still) still.style.transform = transform;
     drawPointer();
+    drawAgent(false);
     drawZoom();
   }
 
@@ -177,6 +189,37 @@ export function mountScreenViewer(container, post) {
       knobEl.style.transform = `translate(${knob.x}px, ${knob.y}px)`;
       knobEl.classList.toggle("aimed", p.aimed);
     }
+  }
+
+  /** Where the agent's pointer is, in the picture; null: not shown. */
+  let agentAt = null;
+  let agentTimers = [];
+
+  function drawAgent(glide) {
+    if (!agentAt || !fbW) return agentEl.classList.remove("on");
+    const at = control.toLocal({ x: agentAt.x * fbW, y: agentAt.y * fbH });
+    if (!glide) agentEl.style.transition = "opacity .2s";
+    agentEl.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    if (!glide) {
+      void agentEl.getBoundingClientRect(); // it is there, not on its way there
+      agentEl.style.transition = "";
+    }
+    agentEl.classList.add("on");
+    return at;
+  }
+
+  /** The agent's pointer glides to where it acts, presses once it is there, and goes when nothing follows. */
+  function agentPointed(point) {
+    const shown = !!agentAt;
+    agentAt = { x: point.x, y: point.y };
+    agentTimers.forEach(clearTimeout);
+    agentTimers = [setTimeout(() => { agentAt = null; drawAgent(); }, AGENT_REST_MS)];
+    drawAgent(shown);
+    if (point.act !== "press") return;
+    agentTimers.push(setTimeout(() => {
+      agentEl.classList.add("press");
+      if (agentAt && fbW) ring(control.toLocal({ x: agentAt.x * fbW, y: agentAt.y * fbH }));
+    }, shown ? AGENT_GLIDE_MS : 0), setTimeout(() => agentEl.classList.remove("press"), AGENT_GLIDE_MS + 160));
   }
 
   function drawZoom() {
@@ -883,6 +926,7 @@ export function mountScreenViewer(container, post) {
         run(control.setHandle(!!message.on));
         drawZoom();
         break;
+      case "agent": agentPointed(message); break;
       case "computer":
         macComputer = !!message.mac;
         keys.mac = macComputer;

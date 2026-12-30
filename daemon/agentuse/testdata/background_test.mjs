@@ -244,6 +244,23 @@ assert.deepEqual(callsOf('tabs.setZoom').map(call => call.args), [[agent.tabId, 
 await hostMessage({ type: 'reflow', id: 'phone', req: 4, ...phone() });
 assert.equal(zoom.get(agent.tabId), 2.5);
 
+// ---- the agent's pointer, for the person's view ----------------------------------------------------------
+// The agent's mouse is told as parts of the page: its events count in the page's own pixels, 156 across a window of
+// 390 zoomed 2.5 times (12-30: the arrow stood three stories above the link that was pressed).
+const agentMouse = async (type, x, y) => {
+  sockets.at(-1).onmessage({ data: JSON.stringify({ id: 900, method: 'chrome.debugger.sendCommand', params: [{ tabId: agent.tabId }, 'Input.dispatchMouseEvent', { type, x, y }] }) });
+  await settle();
+};
+await agentMouse('mousePressed', 78, 84.4);
+assert.deepEqual(lastTold('pointer'), { type: 'pointer', id: 'phone', act: 'press', x: 0.5, y: 0.25 });
+// Moves in quick succession are told once in a while (the view glides between them); a press always.
+let pointers = told('pointer').length;
+await agentMouse('mouseMoved', 10, 10);
+await agentMouse('mouseReleased', 10, 10);
+assert.equal(told('pointer').length, pointers);
+await agentMouse('mousePressed', 15.6, 84.4);
+assert.equal(lastTold('pointer').x, 0.1);
+
 // 2026-11-19 (2fd5d0891): Chrome puts a tab's own zoom back on every navigation (a reload, the next step of a
 // sign-in). The page keeps the phone's zoom: Chrome's zoom change event, a navigation's status and a tab
 // coming to the front each bring it back.
@@ -283,6 +300,10 @@ late.active = false;
 await hostMessage({ type: 'reflow', id: 'phone', req: 5, zoom: 0 });
 assert.equal(lastTold('reflowed').req, 5);
 assert.equal(lastTold('reflowed').message, undefined);
+// At the window's own size nobody watches it as their page: its pointer is not told.
+pointers = told('pointer').length;
+await agentMouse('mousePressed', 78, 84.4);
+assert.equal(told('pointer').length, pointers);
 assert.deepEqual(new Set(callsOf('tabs.setZoom').map(call => call.args[0])), new Set([agent.tabId, second.id, late.id]));
 assert.ok(callsOf('tabs.setZoom').every(call => call.args[1] === 0), 'a tab was zoomed instead of put back');
 assert.deepEqual(callsOf('windows.update').at(-1).args, [agent.windowId, { left: 0, top: 0, width: 1000, height: 800, state: 'normal' }]);
