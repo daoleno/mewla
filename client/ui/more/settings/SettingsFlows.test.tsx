@@ -242,13 +242,14 @@ describe("Model Providers", () => {
     await app.waitUntil(() => !app.shows("id:providers-locked"));
   });
 
-  test("an empty name says it is required", async () => {
+  test("an untouched form asks for nothing: Add Provider waits for a name", async () => {
     const s = setup({ page: { name: "settings-providers" } }, (type) => (type === "list_providers" ? catalog([]) : null));
     const app = await open(HARNESS, s.options);
     await app.waitFor("id:provider-add");
     await app.press("id:provider-add");
     await app.press("id:preset-custom");
-    await app.waitFor("text:Provider name is required.");
+    await app.waitFor("id:provider-name");
+    expect(app.shows("text:Provider name is required.")).toBe(false);
     expect(app.enabled("id:provider-save")).toBe(false);
   });
 });

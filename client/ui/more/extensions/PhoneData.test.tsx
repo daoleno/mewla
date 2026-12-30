@@ -127,7 +127,7 @@ describe("Extensions, Phone", () => {
     await app.waitFor("id:phone-notifications-state");
     await app.press("id:phone-notifications");
     await app.waitFor("id:notifications-disconnect");
-    expect(app.texts()).toContain("This phone keeps them for a day, so agents can say what you missed.");
+    expect(app.texts()).toContain("Kept on this phone");
     let said = "";
     app.onDialog((dialog) => {
       said = dialog.message ?? "";
@@ -203,7 +203,7 @@ describe("Extensions, Phone", () => {
     await app.waitFor("text:No data yet");
     await app.press("id:phone-health");
     await app.waitFor("id:shared-none");
-    expect(app.texts()).toContain("If an app of yours offers Health Connect, turn it on there.");
+    expect(app.texts()).toContain("No app yet");
   });
 
   test("a permission taken back in the system's settings is asked for again here", async () => {

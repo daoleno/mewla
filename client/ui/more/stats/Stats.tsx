@@ -1,6 +1,6 @@
 import { announce, Canvas, cleanup, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { dateKey, formatDate, formatFullDateTime } from "../../../core/more/dates";
+import { formatDateTime, dateKey, formatDate, formatFullDateTime } from "../../../core/more/dates";
 import { failureText } from "../../../core/more/daemon";
 import { codexPlanLabel, codexRemainingPercent, codexWindowLabel, normalizeCodexUsedPercent } from "../../../core/stats/codexSubscriptionStats";
 import {
@@ -49,9 +49,9 @@ import { availableRanges, INITIAL_STATS_RANGE, rangeDays, rangeEyebrow, shownRan
 import { meterTone } from "../../../core/more/colour";
 import { AgentIcon } from "../../icons/AgentIcon";
 import { color, withAlpha } from "../../kit/colors";
-import { LEAD_SLOT, meterColor, tile } from "../../kit/RowTile";
+import { StateLine, LEAD_SLOT, meterColor, tile } from "../../kit/RowTile";
 import { Icon } from "../../kit/Icon";
-import { copyMenu, EmptyState, Meter, Page, RankedRow, Row, Section, ShowMore, StatGrid, StatTile, Tag } from "../../kit/kit";
+import { copyMenu, EmptyState, Meter, Page, RankedRow, Row, Section, ShowMore, StatGrid, StatTile } from "../../kit/kit";
 import { Segmented } from "../../kit/Segmented";
 import { daemon, daemonState } from "../daemon";
 import type { PageNav } from "../routes";
@@ -207,11 +207,14 @@ function latestActivity(stats: StatsView | null): string | undefined {
   return last ? `Latest activity: ${shortDay(last)}` : undefined;
 }
 
+/** The time of the last reading, when none newer came: a figure that is not of now says its time, not a sentence. */
+const asOf = (at?: string) => (at ? `As of ${formatDateTime(at)}` : "Outdated");
+
 function CodexCard(props: { subscription: CodexSubscriptionUsage }) {
   const s = () => props.subscription;
   const available = () => s().authKind === "official" && s().state === "available";
   return (
-    <Section title="Codex subscription" testID="codex-card" detail={<If when={s().stale}><Tag label="STALE" /></If>}>
+    <Section title="Codex subscription" testID="codex-card" detail={<If when={s().stale}><StateLine testID="codex-as-of" tone="warn" label={asOf(s().fetchedAt)} /></If>}>
       <Row testID="codex-plan" lead={{ kind: "logo", node: <AgentIcon kind="codex" size={28} slot={LEAD_SLOT} /> }} title={codexPlanLabel(s().plan)} />
       <If when={available()} else={<View class="px-4 py-3"><Text class="text-sub text-muted-foreground">{codexNotice(s())}</Text></View>}><View>
           {(s().windows ?? []).map((w) => {
@@ -229,17 +232,16 @@ function CodexCard(props: { subscription: CodexSubscriptionUsage }) {
               </View>
             );
           })}
-          <If when={s().stale}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground">Live usage is temporarily unavailable. Showing the last successful update.</Text></View></If>
         </View></If>
     </Section>
   );
 }
 
 function codexNotice(s: CodexSubscriptionUsage): string {
-  if (s.authKind === "api_key") return "Subscription limits are only available when Codex is signed in with ChatGPT.";
-  if (s.authKind === "official") return "Codex usage is temporarily unavailable. Existing activity stats are unaffected.";
-  if (s.authKind === "absent") return "Sign in to the Codex CLI with ChatGPT to see subscription limits.";
-  return "Mewla could not confidently identify official Codex subscription authentication.";
+  if (s.authKind === "api_key") return "Signed in with an API key";
+  if (s.authKind === "official") return "Limits unavailable right now";
+  if (s.authKind === "absent") return "Codex is not signed in";
+  return "Codex’s sign-in was not recognized";
 }
 
 /** The range's figures as stat tiles: cost and where it comes from, tokens, sessions; the price list's date under them. */

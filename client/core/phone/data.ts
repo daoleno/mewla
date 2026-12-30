@@ -58,6 +58,8 @@ export interface KindWords {
   acts?: string;
   /** There is nothing to read, only that to do. */
   onlyActs?: true;
+  /** How long the phone itself keeps what came, in the kind's sheet. */
+  phoneKeeps?: string;
   /** What the person should know before others' secrets pass here, in the kind's sheet. */
   note?: string;
   /** Other apps put it there: the page names them, and which could. */
@@ -70,7 +72,7 @@ const ANSWERS_STAY = "Answers already in your chats stay.";
 
 /** In the page's order. */
 export const KINDS: Record<string, KindWords> = {
-  notifications: { name: "Notifications", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", note: "This phone keeps them for a day, so agents can say what you missed." },
+  notifications: { name: "Notifications", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", phoneKeeps: "A day" },
   sms: { name: "SMS", icon: "chat-dots", parts: { messages: "messages" }, stays: ANSWERS_STAY, acts: "Sending", note: "Sign-in codes arrive here too. Your agent's model sees what is asked for." },
   contacts: { name: "Contacts", icon: "person", parts: { contacts: "contacts" }, stays: ANSWERS_STAY, acts: "Changes" },
   calendar: { name: "Calendar", icon: "calendar-blank", parts: { events: "events" }, stays: ANSWERS_STAY, acts: "Changes" },

@@ -180,9 +180,9 @@ export function Settings(props: { nav: PageNav }) {
       <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || earlyUpdatesOffered}>
         <Section title="Labs" testID="settings-labs">
           <If when={earlyUpdatesOffered}><SwitchRow testID="labs-early" lead={tile("refresh")} title="Early updates" checked={earlyUpdates()} busy={changingEarly()} onChange={(on) => void chooseEarly(on)} /></If>
-          <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
+          <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" trouble={cardsSwitch().error || undefined}
             checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
-          <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || comicsSwitch().say || undefined}
+          <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" trouble={comicsSwitch().error || comicsSwitch().say || undefined}
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
         </Section>
       </If>
@@ -195,7 +195,7 @@ export function Settings(props: { nav: PageNav }) {
           lead={tile("stats")}
           title="Share usage counts"
           accessibilityLabel="Share anonymous usage counts"
-          subtitle={usageState().error || undefined}
+          trouble={usageState().error || undefined}
           checked={usageState().enabled === true}
           busy={usageState().busy}
           onChange={chooseUsage}

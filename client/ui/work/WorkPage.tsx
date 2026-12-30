@@ -330,8 +330,8 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
 
 /** What the edit sheet sets: the row's title (Rename) or its project (Move to project). */
 const EDIT_COPY: Record<"title" | "project", EditCopy> = {
-  title: { heading: "Rename", note: "Your name for this Work. It stays as you write it; empty lets Mewla name it again.", button: "Rename" },
-  project: { heading: "Move to project", note: "The project this Work is listed under. It stays as you write it; empty lets Mewla choose again.", button: "Move" },
+  title: { heading: "Rename", button: "Rename" },
+  project: { heading: "Move to project", button: "Move" },
 };
 
 /** A picture of a Work: a file on Brain's computer, read as Brain's thread reads one. */
@@ -762,7 +762,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               </View></If>
           </View>}</If>
       </AppSheet>
-      <EditSheet copy={() => (editing() ? EDIT_COPY[editing()!] : null)} value={editValue} placeholder={() => (editing() === "title" ? title() : project() ?? "")} onCancel={() => editing.set(null)} onSave={saveEdit} />
+      <EditSheet copy={() => (editing() ? EDIT_COPY[editing()!] : null)} value={editValue} placeholder={() => (editing() === "title" ? "Named by Mewla" : "Chosen by Mewla")} onCancel={() => editing.set(null)} onSave={saveEdit} />
     </NavPage>
   );
 }

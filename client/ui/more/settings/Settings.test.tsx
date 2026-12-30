@@ -415,6 +415,15 @@ describe("Provider editor", () => {
 });
 
 describe("Outside agents", () => {
+  test("with none, the page holds the command that connects one, to copy", async () => {
+    const c = computer({ name: "settings-agents" }, () => null, { network: { "GET http://desk.test:9877/agents": { status: 200, body: JSON.stringify({ pending: [], agents: [] }) } } });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:agents-empty");
+    expect(app.texts()).toContain("mewla agents mcp connect");
+    await app.press("id:agents-copy");
+    await app.waitUntil(() => app.clipboard() === "mewla agents mcp connect");
+  });
+
   test("approving a waiting agent tells the computer, and the list follows its answer", async () => {
     let state: Record<string, unknown> = { pending: [{ id: "a1", name: "Claude Code", number: "4821", expires_at: "" }], agents: [] };
     const c = computer({ name: "settings-agents" }, () => null, {
@@ -492,13 +501,22 @@ describe("iPhone use", () => {
     });
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Codex is using your iPhone");
-    expect(app.texts()).toContain("Agents on Studio can use your iPhone.");
     await app.press("label:Done: tell the agent you finished");
     await app.waitUntil(() => sent.length === 1);
     // Done holds both buttons until the computer answers it.
     await pressWhenEnabled(app, "label:Stop Codex");
     await app.waitUntil(() => sent.length === 2);
     expect(sent).toEqual([{ handoff_done: true }, { stop_agent: true }]);
+  });
+
+  test("ready says nothing beside its switch; what stops it is said on it", async () => {
+    let state: Record<string, unknown> = { enabled: true, state: "ready", summary: "ready: keep your iPhone locked." };
+    const c = computer({ name: "settings-iphone" }, () => null, { network: { "GET http://desk.test:9877/iphone?picture=1": () => ({ status: 200, body: JSON.stringify(state) }) } });
+    const app = await open(HARNESS, c.options);
+    await app.waitUntil(() => app.enabled("id:iphone-switch"));
+    expect(app.texts().some((t) => t.startsWith("ready"))).toBe(false);
+    state = { enabled: true, state: "blocked", summary: "this Mac is locked; agents use the iPhone again once it is unlocked." };
+    await app.waitFor("text:this Mac is locked; agents use the iPhone again once it is unlocked.");
   });
 
   test("a computer without iPhone use says so, and the switch stays off", async () => {

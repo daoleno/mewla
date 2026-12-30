@@ -130,7 +130,6 @@ function Empty(props: { day: () => string | null }) {
   return (
     <View testID="calendar-empty" class={`mt-3 items-center gap-2 bg-card px-6 py-10 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-(--radius-control)" })}`}>
       <Text class="text-body font-semibold">{!calendarLoaded() ? (connection() === "connected" ? "Loading calendar…" : "Calendar offline") : "Nothing on this day"}</Text>
-      <If when={!calendarLoaded() && connection() !== "connected"}><Text class="text-center text-body text-muted-foreground">It shows when your computer is back.</Text></If>
     </View>
   );
 }

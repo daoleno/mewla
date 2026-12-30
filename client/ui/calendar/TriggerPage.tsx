@@ -223,7 +223,7 @@ export function TriggerPage(props: { id: string; nav: NavStackState<Route> }) {
           <If when={firingsNewestFirst().length}>
             <Section testID="trigger-fired" title="Noticed">
               <Each of={firingsNewestFirst()} key={(f: TriggerFiring) => String(f.seq)}>{(f: () => TriggerFiring, index: () => number) => <FiringRow firing={f} first={() => index() === 0} />}</Each>
-              <If when={pending() > 0}><View class="border-t border-border px-[14px] py-3"><Text class="text-sub text-muted-foreground">{`${pending()} more ${pending() === 1 ? "change waits" : "changes wait"} for Brain to handle the last one.`}</Text></View></If>
+              <If when={pending() > 0}><View class="border-t border-border px-[14px] py-3"><Text class="text-sub text-muted-foreground">{`${pending()} more waiting`}</Text></View></If>
             </Section>
           </If>
           <If when={trigger()!.instruction}>

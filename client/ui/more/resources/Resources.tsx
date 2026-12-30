@@ -126,7 +126,7 @@ function NotReady(props: { onRetry: () => void; onOpenSettings: () => void }) {
   const busy = () => reading().reading || daemonState() === "connecting";
   return (
     <>
-      <If when={!daemon()} else={<If when={busy()} else={<If when={!connected()} else={<EmptyState testID="resources-failed" icon="pulse" title="Resources unavailable" detail={reading().error || "This server did not report resources."} action="Try again" onAction={props.onRetry} />}><EmptyState testID="resources-offline" icon="pulse" title="Server offline" detail="Resources appear once the server reconnects." /></If>}><EmptyState testID="resources-loading" busy title={connected() ? "Reading the machine" : "Connecting to server"} /></If>}><EmptyState testID="resources-empty" icon="pulse" title="No current server" detail="Pair a computer in Settings to see its resources." action="Open Settings" onAction={props.onOpenSettings} /></If>
+      <If when={!daemon()} else={<If when={busy()} else={<If when={!connected()} else={<EmptyState testID="resources-failed" icon="pulse" title="Resources unavailable" detail={reading().error || "This server did not report resources."} action="Try again" onAction={props.onRetry} />}><EmptyState testID="resources-offline" icon="pulse" title="Server offline" /></If>}><EmptyState testID="resources-loading" busy title={connected() ? "Reading the machine" : "Connecting to server"} /></If>}><EmptyState testID="resources-empty" icon="pulse" title="No current server" action="Open Settings" onAction={props.onOpenSettings} /></If>
     </>
   );
 }

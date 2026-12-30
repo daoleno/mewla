@@ -133,7 +133,7 @@ export function ComputerDetail(props: { computerKey: string }) {
         <Text testID="computer-detail-state" class="text-sub text-muted-foreground">{entry() ? [computerTwins()[props.computerKey], stateWords(entry()!).word, running()].filter(Boolean).join(" · ") : unheard() ? `Not known until ${current()?.name || "the computer in use"} answers` : "No longer listed"}</Text>
       </View>
 
-      <If when={entry()} else={<If when={!unheard()}><Section><Row testID="computer-detail-gone" title="This computer is no longer paired or used from here" subtitle="It was removed, or the computer in use no longer reaches it." /></Section></If>}>{(e) => <>
+      <If when={entry()} else={<If when={!unheard()}><Section><Row testID="computer-detail-gone" title="This computer is no longer paired or used from here" /></Section></If>}>{(e) => <>
         {/* What only the person can mend, first: it said no to the computer in use, or it no longer knows this app. */}
         <If when={e().reach === "none" || ((e().reach === "via" || e().reach === "both") && e().peer?.lets === false)}><Section testID="computer-detail-attention">
           <If when={e().reach === "none"}><Row testID="computer-detail-pair-again" lead={tile("alert-circle")} title="It no longer knows this app" chevron onPress={() => nav.push({ name: "pair" })} /></If>
@@ -145,7 +145,6 @@ export function ComputerDetail(props: { computerKey: string }) {
               <If when={e().server} else={<If when={platform.os !== "web"} else={
                   <Text testID="computer-detail-refused-there" class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in Mewla on ${e().name}, in Settings › Permissions.`}</Text>
                 }><View class="gap-2">
-                  <Text class="text-sub text-muted-foreground">{`Pair ${e().name} with this app to allow it from here, or allow it in Mewla on ${e().name}.`}</Text>
                   <View class="flex-row"><RowButton testID="computer-detail-refused-pair" label="Pair" accessibilityLabel={`Pair ${e().name} with this app`} onPress={() => nav.push({ name: "pair" })} /></View>
                 </View></If>}>{(s) => (
                   <View class="flex-row"><RowButton testID="computer-detail-refused-allow" label="Open" accessibilityLabel={`Open ${e().name}'s Permissions`} onPress={() => openPermissions({ serverId: s().id, item: `computer:${current()?.daemonId ?? ""}` })} /></View>
@@ -166,11 +165,11 @@ export function ComputerDetail(props: { computerKey: string }) {
             trailing={<RowButton testID="computer-detail-switch" label="Use" accessibilityLabel={`Use ${e().name}`} onPress={() => useComputer(e())} />} /></If>
           {/* What the computer in use can do with it (start Workers there, read its files), and what only pairing this
               app with it gives (use it directly: switch to it, its terminals, its screen). */}
-          <If when={reached() && !refused()}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
+          <If when={reached() && !refused()}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Workers from ${current()?.name || "the computer in use"}`} value="Allowed" /></If>
           {/* A browser's page cannot pair another computer: there its terminals and screen are in Mewla on it. One that
               took back its yes is paired from the row above that says so, not twice. */}
-          <If when={e().reach === "via"}><If when={pairsHere()} else={<Row testID="computer-detail-direct" lead={tile("qr-code")} title={`Its terminals and screen: in Mewla on ${e().name}`} />}>
-            <If when={!refused()}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
+          <If when={e().reach === "via"}><If when={pairsHere()} else={<Row testID="computer-detail-direct" lead={tile("qr-code")} title="Terminals and screen" value={`Mewla on ${e().name}`} />}>
+            <If when={!refused()}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" chevron onPress={() => nav.push({ name: "pair" })} /></If>
           </If></If>
         </Section></If>
 

@@ -147,7 +147,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
             </Button>
           </View></If>
       </View>
-      <EditSheet copy={() => (renaming() ? { heading: "Rename", note: "Your name for this. It stays as you write it; empty lets Mewla name it again.", button: "Rename" } : null)} value={name} placeholder={title} onCancel={() => renaming.set(false)} onSave={() => void rename()} />
+      <EditSheet copy={() => (renaming() ? { heading: "Rename", button: "Rename" } : null)} value={name} placeholder={() => "Named by Mewla"} onCancel={() => renaming.set(false)} onSave={() => void rename()} />
     </NavPage>
   );
 }

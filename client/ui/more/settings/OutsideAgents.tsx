@@ -4,9 +4,13 @@ import { failureText } from "../../../core/more/daemon";
 import { sessionLabel } from "../../../core/settings/sessionActor";
 import { decideOutsideAgent, listOutsideAgents, outsideAgentKind, type OutsideAgents as Agents } from "../../../core/settings/outsideAgents";
 import { daemon } from "../daemon";
-import { confirmDestructive, EmptyState, Page, PillButton, Row, Section } from "../../kit/kit";
+import { confirmDestructive, EmptyState, Page, PillButton, Row, RowButton, Section } from "../../kit/kit";
 import { LEAD_SLOT, tile } from "../../kit/RowTile";
 import { AgentIcon } from "../../icons/AgentIcon";
+import { copyText } from "../git/state";
+
+/** What connects an agent, run on its computer (docs/outside-agents.md). */
+const CONNECT = "mewla agents mcp connect";
 
 /** Outside agents: approve the ones that ask to hand work to Brain, revoke the ones you no longer trust. */
 export function OutsideAgents() {
@@ -96,7 +100,12 @@ export function OutsideAgents() {
                 <Row testID={`revoked-${a.id}`} lead={tile("brain")} title={a.name} subtitle={`Removed by ${sessionLabel(a.by)} ${formatFullDateTime(a.revoked_at)}`} />
               ))}
             </Section></If>
-          <If when={agents() && !agents()!.pending.length && !agents()!.agents.length && !agents()!.revoked.length}><EmptyState testID="agents-empty" icon="brain" title="No outside agents" detail="On the computer where Claude Code or Codex runs: mewla agents mcp connect" /></If>
+          <If when={agents() && !agents()!.pending.length && !agents()!.agents.length && !agents()!.revoked.length}><View>
+              <EmptyState testID="agents-empty" icon="brain" title="No outside agents" />
+              <Section title="Where Claude Code or Codex runs">
+                <Row mono title={CONNECT} trailing={<RowButton testID="agents-copy" label="Copy" accessibilityLabel={`Copy ${CONNECT}`} onPress={() => void copyText(CONNECT, "Command copied", CONNECT)} />} />
+              </Section>
+            </View></If>
           <If when={!agents() && !error()}><EmptyState busy /></If>
         </View>}><EmptyState title="No current server" /></If>
     </Page>

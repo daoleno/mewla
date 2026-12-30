@@ -320,20 +320,14 @@ describe("As before the rewrite", () => {
     await app.waitUntil(() => !app.shows("id:connected-card"));
   });
 
-  test("a custom service's form says where its credentials stay", async () => {
-    const c = computer({ name: "extensions-service", id: "mcp" }, (request) => (request.action === "list" ? { catalog, accounts: [] } : {}));
-    const app = await open(HARNESS, c.options);
-    await app.waitFor("text:Credentials stay on Desk. Each tool needs your permission.");
-  });
-
   // FINAL-VERIFY 6387f88f extensions D4: a computer paired by its address took its reported name in
   // Settings, but the pages kept saying "this computer" until the app started again.
   test("a computer that takes its reported name is named by it at once", async () => {
-    const c = computer({ name: "extensions-service", id: "mcp" }, (request) => (request.action === "list" ? { catalog, accounts: [] } : {}));
+    const c = computer({ name: "extensions-service", id: "gone" }, (request) => (request.action === "list" ? { catalog, accounts: [] } : {}));
     const app = await open(HARNESS, { host: { ...c.options.host, params: { ...c.options.host.params, server: { name: "192.168.1.5" } } } });
-    await app.waitFor("text:Credentials stay on this computer. Each tool needs your permission.");
+    await app.waitFor("text:This server does not offer this service.");
     await app.host.send("app.serverRenamed", "claude9983");
-    await app.waitFor("text:Credentials stay on claude9983. Each tool needs your permission.");
+    await app.waitFor("text:claude9983 does not offer this service.");
   });
 
   test("Hyperliquid offers another key only once an account holds one", async () => {
