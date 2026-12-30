@@ -38,7 +38,7 @@ export type FeedSaid = { at: string; text: string };
 /** What the feed took in dollars, at the prices the agents report: the last round, the last 7 days and the last 30. `more`: a step had no price. */
 export type FeedCost = { last: number; days7: number; days30: number; more: boolean };
 
-/** The feed as the computer has it, in the order it is read. `empty`: the last look, just now, found nothing new. */
+/** The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. */
 export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -93,7 +93,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
         id: str(card.id), headline: str(card.headline), why: str(card.why), url: str(card.url), source: str(card.source), published: str(card.published),
         pictures: list(card.pictures).map(readPicture).filter((one) => one !== null), film: readFilm(card.film), read: card.read === true, from: readFrom(round.from)?.title ?? "", saved: card.saved === true, less: card.less === true,
       })).filter((card) => card.id && card.headline && card.url),
-    })).filter((round) => round.id && round.cards.length > 0),
+    })).filter((round) => round.id && round.cards.length > 0).sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : 0)),
     said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text) })).filter((said) => said.at && said.text),
     cost: readCost(answer?.cost),
   };
@@ -116,21 +116,33 @@ export const withRead = (feed: Feed, ids: ReadonlySet<string>): Feed => ({
 /** The feed with one round looked at. */
 export const withSeen = (feed: Feed, id: string): Feed => ({ ...feed, rounds: feed.rounds.map((round) => (round.id === id ? { ...round, seen: true } : round)) });
 
-/** A card's source line in two: "Digest · github.com", the scheduled action that brought it and the site, which may be cut, and "Dec 27", the day its page gives (with the year when it is not this one), which never is. */
-export function feedSource(card: Pick<FeedCard, "source" | "published"> & { from?: string }, now = new Date()): { site: string; day: string } {
-  const [year, month, day] = card.published.split("-").map(Number);
-  const at = year && month && day ? new Date(year, month - 1, day) : null;
-  const when = at && Number.isFinite(at.getTime()) ? at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year === now.getFullYear() ? {} : { year: "numeric" }) }) : "";
-  return { site: [card.from, card.source].filter(Boolean).join(" · "), day: when };
+const shortDay = (at: Date, now: Date): string => at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+/** When a card came: "now", "12m", "9h", then its day, "Dec 27". */
+export function feedTime(at: string, now = Date.now()): string {
+  const came = Date.parse(at);
+  if (!Number.isFinite(came)) return "";
+  const minutes = Math.floor(Math.max(0, now - came) / 60_000);
+  return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 24 * 60 ? `${Math.floor(minutes / 60)}h` : shortDay(new Date(came), new Date(now));
 }
-export const feedSourceLine = (card: Parameters<typeof feedSource>[0], now?: Date): string => Object.values(feedSource(card, now)).filter(Boolean).join(" · ");
+/** A page this much older than its card says so. */
+const OLD_PAGE_MS = 7 * 86_400_000;
+/**
+ * The line over a card: "Digest · github.com", the scheduled action that brought it and the site, which may be cut; then when it came,
+ * and of a page clearly older than that its own day, "page from Dec 10", which never are.
+ */
+export function feedSource(card: Pick<FeedCard, "source" | "published"> & { from?: string }, at: string, now = Date.now()): { site: string; when: string } {
+  const [year, month, day] = card.published.split("-").map(Number);
+  const page = year && month && day ? new Date(year, month - 1, day) : null;
+  const old = page && Date.parse(at) - page.getTime() > OLD_PAGE_MS ? `page from ${shortDay(page, new Date(now))}` : "";
+  return { site: [card.from, card.source].filter(Boolean).join(" · "), when: [feedTime(at, now), old].filter(Boolean).join(" · ") };
+}
 
 /** How long an unread card is news to the cat: what was passed over for days is not. */
 const NEWS_MS = 3 * 86_400_000;
 /** Something is unread, as the cards say it. */
 export const feedNew = (feed: Feed | null, now = Date.now()): boolean =>
   Boolean(feed?.enabled && feed.rounds.some((round) => now - Date.parse(round.madeAt) < NEWS_MS && round.cards.some((card) => !card.read && !card.less)));
-/** The cards read by now: what the page draws small for as long as it is open. */
+/** The cards read by now: what the page draws quiet for as long as it is open. */
 export const readCards = (feed: Feed | null): ReadonlySet<string> => new Set(feed?.rounds.flatMap((round) => round.cards.filter((card) => card.read).map((card) => card.id)));
 
 /** How tall what a card has to see stands, by the room it has, and what of the next one shows. */
@@ -158,16 +170,14 @@ export const filmLength = (seconds: number): string => {
 /** The last result of a Calendar item that is in the feed. */
 export const feedResult = (feed: Feed | null, item: string): FeedRound | undefined => (feed?.enabled ? feed.rounds.find((round) => round.from?.item === item) : undefined);
 
-/** The stream's rows. Cards that follow one another are one card with a hairline between them: `first` and `last` are its ends. */
+/** The stream's rows, one after another. */
 export type FeedRow =
-  /** `full`: all of it; `read`: its headline alone, once it was read when the page was opened. `label` stands over it. */
-  | { kind: "card"; id: string; round: string; card: FeedCard; look: "full" | "read"; first: boolean; last: boolean; label: FeedLabel | null }
+  /** `at`: when it came; `read`: it was when the page was opened, and its words are quiet. */
+  | { kind: "card"; id: string; card: FeedCard; at: string; read: boolean }
   /** The end of a scheduled action's cards: what of its result has none. */
   | { kind: "more"; id: string; count: number; from: FeedFrom }
   /** What the computer is about, over it all. */
   | { kind: "line"; id: string; line: FeedLine };
-/** `new`: nothing under it was read; `earlier`: from here on there is. */
-export type FeedLabel = { kind: "new" | "earlier" } | { kind: "day"; at: string };
 
 /** The line on top: it looks for new things, it found none, or why it could not. */
 export type FeedLine = { state: "looking" | "nothing" | "trouble"; text: string };
@@ -181,37 +191,17 @@ export function feedLine(feed: Feed | null, asking = false): FeedLine | null {
 }
 
 /**
- * The rounds as rows: what the computer is about, then the cards but those that wait. `read` are the cards read when the page was
- * opened. The rounds with none of them stand on top as New; Earlier says where the others begin, and after it each day.
+ * The rounds as rows: what the computer is about, then every card but those that wait, the newest on top whatever was read. `read` are
+ * the cards read when the page was opened.
  */
-export function feedRows(feed: Feed, options: { saved?: boolean; dayOf: (at: string) => string; line?: FeedLine | null; waiting?: ReadonlySet<string>; read?: ReadonlySet<string> }): FeedRow[] {
+export function feedRows(feed: Feed, options: { saved?: boolean; line?: FeedLine | null; waiting?: ReadonlySet<string>; read?: ReadonlySet<string> } = {}): FeedRow[] {
   const rows: FeedRow[] = [];
   if (options.line && !options.saved) rows.push({ kind: "line", id: "line", line: options.line });
-  const read = options.saved ? undefined : options.read;
-  const shown = feed.rounds
-    .map((round) => ({ round, cards: round.cards.filter((card) => (options.saved ? card.saved && !card.less : !options.waiting?.has(card.id))) }))
-    .filter(({ cards }) => cards.length > 0);
-  const old = read ? shown.findIndex(({ cards }) => cards.some((card) => read.has(card.id))) : -1;
-  let day = "";
-  shown.forEach(({ round, cards }, index) => {
-    let label: FeedLabel | null = null;
-    const at = options.dayOf(round.madeAt);
-    if (index < old || (old < 0 && read)) label = index === 0 ? { kind: "new" } : null;
-    else {
-      if (index === old && old > 0) label = { kind: "earlier" };
-      else if (at !== day) label = { kind: "day", at: round.madeAt };
-      day = at;
-    }
-    for (const card of cards) {
-      const look = read?.has(card.id) ? "read" : "full";
-      const before = rows.at(-1);
-      const joins = !label && before?.kind === "card" && before.look === look;
-      if (joins) before.last = false;
-      rows.push({ kind: "card", id: card.id, round: round.id, card, look, first: !joins, last: true, label });
-      label = null;
-    }
-    if (round.from && round.more && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, count: round.more, from: round.from });
-  });
+  for (const round of feed.rounds) {
+    const cards = round.cards.filter((card) => (options.saved ? card.saved && !card.less : !options.waiting?.has(card.id)));
+    rows.push(...cards.map((card): FeedRow => ({ kind: "card", id: card.id, card, at: round.madeAt, read: !options.saved && options.read?.has(card.id) === true })));
+    if (cards.length && round.from && round.more && !options.saved) rows.push({ kind: "more", id: `more:${round.id}`, count: round.more, from: round.from });
+  }
   return rows;
 }
 

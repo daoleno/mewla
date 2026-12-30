@@ -34,8 +34,6 @@ function keep(id: string, on: boolean): void {
 }
 export const feedOn = (): boolean => feed()?.enabled ?? kept().includes(current()?.id ?? "");
 
-/** Where the person is in the stream: its row, how far past its start, and the round on top then. */
-export const feedPlace = signal<{ row: string; offset: number; top: string } | null>(null);
 /** What the feed has to say for a moment. */
 export const feedNotice = signal("");
 
@@ -74,7 +72,6 @@ export function followFeed(): void {
         owner = id;
         feed.set(null);
         feedSwitch.set({ busy: false, error: "" });
-        feedPlace.set(null);
       }
       if (!at || !up) return;
       const read = () => void getFeed(at.server)

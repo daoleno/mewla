@@ -3,6 +3,7 @@
   "date": "2026-12-30",
   "highlights": [],
   "fixes": [
+    "Your Feed is one plain timeline: a card you have read stays whole, only its words turn quiet.",
     "Your Feed's morning cards are there on nine days in ten when you first look.",
     "Feed cards show pictures they missed before, and old news stays out."
   ]

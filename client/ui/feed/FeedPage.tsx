@@ -4,7 +4,6 @@ import { BackHandler } from "nsh/mobile";
 import { feedLine, feedReveal, feedRows, feedTalk, readCards, type FeedCard, type FeedLine, type FeedRow, type FeedSaid } from "../../core/feed/feed";
 import { plainLine } from "../../core/calendar/model";
 import { motion } from "../../core/motion/tokens";
-import { formatDateDividerLabel } from "../../core/timeline/dates";
 import { Composer, composerEdits, createComposerText } from "../chat/Composer";
 import { chatTextLinks } from "../chat/LinkedText";
 import { brainFiles } from "../chat/links";
@@ -28,25 +27,23 @@ import { isMacApp } from "../mac/app";
 import { AboutWorkChip } from "../work/AboutWork";
 import { StreamCard } from "./Cards";
 import { playing } from "./Film";
-import { askAgain, feed, feedNotice, feedOn, feedPicture, feedPlace, readCard, sawRound, takeBack, tellFeed, tellRead } from "./state";
+import { askAgain, feed, feedNotice, feedOn, feedPicture, readCard, sawRound, takeBack, tellFeed, tellRead } from "./state";
 
 /** This near its start the stream is at its top. */
 const TOP = 24;
 const links = chatTextLinks(brainFiles((text) => feedNotice.set(text)));
 /** Most of a card for a second: it was read. */
 const VIEWED = { itemVisibleThreshold: 0.6, minimumViewTime: 1000 };
-/** What of a card the stream is moved by: its row with what stands over it, itself, the last that was said about it. */
-type Piece = "row" | "card" | "talk";
+/** What of a card the stream is moved by: all of it, or the last that was said about it. */
+type Piece = "card" | "talk";
 /** From the stream's edges to a card's words, both sides. */
-const SIDES = 64;
-/** Gone this long, a page still open is one opened anew: what was read meanwhile is small. */
+const SIDES = 32;
+/** Gone this long, a page still open is one opened anew: what was read meanwhile is quiet. */
 const ANEW_MS = 30 * 60_000;
-/** The label the thread uses for a day. */
-const dayOf = (at: string) => formatDateDividerLabel(at) ?? "";
 
 /**
- * The Feed (Labs): what the person's own agent found out in the world, newest on top, the days before it below. An ordinary
- * page of the app, opened by the cat on Brain's message box (ui/home/BoxCat.tsx). Everything is done where it stands: a
+ * The Feed (Labs): what the person's own agent found out in the world, one post after another, the newest on top. An ordinary
+ * page of the app, opened at its start by the cat on Brain's message box (ui/home/BoxCat.tsx). Everything is done where it stands: a
  * card is read, discussed with Brain, kept, shared or asked for less often without leaving the stream.
  */
 export function FeedPage(props: { card?: string; back: () => void; onTop: () => boolean }) {
@@ -126,16 +123,15 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       }
     });
   });
-  /** Cards opened where they stand, by a long press or by having been to their page. */
-  const opened = signal<ReadonlySet<string>>(new Set());
-  const open = (id: string, on: boolean) => {
-    const now = new Set(untracked(opened));
-    if (on) now.add(id);
-    else now.delete(id);
-    opened.set(now);
-  };
+  const now = signal(Date.now());
+  effect(() => {
+    if (lifecycle() !== "active") return;
+    now.set(Date.now());
+    const timer = setInterval(() => now.set(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
 
-  const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), dayOf, line: line(), waiting: waiting(), read: read() ?? undefined }) : []));
+  const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), line: line(), waiting: waiting(), read: read() ?? undefined }) : []));
   let list: ListRef | undefined;
   // What stands on top is looked at once the page is; what comes while it is open too.
   effect(() => {
@@ -166,26 +162,13 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     if (!props.onTop()) untracked(() => playing.set(null));
   });
 
-  // Opened over a message about a card, or again while nothing newer stands on top: there, not at the start.
-  const top = () => untracked(feed)?.rounds[0]?.id ?? "";
-  const start = untracked(() => {
-    const kept = feedPlace();
-    const to = props.card ? { row: props.card, offset: 0 } : kept?.top === top() ? kept : null;
-    return to ? { index: rows().findIndex((row) => row.id === to.row), offset: to.offset } : { index: -1, offset: 0 };
-  });
-  if (start.index > 0) atTop.set(false);
-  let resting: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(resting));
+  // Opened over a message about a card it stands there, else at its start.
+  const start = untracked(() => (props.card ? rows().findIndex((row) => row.id === props.card) : 0));
+  if (start > 0) atTop.set(false);
   const moved = (y: number) => {
     personHere();
     tellRested();
     if (!untracked(saved)) atTop.set(y <= TOP);
-    clearTimeout(resting);
-    if (untracked(saved)) return;
-    resting = setTimeout(() => void list?.measureScrollPosition().then((place) => {
-      const row = place && untracked(rows)[place.index];
-      if (row) feedPlace.set({ row: row.id, offset: place.offset, top: top() });
-    }, () => {}), 120);
   };
 
   // What is asked about stays in sight: over the box and the keyboard while the question is written, then the question and what
@@ -195,7 +178,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   let bringing: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(bringing));
   const bring = async (card: string, part: "card" | "talk") => {
-    const [row, it, box] = await Promise.all([places.get(`row:${card}`)?.measure() ?? null, places.get(`${part}:${card}`)?.measure() ?? null, list?.measure() ?? null]);
+    const [row, it, box] = await Promise.all([places.get(`card:${card}`)?.measure() ?? null, places.get(`${part}:${card}`)?.measure() ?? null, list?.measure() ?? null]);
     const index = untracked(rows).findIndex((one) => one.id === card);
     if (!row || !it || !box || index < 0) return;
     const top = it.pagePosition.y - box.pagePosition.y;
@@ -241,14 +224,14 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       <View class="flex-1 bg-background">
         <List testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" each={rows()} keyExtractor={(row) => row.id} onScrollDragStart={() => { clearTimeout(bringing); asked.set(""); }} ref={(node) => {
           list = node ?? undefined;
-          if (node && (start.index > 0 || start.offset > 0)) setTimeout(() => list?.scrollToIndex({ index: Math.max(0, start.index), viewOffset: props.card ? capsuleScrollTop() + 12 : -start.offset, animated: false }), 0);
+          if (node && start > 0) setTimeout(() => list?.scrollToIndex({ index: start, viewOffset: capsuleScrollTop(), animated: false }), 0);
         }}
           contentStyle={{ paddingTop: capsuleScrollTop(), paddingBottom: 24 + Math.max(under(), bottomBarInset()) }}
           refreshing={pulled()} onRefresh={saved() || !feed()?.enabled ? undefined : pull}
           onViewableItemsChange={({ viewableItems }) => stood(new Set(viewableItems.map((one) => one.key)))} viewabilityConfig={VIEWED}
           onLayout={({ bounds }) => { high.set(bounds.size.height); wide.set(bounds.size.width); }} onScroll={({ offset }) => moved(offset.y)} scrollEventThrottle={64}
           empty={() => <Empty saved={saved()} again={again} />}>
-          {(cell) => <Each of={[cell()]} key={(one) => one.id}>{(row) => <Row row={row} again={again} opened={() => opened().has(row().id)} open={open} room={() => (wide() || windowSize().width) - SIDES} onDiscuss={(card) => foot.set({ card })} onPicture={(card, picture) => { looked.set(card); viewing.set(picture); }} place={(at, node) => {
+          {(cell) => <Each of={[cell()]} key={(one) => one.id}>{(row) => <Row row={row} now={now} again={again} room={() => (wide() || windowSize().width) - SIDES} onDiscuss={(card) => foot.set({ card })} onPicture={(card, picture) => { looked.set(card); viewing.set(picture); }} place={(at, node) => {
             const key = `${at}:${untracked(row).id}`;
             if (node) places.set(key, node);
             else places.delete(key);
@@ -295,19 +278,18 @@ function Empty(props: { saved: boolean; again: () => void }) {
 
 const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" action="Open Labs" onAction={() => openPage({ name: "settings" })} />;
 
-function Row(props: { row: () => FeedRow; again: () => void; opened: () => boolean; open: (id: string, on: boolean) => void; room: () => number; onDiscuss: (card: FeedCard) => void; onPicture: (card: FeedCard, picture: string) => void; place: (at: Piece, node: ViewRef | null) => void }) {
+function Row(props: { row: () => FeedRow; now: () => number; again: () => void; room: () => number; onDiscuss: (card: FeedCard) => void; onPicture: (card: FeedCard, picture: string) => void; place: (at: Piece, node: ViewRef | null) => void }) {
   const card = () => (props.row().kind === "card" ? (props.row() as Extract<FeedRow, { kind: "card" }>) : null);
   const more = () => (props.row().kind === "more" ? (props.row() as Extract<FeedRow, { kind: "more" }>) : null);
   return (
     <If when={card()} else={<If when={more()} else={
-      <TopLine line={() => (props.row() as Extract<FeedRow, { kind: "line" }>).line} again={props.again} />}>{(row) => <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="mx-4 mb-3 min-h-[44px] flex-row items-center justify-between rounded-(--radius-group) bg-card px-4 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+      <TopLine line={() => (props.row() as Extract<FeedRow, { kind: "line" }>).line} again={props.again} />}>{(row) => <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="min-h-[52px] flex-row items-center justify-between border-b border-border bg-card px-4 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
         <Text class="flex-1 text-sub text-foreground line-clamp-1">{`${row().count} more in ${row().from.title}`}</Text>
         <Icon name="chevron-right" size={16} tone="faint" />
-      </Button>}</If>}>{(row) => {
-      const id = () => untracked(row).id;
-      return <StreamCard row={row} opened={props.opened} onToggle={() => props.open(id(), !untracked(props.opened))} onOpened={() => props.open(id(), true)} room={props.room} dayOf={dayOf}
-        talk={() => feedTalk(brainRows(), row().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links} onDiscuss={props.onDiscuss} onPicture={props.onPicture} place={props.place} />;
-    }}</If>
+      </Button>}</If>}>{(row) => (
+      <StreamCard row={row} now={props.now} room={props.room} talk={() => feedTalk(brainRows(), row().id)} working={() => brainThread().conversation?.activity?.status === "running"} links={links}
+        onDiscuss={props.onDiscuss} onPicture={props.onPicture} place={props.place} />
+    )}</If>
   );
 }
 

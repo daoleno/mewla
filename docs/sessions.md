@@ -252,8 +252,7 @@ and a half, and draws itself in the chat.
 ### Feed (Labs)
 
 With **Settings → Labs → Feed** on, your own agent looks for things in the world
-that are worth your time and puts them in a stream, newest on top, earlier days
-below. Brain's cat then lies on the message box instead of in the header, and
+that are worth your time and puts them in a stream, newest on top. Brain's cat then lies on the message box instead of in the header, and
 **a tap on it opens the Feed**, whatever it is doing. On a keyboard, Ctrl J
 (⌘J on a Mac) opens the Feed and goes back.
 
@@ -261,18 +260,21 @@ below. Brain's cat then lies on the message box instead of in the header, and
   also while Brain works or you write. When Brain asks you something it pats the
   box first. Once you have had each card of the last three days before you, it
   puts the paper away.
-- An unread card shows all of it: its headline, what it means for you, and up to
+- One post after another, the newest on top, whatever you have read. Each says
+  where it is from and when it came ("2h", then its day), and of a page more than
+  a week older than that its own day.
+- A card shows its headline, what it means for you, and up to
   four of its page's own pictures. A tap on a picture opens it large; swipe on to
   the next. A card without good pictures is words alone.
 - A page's own video stands first, with its length. Nothing of it loads until you tap
   it. A video file then plays there with sound, and a tap on it fills the
   screen; one on YouTube or Bilibili opens in its app or the browser.
 - A card that stood before you for a second was read; one you scrolled past
-  quickly was not. The next time you open the Feed a read card is its headline alone. Hold it (right-click on a computer) to open it where it stands.
+  quickly was not. The next time you open the Feed the words of a read card are quiet; it stays whole and in its place. The Feed always opens at its top.
 - Tap a card's words to open the page it came from. Its small buttons **discuss** it with Brain
   there, with a picture or a file if you like, save it, share its headline and
   link, or ask for less like it. What you and Brain say stays
-  under the card and is in Brain's chat too. Hold a card without pictures to see its buttons.
+  under the card and is in Brain's chat too.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. Tap a line there to say it another way; its × takes
   it back.

@@ -465,15 +465,16 @@ screen at rest, no setting and no words that explain.
   computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
   computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
   Off, all of it is as it was.
-- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, `Caption` for
-  New, Earlier and the day, `EmptyState`, the chat's message box for Discuss and More or less of. Cards that follow one another
-  are one surface with a hairline between them (`ui/feed/Cards.tsx`; owner 12-29: headline and description always whole on an
-  unread one, never an ellipsis; they are kept short in the writing). A card read before the page was opened is its headline in the quiet tone; held, it
-  opens where it stands. Nothing changes its size while the page is open. Pictures stand under the words, never at the
+- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, `EmptyState`, the chat's
+  message box for Discuss and More or less of. One plain timeline (owner 12-30: "one after another, like Twitter"): every card is a
+  post of its own on the card surface from edge to edge, a hairline under it, strictly by when it came and never by what was read, no
+  headings between (`ui/feed/Cards.tsx`). A post: where it is from and when it came ("2h", then the day; a page clearly older says its
+  own day after that), its headline, its description, what there is to see, and four quiet keys across, without words. Headline and
+  description are always whole, never an ellipsis; they are kept short in the writing. A card read before the page was opened has its
+  words in the muted ink and nothing else about it changes: not its place, its height nor its pictures. What is read while the page is
+  open turns quiet at the next opening, and the page always opens at its start. Pictures stand under the words, never at the
   right: one row at one height (`feedStrip`), each in its own shape, the next one's edge in sight, a video first. One without a
-  good picture has none: no logo, no drawn stand-in. The four keys are one quiet row without words, at the same place on every card,
-  after the source; a card without pictures shows them when held. The cat sleeps once, on the first card under Earlier. The page opens
-  where the person left it, or at its start when something newer is on top. What it cost is a row under its switch in Labs.
+  good picture has none: no logo, no drawn stand-in. What it cost is a row under its switch in Labs.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip
