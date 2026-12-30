@@ -44,7 +44,7 @@ function route(signer = keys) {
 }
 
 /** Hosts with a certificate the phone trusts, and whose key answers there; any other fails its TLS handshake. */
-let trusted: Record<string, nacl.SignKeyPair | "hangs">;
+let trusted: Record<string, nacl.SignKeyPair | "hangs" | "tls only">;
 let asked: string[];
 
 beforeEach(() => {
@@ -58,6 +58,7 @@ beforeEach(() => {
       if (url.pathname === "/session-page-grant") return Response.json({ version: 1, path: "/session-page/abc.def/report.html", expires_at_ms: Date.now() + 1_800_000 });
       const signer = trusted[url.hostname];
       if (signer === "hangs") return new Promise<Response>(() => {});
+      if (signer === "tls only") return new Response("Client sent an HTTP request to an HTTPS server.\n", { status: 400 });
       if (!signer) throw new TypeError("invalid peer certificate");
       const nonce = url.searchParams.get("challenge")!;
       const timestamp = new Date().toISOString();
@@ -88,7 +89,13 @@ describe("where a phone's browser reaches a computer", () => {
   test("paired at a plain address: that address, for a computer with no web address", async () => {
     expect(await browserOrigin(address())).toBe("http://192.168.1.20:9876");
     expect(await browserOrigin(address("ws://100.64.0.3:9876/ws"))).toBe("http://100.64.0.3:9876");
-    expect(asked).toEqual([]);
+  });
+
+  test("paired at a plain address that takes only encrypted connections now (started without --lan): it says so", async () => {
+    trusted = { "192.168.1.20": "tls only" };
+    await expect(browserOrigin(address())).rejects.toThrow(NO_BROWSER_ADDRESS_MESSAGE);
+    trusted = { "192.168.1.20": keys };
+    expect(await browserOrigin(address())).toBe("http://192.168.1.20:9876");
   });
 
   test("paired at a plain address: its https name first, once the computer named it under its own key", async () => {

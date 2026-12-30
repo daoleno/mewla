@@ -381,8 +381,8 @@ film there by its path to watch or download it.
 phone that is your computer's own address, so it stays open and reloads
 whatever Mewla does: its `https://….m.mewla.ai` name when it is signed in
 (`mewla login`), the https address you added, or the home network or Tailscale
-address you paired. A computer on a relay of your own has no name a browser
-trusts: sign it in, or pair by address.
+address you paired while `mewla --lan` serves it. A computer on a relay of
+your own has no name a browser trusts: sign it in, or pair by address.
 
 Web and email addresses open in your browser and mail app; `javascript:` and
 `data:` links never open.
