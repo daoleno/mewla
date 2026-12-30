@@ -174,7 +174,7 @@ function AgentView(props: { request: AgentViewRequest }) {
         </View>
       </View>
       <View class="absolute bottom-0 overflow-hidden" style={{ left: safeArea().left, width: room(), top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
-        <View class="absolute inset-0" style={{ opacity: early, backgroundColor: stage.issue() || !last() ? "#000" : last()!.edge }} />
+        <View class="absolute inset-0 bg-black" style={{ opacity: early, backgroundColor: stage.issue() ? undefined : last()?.edge }} />
         <If when={live() || (over() && !last())}>
           <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() || over() ? 1 : 0 }}>
             <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
