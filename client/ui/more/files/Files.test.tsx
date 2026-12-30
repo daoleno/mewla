@@ -160,6 +160,57 @@ describe("File preview", () => {
     expect(app.openedUrls()).toEqual([]);
   });
 
+  /** A page open over Stats on `platform`, its history `steps` long. */
+  async function pageWithHistory(platform: "android" | "ios", steps: number) {
+    const c = preview(htmlMeta(), { network: { [`POST ${BASE}/session-page-grant`]: pageGrant() } });
+    let left = steps;
+    let asked = 0;
+    Object.assign(c.options.host.handlers, { "app.pageStep": () => (asked++, left-- > 0) });
+    (c.options.host.params as Record<string, unknown>).below = { name: "stats" };
+    const app = await open("../testing/PageBack.tsx", { ...c.options, platform });
+    await app.waitFor("id:file-html");
+    return { app, asked: () => asked };
+  }
+
+  test("on Android, Back walks the page's history first and then closes the file", async () => {
+    const { app, asked } = await pageWithHistory("android", 2);
+    await app.back();
+    await app.back();
+    expect(app.shows("id:file-html")).toBe(true);
+    expect(asked()).toBe(2);
+    await app.back();
+    await app.waitUntil(() => !app.shows("id:file-preview"));
+    expect(asked()).toBe(3);
+  });
+
+  test("on Android, Back in full screen walks the page, then leaves full screen, then closes the file", async () => {
+    const { app, asked } = await pageWithHistory("android", 1);
+    await app.press("id:file-full-screen");
+    await app.waitFor("id:file-html-full");
+    await app.back();
+    expect(app.shows("id:file-html-full")).toBe(true);
+    await app.back();
+    await app.waitFor("id:file-html");
+    expect(app.shows("id:file-html-full")).toBe(false);
+    await app.back();
+    await app.waitUntil(() => !app.shows("id:file-preview"));
+    expect(asked()).toBe(3);
+  });
+
+  test("the close button closes a page at once, however far into it the person is", async () => {
+    const { app, asked } = await pageWithHistory("android", 5);
+    await app.press("id:file-close");
+    await app.waitUntil(() => !app.shows("id:file-preview"));
+    expect(asked()).toBe(0);
+  });
+
+  test("on the iPhone the swipe inside a page is the web view's own, and the app's Back closes at once", async () => {
+    const { app, asked } = await pageWithHistory("ios", 5);
+    await app.back();
+    await app.waitUntil(() => !app.shows("id:file-preview"));
+    expect(asked()).toBe(0);
+  });
+
   test("a file deleted or moved since the Session wrote it says it is gone", async () => {
     const c = preview(meta());
     c.options.host.handlers["app.daemon"] = () => ({ error: "Session file is missing", code: "session_file_missing" });

@@ -154,7 +154,7 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 	folder := folderOf(page)
 
 	entry := f.get(page)
-	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html>`+sessionPageScripts()+`<script src="./chart.js"></script>` {
+	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html>`+sessionPageScripts(`{"items":[]}`)+`<script src="./chart.js"></script>` {
 		t.Fatalf("entry: status=%d body=%q", entry.Code, entry.Body.String())
 	}
 	if got := entry.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
@@ -203,14 +203,14 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 // its standards mode); it is told its own charset in the header, since the script moves its declaration past the
 // 1024 bytes a browser reads for one. Other files are served as written.
 func TestSessionPageHTMLGetsStorageBeforeItsOwnScripts(t *testing.T) {
-	script := sessionPageScripts()
+	script := sessionPageScripts("null")
 	for _, c := range []struct{ page, served string }{
 		{`<!DOCTYPE html><html><script type="module">localStorage</script>`, `<!DOCTYPE html>` + script + `<html><script type="module">localStorage</script>`},
 		{"\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>\n<p>x", "\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>" + script + "\n<p>x"},
 		{"\xEF\xBB\xBF<p>no doctype", "\xEF\xBB\xBF" + script + "<p>no doctype"},
 		{`<html><p>no doctype`, script + `<html><p>no doctype`},
 	} {
-		if got := string(withSessionPageScripts([]byte(c.page))); got != c.served {
+		if got := string(withSessionPageScripts([]byte(c.page), "null")); got != c.served {
 			t.Fatalf("%q served as %q", c.page, got)
 		}
 	}
@@ -241,6 +241,7 @@ func TestSessionPageHTMLGetsStorageBeforeItsOwnScripts(t *testing.T) {
 	writeFiles(t, cwd, map[string]string{"deck/index.html": "<!doctype html><p>deck", "deck/two.htm": "<p>two", "deck/app.js": "localStorage"})
 	f := newSessionPageFixture(t, cwd)
 	folder := folderOf(f.pagePath(t, "deck/index.html"))
+	script = sessionPageScripts(`{"items":[]}`)
 	for name, body := range map[string]string{"index.html": "<!doctype html>" + script + "<p>deck", "two.htm": script + "<p>two", "app.js": "localStorage"} {
 		response := f.get(folder + name)
 		if response.Code != http.StatusOK || response.Body.String() != body || response.Header().Get("Content-Length") != strconv.Itoa(len(body)) {
