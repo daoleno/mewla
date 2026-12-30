@@ -500,9 +500,11 @@ func (b *LinuxBackend) Start(ctx context.Context, root string) (Host, error) {
 // Despite Chrome's historical flag name, libsecret is the standard Secret
 // Service client, also supported by installed KDE ksecretd/KWallet. The
 // windows of different agents are on different monitors, but a window that
-// is covered or off screen must not be slowed down for it.
+// is covered or off screen must not be slowed down for it. Nothing of
+// Chrome's own opens over the page the person watches: no offer to translate
+// it, no word that this Chrome is old.
 func chromeArgv(chrome, profile, store string) []string {
-	return []string{chrome, "--user-data-dir=" + profile, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--silent-debugger-extension-api", "--disable-blink-features=AutomationControlled", "--ozone-platform=x11", "--password-store=" + store, "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--disable-features=OutdatedBuildDetector", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"}
+	return []string{chrome, "--user-data-dir=" + profile, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--silent-debugger-extension-api", "--disable-blink-features=AutomationControlled", "--ozone-platform=x11", "--password-store=" + store, "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--disable-features=OutdatedBuildDetector,Translate", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"}
 }
 
 func (h *linuxHost) Alive() bool {
