@@ -30,7 +30,7 @@ type View struct {
 }
 
 // HourView is one of the Hours: At is when its round is ready ("07:30"), USD
-// what one like it took on average, or as measured before they had one. Asking
+// what the last hourOf like it took on average, or as measured before they had one. Asking
 // for a round now takes what the morning's does.
 type HourView struct {
 	Hour string  `json:"hour"`
@@ -39,17 +39,24 @@ type HourView struct {
 	USD  float64 `json:"usd"`
 }
 
-// What a round took on invented people's notes, 12-29 and 12-30 (docs/security-and-privacy.md).
+// hourOf is how many rounds say what the next will take.
+const hourOf = 5
+
+// What a round takes, for somebody who had none yet: measured on invented notes on
+// 12-30, and a small one by its share of topics (docs/sessions.md).
 const (
-	wholeUSD = 0.70
-	smallUSD = 0.40
+	wholeUSD = 0.40
+	smallUSD = 0.20
 )
 
 // hours are the Hours on the person's clock, with what each takes.
 func (s state) hours(usual time.Duration) []HourView {
 	average := func(small bool, otherwise float64) float64 {
 		sum, count := 0.0, 0
-		for _, round := range s.Rounds {
+		for _, round := range slices.Backward(s.Rounds) {
+			if count == hourOf {
+				break
+			}
 			if round.From == nil && !round.Open && round.Small == small && !round.Cost.Unpriced && round.Cost.USD > 0 {
 				sum, count = sum+round.Cost.USD, count+1
 			}

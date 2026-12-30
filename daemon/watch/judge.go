@@ -96,6 +96,8 @@ type judge struct {
 	searchOnly bool
 	// strict asks one executor only.
 	strict bool
+	// once keeps no prompt for a next question (AskerOptions.Once).
+	once bool
 
 	run sync.Mutex
 
