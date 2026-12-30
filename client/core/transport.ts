@@ -818,6 +818,8 @@ export class Transport {
     if (this.networkProof) return;
     const socket = this.socket;
     const sentAt = Date.now();
+    // What came in this very millisecond came before the ping, and answers nothing.
+    this.lastFrameAt = Math.min(this.lastFrameAt, sentAt - 1);
     try {
       this.sendQuietly({ type: "link_ping", request_id: `ping-${sentAt.toString(36)}` });
     } catch {

@@ -34,8 +34,10 @@ describe("the cat on the message box", () => {
     const read = () => asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
     expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app), read().includes("fc-1"), read().includes("fc-5")]).toEqual([false, true, true, true, false]);
     await openFeed(app);
-    await app.wait(1_500);
-    await app.scroll("id:feed-list", 350);
+    for (let i = 0; i < 4; i++) {
+      await app.wait(1_200);
+      await app.scroll("id:feed-list", 350);
+    }
     await app.wait(1_500);
     expect([...read()].sort()).toEqual(["fc-1", "fc-2", "fc-3", "fc-4", "fc-5"]);
     await app.press("id:page-back");
@@ -229,37 +231,45 @@ describe("the Feed", () => {
     await app.waitUntil(() => end("id:feed-talk-answer") <= 600, { timeout: 3_000 });
   });
 
-  test("an unread card shows all of it and one read before its headline alone; held, that one opens where it stands and closes again", async () => {
-    const app = await scene({ read: ["fc-1", "fc-3"] });
-    await openFeed(app);
-    const kettle = "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.";
-    expect([app.shows("Kettle 4 rests at any degree you set"), app.shows(kettle), app.shows("id:feed-save-fc-1"), app.shows("id:feed-save-fc-2")]).toEqual([true, false, false, true]);
-    await app.longPress("id:feed-open-fc-1");
-    await app.wait(300);
-    expect([app.shows(kettle), app.shows("id:feed-save-fc-1")]).toEqual([true, true]);
-    await app.longPress("id:feed-open-fc-1");
-    await app.wait(300);
-    expect([app.shows(kettle), app.shows("id:feed-save-fc-1")]).toEqual([false, false]);
-    // One without pictures shows what can be done with it when it is held.
-    await app.scroll("id:feed-list", 300);
-    await app.wait(300);
-    expect(app.shows("id:feed-save-fc-5")).toBe(false);
-    await app.longPress("id:feed-open-fc-5");
-    await app.wait(300);
-    expect(app.shows("id:feed-save-fc-5")).toBe(true);
-  });
-
-  test("a card read on the open page stays as it is there, and is its headline once the page is opened again; the cat sleeps where Earlier begins", async () => {
+  test("a read card stays whole and where it is, its words quiet; one read on the open page turns quiet when the page is opened again", async () => {
     const app = await scene();
+    await app.host.send("feed.days");
+    await app.wait(300);
+    const order = async () => {
+      const at = new Map<string, number>();
+      for (let i = 0; i < 12; i++) {
+        for (const id of ["1", "2", "3", "4", "5", "10", "11", "12", "13", "14", "0"]) if (!at.has(id) && app.shows(`id:feed-card-fc-${id}`)) at.set(id, at.size);
+        await app.scroll("id:feed-list", 260);
+        await app.wait(60);
+      }
+      return [...at.keys()];
+    };
     await openFeed(app);
-    await app.wait(2_000);
-    expect(asked(app).some((one) => one.action === "read")).toBe(true);
-    expect([app.shows("id:feed-save-fc-1"), app.texts().includes("New")]).toEqual([true, true]);
+    const shape = () => ["fc-1", "fc-2"].map((id) => [app.layout(`id:feed-card-${id}`)!.y, app.layout(`id:feed-card-${id}`)!.height]);
+    const colour = (words: string) => app.spanStyle(`text:${words}`).color;
+    const [unread, was] = ["Kettle 4 rests at any degree you set", "The night train to the coast runs again in spring"];
+    const before = shape();
+    const [ink, quiet] = [colour(unread), colour(was)];
+    expect([ink === quiet, app.shows("For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back."), app.shows("id:feed-save-fc-2")]).toEqual([false, true, true]);
+    await app.wait(1_500);
+    expect([colour(unread), asked(app).some((one) => one.action === "read")]).toEqual([ink, true]);
+    expect(await order()).toEqual(["1", "2", "3", "4", "5", "10", "11", "12", "13", "14", "0"]);
+    expect(["New", "Earlier", "Today", "Yesterday"].filter((label) => app.texts().includes(label))).toEqual([]);
+    // Opened again it stands at its start, every card as high as it was.
     await app.press("id:page-back");
-    await app.host.send("feed.now", { rounds: [{ id: "r4", made_at: new Date().toISOString(), cards: [{ id: "fc-20", headline: "A lamp that follows the moon", why: "For your desk.", url: "https://example.com/fc-20", source: "light.example.com", published: "2030-03-04" }] }, { id: "r1", made_at: new Date(Date.now() - 86_400_000).toISOString(), cards: [{ id: "fc-0", headline: "Three ways to keep basil through winter", why: "Yours died twice.", url: "https://example.com/fc-0", source: "garden.example.net", published: "", read: true }] }] });
     await app.wait(400);
     await openFeed(app);
-    expect([app.texts().includes("New"), app.texts().includes("Earlier"), app.shows("id:feed-asleep"), app.shows("Yours died twice.")]).toEqual([true, true, true, false]);
+    expect([shape(), colour(unread)]).toEqual([before, quiet]);
+  });
+
+  test("a card says when it came, and of an old page its day", async () => {
+    const app = await scene();
+    await app.host.send("feed.days");
+    await app.wait(300);
+    await openFeed(app);
+    expect(app.texts()).toContain(" · 1h");
+    for (let i = 0; i < 8 && !app.shows("id:feed-when-fc-10"); i++) await app.scroll("id:feed-list", 300);
+    expect(app.texts().some((text) => /^ · 7h · page from [A-Z][a-z]{2} \d+(, \d{4})?$/.test(text))).toBe(true);
   });
 
   test("a card that flew past is unread still, one the page came to rest on was read", async () => {
@@ -500,23 +510,16 @@ describe("the Feed", () => {
     await app.waitFor("A pocket star map", { timeout: 5_000 });
   });
 
-  test("closed and opened again it is where the person left it, and at its start when something newer is on top", async () => {
+  test("closed and opened again it stands at its start", async () => {
     const app = await scene();
     await openFeed(app);
-    const y = () => app.layout("id:feed-card-fc-3")!.y;
+    const y = () => app.layout("id:feed-card-fc-1")!.y;
     const start = y();
     await app.scroll("id:feed-list", 400);
     await app.wait(500);
-    const left = y();
-    expect(left).toBeLessThan(start - 200);
     await app.press("id:page-back");
     await app.wait(400);
     await openFeed(app);
-    expect(Math.abs(y() - left)).toBeLessThan(4);
-    await app.press("id:page-back");
-    await app.host.send("feed.now", { rounds: [{ id: "r4", made_at: new Date().toISOString(), cards: [{ id: "fc-20", headline: "A lamp that follows the moon", why: "For your desk.", url: "https://example.com/fc-20", source: "light.example.com", published: "2030-03-04" }] }] });
-    await app.waitFor("label:Feed, something new", { timeout: 5_000 });
-    await openFeed(app);
-    expect(app.shows("A lamp that follows the moon")).toBe(true);
+    expect(y()).toBe(start);
   });
 });

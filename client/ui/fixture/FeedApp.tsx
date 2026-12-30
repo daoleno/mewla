@@ -37,12 +37,29 @@ const FRESH = [
   card("fc-8", "A lamp that follows the moon", "It dims as the moon wanes. The maker shows how the ring of glass is cut.", "light.example.com", day(1)),
 ];
 const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9), [SKETCH_ONE])].map((one) => ({ ...one, read: true }));
+const MORNING = [
+  card("fc-10", "The harbour museum opens its map room at night", "Near where you are in April: four evenings, with the globes out of their cases.", "harbour.example.org", day(20), [TALL_ONE, WIDE_ONE]),
+  card("fc-11", "A loaf that rises in the fridge while you sleep", "Your last two were flat. This one needs no kneading, and the page shows the dough hour by hour.", "loaf.example.org", day(2)),
+  card("fc-12", "A chair from one plank, with the drawings", "", "wood.example.net", day(1), [SKETCH_ONE]),
+];
+const BEFORE = [
+  card("fc-13", "The lake ferry keeps its winter hours until March", "The one you took in the autumn: three crossings a day instead of eight.", "ferry.example.org", day(3), [WIDE_ONE]),
+  card("fc-14", "A typeface drawn from old tram signs", "It is free for your zine. The maker walked every line of the city to draw it.", "type.example.com", day(4), [SKETCH_ONE, WIDE_ONE]),
+];
+type Round = { id: string; made_at: string; from?: object; seen?: boolean; cards: Record<string, unknown>[] };
+const readOf = (cards: typeof TODAY, ids: string[]) => cards.map((one) => ({ ...one, read: ids.includes(one.id) }));
+const DAYS: Round[] = [
+  // As the computer sends them: the one of this morning stands under yesterday's, which it was made after.
+  { id: "r2", made_at: at(90), cards: readOf(TODAY, ["fc-2", "fc-4"]) },
+  { id: "r0", made_at: at(60 * 26), cards: readOf(BEFORE, ["fc-13", "fc-14"]) },
+  { id: "r6", made_at: at(60 * 7), cards: readOf(MORNING, ["fc-10"]) },
+  { id: "r1", made_at: at(60 * 24 * 3), cards: EARLIER },
+];
 const DIGEST = [
   card("fc-d1", "A tiny clock that runs a year on one cell", "The maker shows the whole board. The discussion doubts the year: most cells leak before that.", "clock.example.com", day(1), [SKETCH_ONE]),
   card("fc-d2", "Why old maps put the south on top", "", "maps.example.org", day(2)),
 ];
 const planned = { id: "digest", title: "Makers’ digest", kind: "scheduled_action", status: "scheduled", timezone: "UTC", recurrence: "daily", summary: "The day’s best from a site for makers", action_instruction: "Read the front page and choose.", source_thread_id: "t", results: "feed", due_at: at(-600), next_at: at(-600), skipped_at: at(840), created_at: at(9000), updated_at: at(840), revision: 3, runs: [{ id: "run-1", status: "completed", results: "feed", scheduled_for: at(60 * 38), started_at: at(60 * 38), finished_at: at(60 * 38 - 5), result_preview: "Two things from the front page" }] };
-type Round = { id: string; made_at: string; from?: object; seen?: boolean; cards: Record<string, unknown>[] };
 let feed = {
   enabled: params.feed !== "off",
   making: false,
@@ -105,6 +122,11 @@ let refuse = "";
 /** The computer looks by itself, a card each so many ms. */
 host.on<number>("feed.look", (step) => look(step));
 host.on<string>("feed.refuse", (words) => void (refuse = words));
+/** Rounds of several days, read and unread among one another. */
+host.on("feed.days", () => {
+  feed = { ...feed, rounds: DAYS };
+  daemon.push({ type: "feed_changed" });
+});
 /** The computer made another day's cards, or changed them. */
 host.on<typeof feed>("feed.now", (now) => {
   feed = { ...feed, ...now };
