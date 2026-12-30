@@ -21,6 +21,15 @@ describe("a cover of words", () => {
     expect(old("！？").lines.length).toBeGreaterThan(0);
   });
 
+  test("nothing of a headline too long for a hook is cut: its clause stands there whole", () => {
+    for (const headline of ["市场预计山中茶馆2027年1月再加价25个铜板的概率为85%", "The lake ferry keeps its winter hours until March for all who cross with a bicycle or a dog", "长".repeat(60)]) {
+      const { lines } = old(headline);
+      expect(lines.join("").replace(/\s/g, "")).toBe(headline.replace(/\s/g, ""));
+      expect(lines.length).toBeLessThanOrEqual(6);
+      expect(lines.join("")).not.toContain("…");
+    }
+  });
+
   test("any words of any length stay inside the cover, at any width", () => {
     const covers = [
       written(), written({ lines: ["茶壶"], stress: "", emoji: "" }), written({ lines: ["能在八十度停一小时的那个水壶"], stress: "八十度" }),

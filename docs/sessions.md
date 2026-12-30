@@ -272,7 +272,7 @@ press **Look now**: the first cards take about a minute and a half.
   large text. The newest are on top, each day under its name: from top to bottom
   is from new to old, whatever you have read.
 - A card shows a picture of its page, cut around what matters in it, and its
-  title in two lines. One whose page has nothing good to see shows a few large
+  whole title. One whose page has nothing good to see shows a few large
   words instead, with a small drawing. All of its words and the whole
   picture are on its own page. A small mark says that it has a video, or that you saved
   it or talked about it.
