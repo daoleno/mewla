@@ -41,7 +41,9 @@ export function AboutRow(props: { /** The app's seal (assets/brand/mark.webp): i
     phone: { row: "min-h-[76px] px-4 py-3", mark: 44, name: "text-body", sub: "text-sub", inset: 72 },
     window: { row: "min-h-[60px] px-[14px] py-2", mark: 36, name: "text-mac-body", sub: "text-mac-sub", inset: 62 },
   });
-  const version = () => (now()?.next ? `${manifest.version} → ${now()!.next}` : manifest.version);
+  // A build of this same version (a bundle for one just installed) comes without an arrow.
+  const next = () => (now()?.next === manifest.version ? undefined : now()?.next);
+  const version = () => (next() ? `${manifest.version} → ${next()}` : manifest.version);
   const again = () => Boolean(now()?.again);
   return (
     // The state goes under the version, at the right, where both do not fit on a line (large text).

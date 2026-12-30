@@ -96,6 +96,13 @@ describe("About row on the GitHub APK", () => {
     expect(app.texts()).toContain("Couldn't check for updates");
   });
 
+  test("an update to the version it already shows has no arrow", async () => {
+    const app = await open(HARNESS, android(manifest.version).options);
+    await app.waitFor(ACTION);
+    expect(app.texts()).toContain(manifest.version);
+    expect(app.texts().some((t) => t.includes("→"))).toBe(false);
+  });
+
   test("Update downloads the signed APK and opens the installer; Install opens it again", async () => {
     const { options } = android("0.3.1");
     const app = await open(HARNESS, options);
