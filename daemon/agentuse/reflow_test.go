@@ -17,7 +17,7 @@ func TestReflowAsksTheExtensionAndWaits(t *testing.T) {
 	}
 	hosts := make(chan [2]string, 1)
 	b.PageHost = func(id, host string) { hosts <- [2]string{id, host} }
-	for _, version := range []string{"0.3.2", reflowVersion} {
+	for _, version := range []string{"0.3.2", reflowVersion, zoomVersion} {
 		conn, err := DialBridgeHost(dir, false)
 		if err != nil {
 			t.Fatal(err)
@@ -51,8 +51,13 @@ func TestReflowAsksTheExtensionAndWaits(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		got, err := b.Reflow("c1-1", WindowBounds{0, 0, 1082, 1995}, 2.625)
-		if version != reflowVersion {
-			if !errors.Is(err, ErrNoReflow) {
+		if version != zoomVersion {
+			// One that lays pages out but would cut a zoomed page's screenshots is not asked to zoom.
+			want := ErrNoReflow
+			if version == reflowVersion {
+				want = ErrNoZoom
+			}
+			if !errors.Is(err, want) {
 				t.Fatalf("extension %s: %v", version, err)
 			}
 			conn.Close()

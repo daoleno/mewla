@@ -130,12 +130,12 @@ func TestAPinnedPageIsWhatAMacViewShows(t *testing.T) {
 	around = image.Rect(1512, 30, 2952, 1017)
 	mu.Unlock()
 	picture(2880, 1800)
-	// The agent lets go: the view's own shape again (the newest view's, a desktop's), and the agent hears so.
+	// The agent lets go: the view's own shape again (the newest view's, a desktop's), the page as wide as the view, and the agent hears so.
 	if err := a.Pin("c1-1", 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	page, _, _ := macShape(1200, 800)
-	if req, _ := last(); req != "c1-1,1512,0,"+sprint(page.X, page.Y, 1000) {
+	if req, _ := last(); req != "c1-1,1512,0,"+sprint(page.X, page.Y, int(math.Round(float64(page.X)*1000/1200))) {
 		t.Fatalf("after the pin went: laid out %s, want the view's %v", req, page)
 	}
 	if notes := strings.Join(a.End("mh-test"), " "); !strings.Contains(notes, "laid out for their view") {

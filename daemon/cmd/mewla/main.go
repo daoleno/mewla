@@ -1437,12 +1437,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// Taking over an agent's window from a phone lays it out for the
 		// phone, as on Linux: the extension makes it the phone's shape and zoom.
 		agentWindows.SetReflow(func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error) {
-			got, err := agentUse.Bridge().Reflow(key, agentuse.WindowBounds{Left: content.Min.X, Top: content.Min.Y, Width: content.Dx(), Height: content.Dy()}, zoom)
-			if err != nil {
-				return image.Rectangle{}, "", err
-			}
-			c := got.Content
-			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
+			return reflowPage(agentUse.Bridge(), key, content, zoom)
 		})
 		// A page left for the person (browser_leave_for_person) outlives its agent's tools and its Worker, as on
 		// Linux; the person may bring it onto the Mac's own screen, and their use of it (or putting it back) wakes the Worker.

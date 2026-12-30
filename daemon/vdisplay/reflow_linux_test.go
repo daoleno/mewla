@@ -5,6 +5,7 @@ package vdisplay
 import (
 	"context"
 	"image"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,20 +20,20 @@ func TestReflowSize(t *testing.T) {
 		zoom          float64
 		ok            bool
 	}{
-		// A phone: its view's shape at two display points a point, the page at its own size, whatever its dpr.
-		{360, 640, 2, 720, 1280, 1, true},
-		{360, 640, 3.5, 720, 1280, 1, true},
+		// A phone: its view's shape at two display points a point, the page as wide as the phone, whatever its dpr.
+		{360, 640, 2, 720, 1280, 2, true},
+		{360, 640, 3.5, 720, 1280, 2, true},
 		// A taller phone: a monitor's pixels (1280x800) at most, even.
-		{412, 760, 2.625, 744, 1374, 1, true},
+		{412, 760, 2.625, 744, 1374, 744.0 / 412, true},
 		// A tablet: a monitor's pixels too, never under one point a point.
-		{800, 1200, 2, 826, 1238, 1, true},
+		{800, 1200, 2, 826, 1238, 826.0 / 800, true},
 		{1000, 1400, 2, 1000, 1400, 1, true},
 		// Wider than the monitor at one point a point: the monitor's width, in the view's shape.
 		{1600, 900, 1, 1280, 720, 1, true},
 		// A narrow view: at least the narrowest window Chrome makes.
-		{250, 600, 2, 500, 1200, 1, true},
+		{250, 600, 2, 500, 1200, 2, true},
 		// A phone on its side: the stage leaves about 915x236 points.
-		{915, 236, 2.625, 1280, 330, 1, true},
+		{915, 236, 2.625, 1280, 330, 1280.0 / 915, true},
 		// Too short (the keyboard up in landscape), too narrow (the float), no dpr.
 		{915, 120, 2.625, 0, 0, 0, false},
 		{200, 800, 2, 0, 0, 0, false},
@@ -58,11 +59,17 @@ type fakeReflower struct {
 	mu       sync.Mutex
 	calls    []string
 	restored int
+	zooms    []float64
+	noZoom   bool // an extension too old to zoom a page its agent works on
 }
 
 func (f *fakeReflower) Reflow(worker string, at image.Point, width, height int, zoom float64) (image.Rectangle, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.zooms = append(f.zooms, zoom)
+	if f.noZoom && zoom != 1 {
+		return image.Rectangle{}, "", ErrNoPageZoom
+	}
 	f.calls = append(f.calls, worker)
 	// The window's page starts below its toolbar.
 	return image.Rect(at.X, at.Y+80, at.X+width, at.Y+80+height), "example.com", nil
@@ -73,6 +80,35 @@ func (f *fakeReflower) Restore(worker string) error {
 	defer f.mu.Unlock()
 	f.restored++
 	return nil
+}
+
+// 12-30: a phone's view showed pages 744 pixels wide, text at half its size. The page is as wide as the view, drawn
+// in more pixels; a browser that cannot zoom it yet lays it out at its own size rather than not at all.
+func TestAPageIsAsWideAsTheView(t *testing.T) {
+	for _, noZoom := range []bool{false, true} {
+		s := newService(t)
+		if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeReflower{noZoom: noZoom}
+		s.SetReflower(f)
+		s.Windows("w1", 1)
+		v, err := s.View("w1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := v.Fit(412, 760, 2.625); !r.On {
+			t.Fatalf("noZoom %v: not laid out", noZoom)
+		}
+		v.Close()
+		want := []float64{744.0 / 412}
+		if noZoom {
+			want = append(want, 1)
+		}
+		if !slices.Equal(f.zooms, want) {
+			t.Fatalf("noZoom %v: asked for zooms %v, want %v", noZoom, f.zooms, want)
+		}
+	}
 }
 
 // Viewing a browser display lays it out for the person's view, with no hold:

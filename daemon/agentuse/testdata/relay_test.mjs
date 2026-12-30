@@ -19,6 +19,7 @@ function event() {
 
 const FOREIGN = 'Cannot access a chrome-extension:// URL of different extension';
 const tabs = new Map([[7, { id: 7, windowId: 3, url: 'https://github.com/sessions/sudo' }]]);
+let tabZoom = 1; // the zoom of the page's tab
 const sent = []; // commands that reached Chrome: [method, params]
 const tabUpdates = []; // chrome.tabs.update calls: [tabId, props]
 let attached = new Set();
@@ -47,10 +48,16 @@ globalThis.chrome = {
       if (failNext) { const why = failNext; failNext = ''; afterFailure?.(); afterFailure = undefined; throw new Error(why); }
       sent.push([method, params, target.sessionId]);
       if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: String(nextScript++) };
+      if (method === 'Page.getLayoutMetrics') {
+        const sizes = by => ({ layoutViewport: { clientWidth: 400 * by }, visualViewport: { pageX: 0, pageY: 100 * by, clientWidth: 400 * by, scale: 1 }, contentSize: { width: 400 * by, height: 3000 * by } });
+        const css = sizes(1);
+        return { ...sizes(tabZoom), cssLayoutViewport: css.layoutViewport, cssVisualViewport: css.visualViewport, cssContentSize: css.contentSize };
+      }
       return {};
     },
   },
   tabs: {
+    getZoom: async () => tabZoom,
     onCreated: events.tabsCreated, onRemoved: events.tabsRemoved,
     get: async id => { if (!tabs.has(id)) throw new Error('No tab with id ' + id); return { ...tabs.get(id) }; },
     update: async (id, props) => {
@@ -115,6 +122,18 @@ assert.ok(firstScript);
 // An out-of-process frame and a worker of the page are attached as child sessions.
 events.debuggerEvent.fire({ tabId: 7 }, 'Target.attachedToTarget', { sessionId: 'S1', targetInfo: { targetId: 'T1', type: 'iframe' } });
 events.debuggerEvent.fire({ tabId: 7 }, 'Target.attachedToTarget', { sessionId: 'S2', targetInfo: { targetId: 'T2', type: 'worker' } });
+
+// 2026-12-30: a page laid out for the person's phone is zoomed, and the agent's screenshot of it was its top left
+// corner. Playwright measures and clips in the page's own pixels; Chrome gets the clip in the zoomed ones.
+tabZoom = 2;
+const metrics = (await page('Page.getLayoutMetrics')).result;
+assert.equal(metrics.contentSize.width, 400);
+assert.equal(metrics.visualViewport.pageY, 100);
+await page('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 100, width: 400, height: 800, scale: 1 } });
+assert.deepEqual(sent.at(-1)[1], { format: 'png', clip: { x: 0, y: 200, width: 800, height: 1600, scale: 0.5 } });
+tabZoom = 1;
+await page('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 100, width: 400, height: 800, scale: 1 } });
+assert.deepEqual(sent.at(-1)[1].clip, { x: 0, y: 100, width: 400, height: 800, scale: 1 }, 'a page at its own size is captured as asked');
 
 // ---- Chrome takes the tab: a password manager's menu put two frames of its own into the page ----------------
 sent.length = 0;

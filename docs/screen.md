@@ -259,8 +259,10 @@ display, appears in Screen under the agent's name as soon as it opens. Tap the
 name at the top to pick another agent (on a wide window they are tabs); a
 Mac's own screen is in that list too. You see only that agent's page, with the
 site's name, and use it like any screen: taps, typing, the pointer handle and
-zoom. Viewing it lays the window out in your view's shape; the agent keeps
-working and is told. When nobody is looking, it goes back.
+zoom. Viewing it lays the window out in your view's shape and width, so a page
+reads on a phone as it does in the phone's own browser; the agent keeps
+working and is told. When nobody is looking, it goes back. A page size the
+agent set for itself (a test at 1280×800, say) stays, scaled to your screen.
 
 **Stop** is the one switch; on a stopped agent it turns into **Resume**.
 
