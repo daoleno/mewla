@@ -474,7 +474,7 @@ screen at rest, no setting and no words that explain.
   the page is open stands in a block of its own, so the others keep their columns. Only the cards near the screen are drawn. (NSH's
   `List` measures its rows as they come in: two side by side stood 425 pt apart after a turn.)
   A card (`ui/feed/Tile.tsx`): its picture to its edges, in its own shape between 3:4 and 2:1, only a taller or a wider one trimmed;
-  the headline and the description whole (owner 12-30; a high limit only for a text far over what the writer keeps to), no site and no
+  the headline whole (a high limit only for a text far over what the writer keeps to), no description, no site and no
   empty line: where it is from stands on its page. Saved or talked about is a small mark in the cover's corner, so it moves nothing. No keys. A
   video is a still with a play mark: nothing plays in the stream. Without a good picture the headline is the cover, large on the tile
   ground: no logo, no drawn stand-in. Read before the page was opened, its words are in the muted ink and nothing else changes. Asked

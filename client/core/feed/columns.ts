@@ -16,11 +16,8 @@ export const WORDS = {
   pad: 10,
   // `most` is for a text far over what the writer keeps to (daemon/feed/writer.md); what it writes stands whole.
   title: { size: 15, line: 20, most: 10 },
-  why: { size: 13, line: 18, most: 20 },
   /** A card without a picture: its headline is the cover, clear of the marks in its corner by `over`, and high enough for a card taken away (`least`). */
   cover: { size: 20, line: 26, most: 14, pad: 14, over: 22, least: 72 },
-  /** Between the title and the description. */
-  gaps: { why: 3 },
   heading: { line: 24, over: 14, under: 8 },
 } as const;
 
@@ -83,16 +80,15 @@ export type FeedTile = {
   height: number;
   /** The picture's height, or the text cover's. */
   face: number;
-  /** The lines its title and its description stand in. */
+  /** The lines its title stands in. */
   title: number;
-  why: number;
 };
 export type FeedHeading = { id: string; y: number; text: string };
 export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; height: number; columns: number };
 /** Cards that stand together: a day's, under its name. */
 export type FeedBlock = { id: string; heading: string; rows: Extract<FeedRow, { kind: "card" | "more" }>[] };
 
-type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "why">;
+type Room = Pick<FeedTile, "width" | "height" | "face" | "title">;
 /** The room each card takes at the width it was last asked for: marked read, the others' words are not counted again. */
 const rooms = new WeakMap<FeedCard, { scale: number; room: Room }>();
 function roomOf(row: FeedBlock["rows"][number], width: number, scale: number): Room {
@@ -105,15 +101,13 @@ function roomOf(row: FeedBlock["rows"][number], width: number, scale: number): R
 
 function measure(row: FeedBlock["rows"][number], width: number, scale: number): Room {
   const own = { width };
-  if (row.kind === "more") return { ...own, height: Math.round(Math.max(44, 2 * WORDS.why.line * scale + 16)), face: 0, title: 2, why: 0 };
-  const { pad, title, why, cover, gaps } = WORDS;
+  if (row.kind === "more") return { ...own, height: Math.round(Math.max(44, 36 * scale + 16)), face: 0, title: 2 };
+  const { pad, title, cover } = WORDS;
   const picture = feedFace(row.card);
   const lines = (text: string, words: { size: number; most: number }, inset: number) => (text ? Math.min(words.most, textLines(text, words.size * scale, width - 2 * inset)) : 0);
   const titled = picture ? lines(row.card.headline, title, pad) : lines(row.card.headline, cover, cover.pad);
-  const told = lines(row.card.why, why, pad);
   const face = Math.round(picture ? width / feedShape(picture) : Math.max(cover.least, titled * cover.line * scale + 2 * cover.over));
-  const words = (picture ? titled * title.line * scale : 0) + (told ? told * why.line * scale + (picture ? gaps.why : 0) : 0);
-  return { ...own, face, title: titled, why: told, height: Math.round(face + (words ? words + 2 * pad : 0)) };
+  return { ...own, face, title: titled, height: Math.round(face + (picture ? titled * title.line * scale + 2 * pad : 0)) };
 }
 
 const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>
