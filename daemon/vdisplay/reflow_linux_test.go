@@ -474,6 +474,15 @@ func TestAPageLaidOutForTheViewHasNoArrowOnIt(t *testing.T) {
 		}
 	}
 	arrow(false, "laid out for the view")
+	v.Away()
 	v.Close()
-	arrow(true, "after the view")
+	arrow(false, "still laid out, for its card")
+	s.Forget("w1")
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if w, err = s.get(context.Background(), "w1", false); err != nil {
+		t.Fatal(err)
+	}
+	arrow(true, "a new window, not laid out")
 }

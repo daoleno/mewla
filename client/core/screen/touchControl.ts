@@ -334,6 +334,7 @@ export class TouchControl {
     const out: TouchAction[] = [];
     if (!this.fbW) return out;
     const caught = this.fling !== null;
+    if (this.fling) this.liftOff(this.fling.remote, out);
     this.stopFling();
     this.touches.set(id, { x, y });
     const count = this.touches.size;
@@ -645,6 +646,16 @@ export class TouchControl {
       return;
     }
     this.settle(g.remote, t, out);
+    this.liftOff(g.remote, out);
+  }
+
+  /**
+   * A finger that scrolled a page and left points at nothing: the computer's pointer goes from under it to the page's
+   * edge, or it would rest on a link and open what the page shows for a mouse (12-30, Wikipedia's previews). With the
+   * pointer drawn (the handle), it stays where the person sees it.
+   */
+  private liftOff(at: Point, out: TouchAction[]): void {
+    if (!this.handleOn) out.push({ type: "move", x: this.fbW - 1, y: at.y });
   }
 
   /** At the end of a scroll, travel past half a notch sends that notch: a short deliberate drag scrolls. */
@@ -677,6 +688,7 @@ export class TouchControl {
     if (Math.hypot(f.vx, f.vy) < TOUCH.FLING_STOP || t - f.start >= TOUCH.FLING_MAX_MS || f.notches >= TOUCH.FLING_MAX_NOTCHES) {
       this.fling = null;
       this.carry.x = this.carry.y = 0;
+      this.liftOff(f.remote, out);
     }
   }
 

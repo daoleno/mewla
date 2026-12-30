@@ -126,6 +126,19 @@ func (m *mover) showArrow(on bool) {
 	}
 }
 
+// hideArrow takes the screen's arrow off the picture while this window's page
+// is laid out for the person: it is a page they touch, or point at with a
+// mouse of their own.
+func (w *workerDisplay) hideArrow(hide bool) {
+	w.mu.Lock()
+	changed := w.bare != hide
+	w.bare = hide
+	w.mu.Unlock()
+	if changed {
+		w.screen.mover.showArrow(!hide)
+	}
+}
+
 func (m *mover) stop() {
 	if m == nil || m.conn == nil {
 		return

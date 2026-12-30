@@ -124,6 +124,7 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 	w.reflowHost = host
 	w.relaid = true
 	w.mu.Unlock()
+	w.hideArrow(true)
 	state := Reflow{On: true, Host: host}
 	s.tell(w, state)
 	return state
@@ -157,6 +158,7 @@ func (s *Service) putBack(w *workerDisplay, tell bool) {
 		w.relaid = true
 	}
 	w.mu.Unlock()
+	w.hideArrow(false)
 	if !was {
 		return
 	}
@@ -274,6 +276,7 @@ func (s *Service) layoutPin(w *workerDisplay) (state Reflow, pinned bool) {
 	w.pinned = pin
 	w.relaid = false // the page's size is the agent's own: an earlier layout for a view is not news to it
 	w.mu.Unlock()
+	w.hideArrow(false)
 	state = Reflow{On: true, Host: host}
 	s.tell(w, state)
 	return state, true
