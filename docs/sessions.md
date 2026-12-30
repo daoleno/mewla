@@ -6,7 +6,8 @@ services they run.
 
 A **Session** is one agent or shell on your computer. It keeps running while
 Mewla restarts or updates, and [`mewla attach`](#at-the-desk-mewla-attach)
-opens it at the desk.
+opens it at the desk. It comes back after a restart as it was: its state and
+line, the agent's last report and when it said it would check in next.
 
 From the moment Mewla is asked to stop or restart until it is back, it closes
 no Session whose program still runs: a close asked for meanwhile (by Brain, a

@@ -496,6 +496,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	relay.onStop(func() { w.SetStopping(true) })
 	w.ConfigureDelegatedResources(authManager.DaemonID())
 	w.SetManagedServicesPath(watcher.ManagedServicesPathForStateDir(authManager.StorageDir()))
+	w.KeepSessionRows(filepath.Join(authManager.StorageDir(), "session-rows.json"))
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("resolve home: %w", err)

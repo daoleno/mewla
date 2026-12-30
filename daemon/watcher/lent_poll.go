@@ -103,6 +103,7 @@ func (w *Watcher) pollLent(owner string, poll lentPoll, processes map[int]proces
 	results := w.collectPollEvidence(poll.prepared, processes, probe, providerProbe)
 	missing := w.collectMissingPollEvidence(poll.missing, providerProbe)
 	w.projectPoll(results, missing)
+	w.keepRows()
 	if supervise {
 		// Not under eventMu, which every Session's events wait for: this asks
 		// the owner too.
