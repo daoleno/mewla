@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"strings"
@@ -41,6 +43,32 @@ document.body.appendChild(drawn);
 	}
 }
 
+// The web app shows a page in a frame of its computer's own origin: the store is kept from there as well.
+func TestSessionPageStorageIsKeptFromAFrame(t *testing.T) {
+	chrome := sessionPageChrome(t)
+	t.Setenv("HOME", t.TempDir())
+	cwd := t.TempDir()
+	writeFiles(t, cwd, map[string]string{"report.html": `<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+<body><script>localStorage.setItem("read", "framed, origin " + self.origin);</script></body>`})
+	f := newSessionPageFixture(t, cwd)
+	page := f.pagePath(t, "report.html")
+	handler := f.server.Handler()
+	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/app" {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<!DOCTYPE html><iframe src="%s"></iframe>`, page)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer served.Close()
+	dumpSessionPage(t, chrome, served.URL+"/app")
+	if got := f.kept(t, page)["read"]; got != "framed, origin null" {
+		t.Fatalf("kept %q", got)
+	}
+}
+
 // What a page keeps in localStorage outlives it, in a real browser: written then loaded again at once (a
 // language switch), and read by a browser started fresh, as the app opened again is. The page stays opaque.
 func TestSessionPageStorageOutlivesThePage(t *testing.T) {
@@ -48,11 +76,13 @@ func TestSessionPageStorageOutlivesThePage(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cwd := t.TempDir()
 	writeFiles(t, cwd, map[string]string{"report.html": `<!DOCTYPE html>
-<meta charset="utf-8"><body><script>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'">
+<body><script>
 var visits = Number(localStorage.getItem("visits") || 0);
 localStorage.setItem("visits", visits + 1);
 localStorage.mark = "读过 <\/b>";
-if (visits === 0) location.reload();
+if (visits === 0 && !location.hash) { location.hash = "again"; location.reload(); }
 else document.body.textContent = "visits:" + visits + " mark:" + localStorage.getItem("mark").length + " lasting:" + (localStorage instanceof Storage) + " origin:" + self.origin;
 </script></body>`})
 	f := newSessionPageFixture(t, cwd)

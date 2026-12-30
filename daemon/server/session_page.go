@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net/http"
@@ -271,13 +272,20 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	// Read after the file, so a write the page sent just before loading again is in.
-	serveSessionPageFile(w, r, relative, info, file, func() string { return s.sessionPageKept(grant) })
+	store := sessionPageSources(r.Host, sessionPagePrefix+token+"/"+sessionPageStorePath)
+	serveSessionPageFile(w, r, relative, info, file, func(page []byte) []byte {
+		kept := s.sessionPageKept(grant)
+		if kept != "null" {
+			page = allowSessionPageStore(page, store)
+		}
+		return withSessionPageScripts(page, kept)
+	})
 }
 
 // serveSessionPageFile answers one file of a page: an HTML file with the page's scripts added, everything else as
 // it is, streamed. `disposition=attachment` (as for /session-file) saves the file's own bytes, named `filename`.
-// kept answers what the page's storage holds (sessionPageKept).
-func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative string, info os.FileInfo, file io.ReaderAt, kept func() string) {
+// serve makes an HTML file what is sent: its scripts added, with what its storage holds.
+func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative string, info os.FileInfo, file io.ReaderAt, serve func([]byte) []byte) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	attachment := r.URL.Query().Get("disposition") == "attachment"
 	if !attachment && isSessionPageReadWhole(relative) && info.Size() > maxSessionPageFileBytes {
@@ -302,7 +310,7 @@ func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative strin
 		// It carries the store, which changes while the file does not: never from a cache, and no date to
 		// answer "not modified" against.
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, info.Name(), time.Time{}, bytes.NewReader(withSessionPageScripts(page, kept())))
+		http.ServeContent(w, r, info.Name(), time.Time{}, bytes.NewReader(serve(page)))
 		return
 	}
 	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" && !attachment {
@@ -390,7 +398,7 @@ func sessionPageHTMLContentType(page []byte) string {
 // its own loads go only below its grant, to https and to data:/blob:.
 func setSessionPageHeaders(w http.ResponseWriter, host, grantPath string) {
 	header := w.Header()
-	scope := "http://" + host + grantPath + " https://" + host + grantPath
+	scope := sessionPageSources(host, grantPath)
 	header.Set("Content-Security-Policy", strings.Join([]string{
 		"sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads",
 		"default-src " + scope + " https: data: blob: 'unsafe-inline' 'unsafe-eval'",
@@ -403,6 +411,86 @@ func setSessionPageHeaders(w http.ResponseWriter, host, grantPath string) {
 	header.Set("Access-Control-Allow-Origin", "*")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
+}
+
+// sessionPageSources is a grant's path, or one below it, as a policy's sources, on the host the page was asked from.
+func sessionPageSources(host, path string) string {
+	return "http://" + host + path + " https://" + host + path
+}
+
+var (
+	// A policy the page sets for itself, and where its own content starts: a policy rules what comes after it, so one
+	// that means anything stands before the first script or the body. Nothing past there is touched (a script's text
+	// may hold a tag of its own).
+	sessionPagePolicy  = regexp.MustCompile(`(?is)<meta\b[^>]*?\bhttp-equiv\s*=\s*["']?content-security-policy["']?(?:[^>"']|"[^"]*"|'[^']*')*>`)
+	sessionPageContent = regexp.MustCompile(`(?is)(\bcontent\s*=\s*)(?:"([^"]*)"|'([^']*)')`)
+	sessionPageStarts  = regexp.MustCompile(`(?i)<(?:script|body)\b`)
+)
+
+// allowSessionPageStore adds the page's store to where a policy of the page's own lets it connect: a report that
+// shuts itself off (connect-src 'none', or a default-src that says as much) still keeps its reader's place. Only
+// that one address is added; the sandbox and the daemon's own policy stand as they were.
+func allowSessionPageStore(page []byte, sources string) []byte {
+	head := len(page)
+	if at := sessionPageStarts.FindIndex(page); at != nil {
+		head = at[0]
+	}
+	allowed := sessionPagePolicy.ReplaceAllFunc(page[:head], func(tag []byte) []byte {
+		return sessionPageContent.ReplaceAllFunc(tag, func(attribute []byte) []byte {
+			parts := sessionPageContent.FindSubmatch(attribute)
+			value := string(parts[2]) + string(parts[3])
+			policy, changed := allowConnect(html.UnescapeString(value), sources)
+			if !changed {
+				return attribute
+			}
+			return []byte(string(parts[1]) + `"` + html.EscapeString(policy) + `"`)
+		})
+	})
+	return append(allowed, page[head:]...)
+}
+
+// allowConnect adds sources to what a policy allows connect-src, which falls back to default-src; a policy that
+// says neither already allows them.
+func allowConnect(policy, sources string) (string, bool) {
+	directives := strings.Split(policy, ";")
+	connect, fallback := -1, -1
+	for i, directive := range directives {
+		fields := strings.Fields(directive)
+		if len(fields) == 0 {
+			continue
+		}
+		// A repeated directive is ignored by the browser: the first one rules.
+		switch strings.ToLower(fields[0]) {
+		case "connect-src":
+			if connect < 0 {
+				connect = i
+			}
+		case "default-src":
+			if fallback < 0 {
+				fallback = i
+			}
+		}
+	}
+	from := connect
+	if from < 0 {
+		from = fallback
+	}
+	if from < 0 {
+		return policy, false
+	}
+	allowed := []string{"connect-src"}
+	for _, source := range strings.Fields(directives[from])[1:] {
+		if !strings.EqualFold(source, "'none'") {
+			allowed = append(allowed, source)
+		}
+	}
+	added := " " + strings.Join(append(allowed, sources), " ")
+	if connect >= 0 {
+		directives[connect] = added
+	} else {
+		directives = append(directives, added)
+	}
+	return strings.Join(directives, ";"), true
 }
 
 // sessionPageRelativePath: the path below the page's folder, refused when any part is empty,

@@ -17,7 +17,7 @@ import {
   SESSION_FILE_NO_IDENTITY,
 } from "../../../core/files/presentation";
 import { getSessionFileMetadata, getSessionFileText } from "../../../core/files/requests";
-import { grantSessionPage, grantSessionPageForBrowser, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepsBack, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
+import { grantSessionPage, grantSessionPageForBrowser, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepper, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
 import {
   bindSessionFileRequestToGeneration,
   buildSessionFileBinarySource,
@@ -65,7 +65,7 @@ export const SESSION_FILE_STREAM_FAILED = "The file stream changed or could not 
 type Problem = { title: string; detail: string };
 
 /** Back's step inside a shown page (core/files/sessionPage.ts); the tests' web view runs no page and puts its own here. */
-export const pageBack = { take: sessionPageStepsBack };
+export const pageBack = { take: (view: WebViewRef, steps: ReturnType<typeof sessionPageStepper>) => steps.take(view) };
 
 /**
  * A file a Session showed, read from the current computer for that live Session:
@@ -232,13 +232,14 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
   // The iPhone's and the Mac's swipes are the web view's own (`HtmlPage`), and a browser's Back walks its frame itself.
   let pageView: WebViewRef | null = null;
   let stepping = false;
+  const steps = sessionPageStepper();
   const backIntoPage = () => platform.os === "android" && !!shownPage();
   const onPageBack = (close: () => void) => {
     if (stepping) return;
     const mine = epoch;
     if (!pageView) return close();
     stepping = true;
-    void pageBack.take(pageView).then((moved) => {
+    void pageBack.take(pageView, steps).then((moved) => {
       stepping = false;
       if (!moved && mine === epoch) close();
     });
@@ -350,7 +351,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
           <View class="mx-4 mb-4 flex-1 overflow-hidden rounded-(--radius-group) bg-card">{body()}</View>
         </View>}>
         <View class="flex-1 bg-white">
-          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
+          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} steps={steps} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
           <If when={status()}><View class="bg-background px-5 py-1"><Text testID="file-download-status" android={{ accessibilityLiveRegion: "polite" }} class="text-caption">{status()!}</Text></View></If>
         </View>
       </If>
@@ -358,7 +359,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         presentation="fullScreen" animation="fade" accessibilityLabel={title()} class="flex-1 bg-white" statusBar={{ hidden: true }}
         closeOnEscape={!backIntoPage()} onCancel={() => backIntoPage() && onPageBack(() => full.set(false))}>
         <View class="flex-1 bg-white">
-          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
+          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} steps={steps} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
           <View class="absolute right-3 flex-row gap-2" style={{ top: safeArea().top + 8 }}>
             <FullScreenAction testID="file-full-open-browser" label="Open in browser" icon="open-external" busy={opening()} onPress={() => void onOpenInBrowser()} />
             <FullScreenAction testID="file-full-screen-close" label="Exit full screen" icon="close" onPress={() => full.set(false)} />
@@ -439,7 +440,7 @@ function MarkdownBody(props: { text: SessionFileTextPreview; onLink: (href: stri
  * system browser; a browser's frame opens it in a tab itself. What the page keeps in localStorage the computer keeps
  * for the file (daemon/server/session_page_store.go).
  */
-function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: SessionPageFile) => void; onView: (view: WebViewRef) => void }) {
+function HtmlPage(props: { page: SessionPage; testID: string; steps: ReturnType<typeof sessionPageStepper>; onSave: (file: SessionPageFile) => void; onView: (view: WebViewRef) => void }) {
   let lastOpen = 0;
   const openOutside = (url: string | null) => {
     const now = Date.now();
@@ -464,6 +465,7 @@ function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: Ses
       incognito
       injectedJavaScript={SESSION_PAGE_LINKS_SCRIPT}
       onMessage={(e) => {
+        if (props.steps.hear(e.data)) return;
         const file = sessionPageDownload(e.data, props.page.url);
         if (file) props.onSave(file);
         else openOutside(sessionPageLinkToOpen(e.data));

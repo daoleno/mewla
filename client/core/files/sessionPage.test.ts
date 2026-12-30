@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepsBack, sessionPageUrl } from "./sessionPage";
+import { sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepper, sessionPageUrl } from "./sessionPage";
 
 describe("Session page", () => {
   test("its URL is the grant's path on the computer as this client reaches it", () => {
@@ -87,7 +87,7 @@ describe("a page's download link", () => {
 });
 
 describe("Back inside a page", () => {
-  /** Runs the script the web view runs, in a stand-in window `depth` steps into its history. */
+  /** A web view whose page is `depth` steps into its history: it runs what is injected, in a stand-in window. */
   function page(depth: number, length = depth + 1) {
     const listeners = new Map<string, Set<() => void>>();
     const history = {
@@ -100,27 +100,28 @@ describe("Back inside a page", () => {
     };
     const add = (name: string, listener: () => void) => void (listeners.get(name) ?? listeners.set(name, new Set()).get(name)!).add(listener);
     const remove = (name: string, listener: () => void) => void listeners.get(name)?.delete(listener);
-    return {
-      depth: () => depth,
-      evaluate: async (script: string) => ({ value: await new Function("history", "addEventListener", "removeEventListener", `return ${script}`)(history, add, remove) }),
-    };
+    const steps = sessionPageStepper();
+    const window = { nsh: { postMessage: (data: string) => void steps.hear(data) } };
+    const web = { injectJavaScript: (script: string) => void new Function("window", "history", "addEventListener", "removeEventListener", script)(window, history, add, remove) };
+    return { depth: () => depth, take: () => steps.take(web) };
   }
 
   test("takes a step while the page has one, then none", async () => {
     const web = page(2);
-    expect(await sessionPageStepsBack(web)).toBe(true);
-    expect(await sessionPageStepsBack(web)).toBe(true);
+    expect(await web.take()).toBe(true);
+    expect(await web.take()).toBe(true);
     expect(web.depth()).toBe(0);
-    expect(await sessionPageStepsBack(web)).toBe(false);
+    expect(await web.take()).toBe(false);
   });
 
   test("a page with no history is not asked to go anywhere", async () => {
-    expect(await sessionPageStepsBack(page(0))).toBe(false);
+    expect(await page(0).take()).toBe(false);
   });
 
-  test("a page that went away as it answered had gone back; one that cannot answer lets Back close it", async () => {
-    const fails = (code: string) => ({ evaluate: async () => Promise.reject(Object.assign(new Error(code), { code })) });
-    expect(await sessionPageStepsBack(fails("ERR_NSH_WEBVIEW_ABORTED"))).toBe(true);
-    expect(await sessionPageStepsBack(fails("ETIMEDOUT"))).toBe(false);
+  test("a page that does not answer lets Back close it, and only an answer is taken for one", async () => {
+    const steps = sessionPageStepper(1);
+    expect(await steps.take({ injectJavaScript: () => {} })).toBe(false);
+    for (const data of ["{", "null", '{"open":"https://x"}', '{"back":1}']) expect(steps.hear(data)).toBe(false);
+    expect(steps.hear('{"back":true}')).toBe(true);
   });
 });

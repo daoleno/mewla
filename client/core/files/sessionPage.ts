@@ -57,11 +57,13 @@ export function sessionPageOrigin(url: string): string | null {
 
 /**
  * Run in the page when Back is pressed on a phone or in the full-screen view: one step back in the page's own history,
- * answered true, or false when it had none to take. No page can ask whether it can go back (a sandboxed one has no
- * Navigation API), so it goes back and listens for having moved: a step within the document fires at once, one to
- * another document first fires `beforeunload`.
+ * answered by a message, `{back: true}`, or `{back: false}` when it had none to take. No page can ask whether it can
+ * go back (a sandboxed one has no Navigation API), so it goes back and listens for having moved: a step within the
+ * document fires at once, one to another document first fires `beforeunload`. Injected and answered by message, not
+ * the web view's `evaluate`: that one uses `eval`, which a page's own policy may refuse.
  */
-export const SESSION_PAGE_BACK_SCRIPT = `new Promise(function (answer) {
+export const SESSION_PAGE_BACK_SCRIPT = `(function () {
+  function answer(moved) { window.nsh.postMessage(JSON.stringify({ back: moved })); }
   if (history.length < 2) return answer(false);
   var moves = ["popstate", "hashchange", "beforeunload", "pagehide"];
   var timer = setTimeout(done, 400, false);
@@ -73,19 +75,39 @@ export const SESSION_PAGE_BACK_SCRIPT = `new Promise(function (answer) {
   function yes() { done(true); }
   moves.forEach(function (name) { addEventListener(name, yes, true); });
   history.back();
-})`;
+})()`;
 
 /**
- * Takes Back's step in the page `web` shows. False: there was none (or the page cannot answer), and Back goes on to
- * close the file.
+ * Takes Back's steps in a shown page. `take` answers false when there was none (or the page does not answer), and Back
+ * goes on to close the file. `hear` is given the page's messages and says which were its answers.
  */
-export async function sessionPageStepsBack(web: { evaluate: (script: string, options?: { timeout?: number }) => Promise<{ value: unknown }> }): Promise<boolean> {
-  try {
-    return (await web.evaluate(SESSION_PAGE_BACK_SCRIPT, { timeout: 2000 })).value === true;
-  } catch (error) {
-    // The document went away before it answered: it had somewhere to go back to.
-    return (error as { code?: unknown } | null)?.code === "ERR_NSH_WEBVIEW_ABORTED";
-  }
+export function sessionPageStepper(wait = 2000) {
+  let answered: ((moved: boolean) => void) | null = null;
+  return {
+    take(web: { injectJavaScript: (script: string) => void }): Promise<boolean> {
+      return new Promise((resolve) => {
+        const done = (moved: boolean) => {
+          clearTimeout(timer);
+          answered = null;
+          resolve(moved);
+        };
+        const timer = setTimeout(done, wait, false);
+        answered = done;
+        web.injectJavaScript(SESSION_PAGE_BACK_SCRIPT);
+      });
+    },
+    hear(data: string): boolean {
+      let moved: unknown;
+      try {
+        moved = (JSON.parse(data) as { back?: unknown } | null)?.back;
+      } catch {
+        return false;
+      }
+      if (typeof moved !== "boolean") return false;
+      answered?.(moved);
+      return true;
+    },
+  };
 }
 
 /** Asks the computer for the page's grant (device-signed) and returns its URL. */

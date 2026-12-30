@@ -212,3 +212,30 @@ func TestSessionPageStoresAreDroppedByAgeThenSize(t *testing.T) {
 		t.Fatalf("left %q", left)
 	}
 }
+
+// A page with a policy of its own (a report that connects nowhere) reaches its store and nothing else new.
+func TestSessionPageOwnPolicyStillReachesItsStore(t *testing.T) {
+	const store = "http://h/session-page/t/.mewla-store https://h/session-page/t/.mewla-store"
+	for _, c := range []struct{ page, served string }{
+		{
+			`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'"><script>x</script>`,
+			`<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;unsafe-inline&#39;; connect-src ` + store + `"><script>x</script>`,
+		},
+		{
+			`<META content='default-src data:' http-equiv=content-security-policy>`,
+			`<META content="default-src data:; connect-src data: ` + store + `" http-equiv=content-security-policy>`,
+		},
+		{
+			`<meta http-equiv="content-security-policy" content="default-src &#39;none&#39;">`,
+			`<meta http-equiv="content-security-policy" content="default-src &#39;none&#39;; connect-src ` + store + `">`,
+		},
+		// Nothing to add: no policy, one that does not say where it connects, or a text inside a script.
+		{`<p>plain`, `<p>plain`},
+		{`<meta http-equiv="content-security-policy" content="img-src data:">`, `<meta http-equiv="content-security-policy" content="img-src data:">`},
+		{`<script>a='<meta http-equiv="content-security-policy" content="connect-src \'none\'">'</script>`, `<script>a='<meta http-equiv="content-security-policy" content="connect-src \'none\'">'</script>`},
+	} {
+		if got := string(allowSessionPageStore([]byte(c.page), store)); got != c.served {
+			t.Fatalf("%q\nserved as %q\nwant      %q", c.page, got, c.served)
+		}
+	}
+}

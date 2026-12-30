@@ -46,7 +46,9 @@ addresses. It can still send its folder's files to the web: open pages only
 from agents you trust with them. What it keeps in `localStorage` is not given
 to that origin: the computer holds it for the file and writes it into the page
 as it serves it, so a page reaches only the store of the file you opened, and
-may add to it for seven days after its link lapsed. **Open in browser** opens that same link at
+may add to it for seven days after its link lapsed. A page with a
+Content-Security-Policy of its own gets that one address added to it, so a
+report that connects nowhere still keeps your place. **Open in browser** opens that same link at
 your computer itself; over Mewla Relay it is encrypted up to your computer. A
 phone takes the computer's https name first. One with none is reached at the
 plain address you paired, unencrypted on a home network, where whoever reads
