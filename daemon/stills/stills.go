@@ -82,6 +82,24 @@ type Span struct {
 	// First and Last are Unix milliseconds.
 	First int64 `json:"first"`
 	Last  int64 `json:"last"`
+	// Starts are when it began to use its screen, each after a rest of apart or
+	// more, the latest maxStarts of them.
+	Starts []int64 `json:"starts"`
+}
+
+const (
+	apart     = 3 * time.Minute
+	maxStarts = 8
+)
+
+func starts(times []int64) []int64 {
+	var out []int64
+	for i, t := range times {
+		if i == 0 || t-times[i-1] >= apart.Milliseconds() {
+			out = append(out, t)
+		}
+	}
+	return out[max(0, len(out)-maxStarts):]
 }
 
 // Book is the pictures and steps of every Worker on this computer.
@@ -256,8 +274,9 @@ func (b *Book) write(worker string, still Still) error {
 	b.mu.Lock()
 	times := append(b.kept[worker], at)
 	var drop []int64
-	// The one before this goes when it is close to the one before it.
-	if n := len(times); n >= 3 && times[n-2]-times[n-3] < spaced.Milliseconds() {
+	// The one before this goes when it is close to the one before it, and this one is close to that:
+	// the last of a while of use stays.
+	if n := len(times); n >= 3 && times[n-2]-times[n-3] < spaced.Milliseconds() && at-times[n-2] < spaced.Milliseconds() {
 		drop = append(drop, times[n-2])
 		times = slices.Delete(times, n-2, n-1)
 	}
@@ -340,7 +359,7 @@ func (b *Book) spansLocked() []Span {
 	out := make([]Span, 0, len(b.kept))
 	for worker, times := range b.kept {
 		if len(times) > 0 {
-			out = append(out, Span{ID: worker, Work: b.works[worker].id, First: times[0], Last: times[len(times)-1]})
+			out = append(out, Span{ID: worker, Work: b.works[worker].id, First: times[0], Last: times[len(times)-1], Starts: starts(times)})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

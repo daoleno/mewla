@@ -8,6 +8,7 @@ import { screenFailureText } from "./screenFailure";
 import { parseStreamStats, type ScreenStreamStats } from "./screenStream";
 import { parseReflow, type StageReflow } from "./stage";
 import { offerIsTheComputers, signAnswer } from "./screenIdentity";
+import { parseKept, type KeptPictures, type ScreenStep } from "./still";
 import { isSignal, type ScreenSignal } from "./screenViewerProtocol";
 
 /**
@@ -160,6 +161,10 @@ export interface AgentDisplay {
   page?: string;
   /** The person brought the window onto the computer's own screen (`frontDisplay`), until they put it back (`backDisplay`). */
   front?: boolean;
+  /** What the agent does on it now, or did last (still.ts). */
+  step?: ScreenStep;
+  /** The Work its agent does. */
+  work?: string;
 }
 
 export interface DisplayList {
@@ -170,6 +175,10 @@ export interface DisplayList {
   reason?: string;
   /** An agent's window can be brought onto this computer's own screen, in front (a Mac's agent windows). */
   canFront?: boolean;
+  /** The computer gives small pictures of its agents' screens (still.ts); an older one does not. */
+  pictures?: boolean;
+  /** Whose screens have a kept picture. */
+  kept?: KeptPictures[];
 }
 
 async function displayRequest(server: StoredServer, body?: object): Promise<Record<string, unknown>> {
@@ -188,6 +197,8 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
     available: result.available !== false,
     reason: typeof result.reason === "string" ? result.reason : "",
     canFront: result.front === true,
+    pictures: result.pictures === true,
+    kept: parseKept(result.kept),
   };
 }
 

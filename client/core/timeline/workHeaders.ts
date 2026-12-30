@@ -37,6 +37,15 @@ export function mayNameWork(markdown: string): boolean {
   return markdown.includes(PREFIX);
 }
 
+/** A line that opens with a Work's link, as `markWorkHeaders` reads it: emphasis or a list's mark before it fine. */
+const HEADS = /^[\s>*_#-]*\[[^\]\n]*\]\(<?mewla:\/\/brain\/work\/([^)>\s]+)/gm;
+
+/** The Works a reply heads a part with, read from its Markdown: which replies a Work's pictures may stand in. */
+export function headedWorks(markdown: string): string[] {
+  const ids = [...markdown.matchAll(HEADS)].map((match) => workLinkId(PREFIX + match[1]!)).filter((id): id is string => id !== null);
+  return [...new Set(ids)];
+}
+
 /** Text around the link that says nothing: blanks and the colon or dash that end a heading. */
 const QUIET = /^[\s:：—–\-·]*$/;
 

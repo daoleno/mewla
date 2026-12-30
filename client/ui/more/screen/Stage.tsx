@@ -6,7 +6,7 @@ import { backDisplay, closeLeftPage, frontDisplay, haltDisplay, listDisplays, re
 import { hostLabel, pickStageAgent, stageAgents, type StageAgent } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { workers } from "../../session";
-import { agentDisplays } from "../../screenfloat/agentDisplays";
+import { heardDisplays } from "../../screenfloat/agentDisplays";
 import { EmptyState, Notice, Spinner } from "../../kit/kit";
 import { Icon } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
@@ -105,7 +105,7 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       if (gone || untracked(opts.server)?.id !== server.id) return;
       displays.set(list.displays);
       // The same list the floating screen and the Work cards read: one model of the computer's displays.
-      agentDisplays.set(list.displays);
+      heardDisplays(list);
       reason.set(list.reason ?? "");
       canFront.set(!!list.canFront);
       issue.set(null);

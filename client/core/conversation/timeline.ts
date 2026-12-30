@@ -9,6 +9,7 @@ import {
   PROVIDER_ACTIVITY_ITEM_PREFIX,
 } from "../timeline/model";
 import { projectTimeline, type TimelineProjectionCache } from "../timeline/projectTimeline";
+import { withScreenRows } from "../timeline/screenRows";
 import { timelineItemsSemanticEqual } from "../timeline/timelineItemsSemanticEqual";
 import type { BrainCurrentWork, TimelineItem } from "../timeline/types";
 import type { CodexConversationEvent } from "./conversation";
@@ -22,6 +23,8 @@ export type ChatTimelineOptions = {
   onWorkEvent?: (event: BrainWorkResultEvent, canOpenSession: boolean) => void;
   openSessionIds?: ReadonlySet<string>;
   currentWork?: readonly BrainCurrentWork[];
+  /** A Session's: a turn that used the agent's screen shows it (screenRows.ts). */
+  screens?: boolean;
 };
 
 const NO_EVENTS: CodexConversationEvent[] = [];
@@ -64,6 +67,7 @@ export function createChatTimeline(_kind: "brain" | "session") {
     // Brain on a Work's event: the header's state control says so, not the chat.
     const activity = state.conversation?.activity?.aside && !state.pendingUserMessages.length ? undefined : state.conversation?.activity;
     items = fold(items, { running: activity?.status === "running" });
+    if (options.screens) items = withScreenRows(items);
     if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, activity);
     items = mergePendingUserMessagesIntoTimeline(items, state.pendingUserMessages, options.onPendingAction);
 

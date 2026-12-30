@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -192,6 +193,15 @@ func TestOlderPicturesAreThinnedAndOldWorkersForgotten(t *testing.T) {
 	files, _ := os.ReadDir(filepath.Join(dir, "mh-1"))
 	if len(files) != len(times) {
 		t.Fatalf("%d files for %d pictures", len(files), len(times))
+	}
+	// Used again after a rest: another start, and the last picture of the time before stays.
+	before := at.UnixMilli()
+	at = at.Add(5 * time.Minute)
+	if err := b.write("mh-1", Still{JPEG: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if kept := b.Kept(); len(kept[0].Starts) != 2 || kept[0].Starts[0] != start.UnixMilli() || kept[0].Starts[1] != at.UnixMilli() || !slices.Contains(b.kept["mh-1"], before) {
+		t.Fatalf("kept %+v", kept)
 	}
 	at = at.Add(maxAge + time.Hour)
 	if err := b.write("mh-2", Still{JPEG: []byte("x")}); err != nil {

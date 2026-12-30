@@ -586,7 +586,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
         // back) it opens where the person had read back to, or at its end. It opens on its own thread's rows: the
         // thread shown changes a moment before its chat does, and opened on the other thread's rows it stayed short
         // of its end when its own came in (FAILURES: ThreadStability's past thread, CI 11-16).
-        <ChatTimeline testID="brain-chat" items={() => threadRows(threadId())} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} under={props.under} away={props.away} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
+        <ChatTimeline testID="brain-chat" screens={{ thread: "brain", works: () => (routedBrainThread() ? "past" : "now") }} items={() => threadRows(threadId())} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} under={props.under} away={props.away} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
           empty={() => (
             // SPEC §16.4: nothing under 150 ms, the bottom-held placeholder, the slow line at 3 s, Try again at
             // 15 s; "What should Brain do?" only after a read that succeeded.

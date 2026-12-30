@@ -1,0 +1,181 @@
+import { cleanup, computed, createAnimatedValue, effect, Image, PanResponder, platform, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
+import { Button, MenuItem } from "nsh/base";
+import { BackHandler } from "nsh/mobile";
+import { motion } from "../../core/motion/tokens";
+import { screenActs, siteName, stepWords } from "../../core/screen/still";
+import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
+import { Icon } from "../kit/Icon";
+import { curve } from "../kit/moves";
+import { needsSoftKeyboard } from "../more/screen/RemoteView";
+import { createStage, StageBody, StageMenu, type Stage } from "../more/screen/Stage";
+import { ZoomImage } from "../more/files/FilePreview";
+import { agentDisplays, displayOfWorker } from "../screenfloat/agentDisplays";
+import { current, workers } from "../session";
+import { agentView, agentViewUp, type AgentViewRequest } from "./open";
+
+/** The bar: close, who and what, and ⋯. */
+const BAR = 56;
+/** The card's picture is cut to this shape (chat/ScreenPicture.tsx). */
+const CARD_SHAPE = 16 / 10;
+/** The live picture may be laid out for this view a moment after it comes: the still waits for that, this long at most. */
+const LAID_OUT_MS = 1_600;
+/** Pulled down this far, or flicked, it closes. */
+const PULL = 110;
+const FLICK = 0.6;
+const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent active:bg-accent focus:bg-accent disabled:opacity-40";
+
+/** The one full view over the app (Shell.tsx): the chat under it stays as it is, so closing is back in its place at once. */
+export function AgentViewHost() {
+  return <>{((run) => untracked(() => (run ? <AgentView request={agentView()!} /> : null)))(agentView()?.run ?? 0)}</>;
+}
+
+function AgentView(props: { request: AgentViewRequest }) {
+  const { worker, title, live, still, from } = props.request;
+  const server = untracked(current)?.id;
+  const stage = createStage({ server: current, active: () => live, focus: worker });
+  // 0: the card's picture in the chat; 1: the whole view.
+  const open = createAnimatedValue(0);
+  const pull = createAnimatedValue(0);
+  const leaving = signal(false);
+  const top = () => safeArea().top + BAR;
+  const width = () => windowSize().width;
+  const home = signal(from);
+
+  /** The live picture is there, in this view's shape (or it will not be: what the stage says then is shown). */
+  const ready = signal(false);
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const session = stage.session();
+    const phase = session?.phase();
+    const laidOut = session?.reflow().on;
+    const none = stage.displays() !== null && !stage.current();
+    untracked(() => {
+      if (!live || ready()) return;
+      if (none || stage.issue() || phase === "lost" || session?.locked()) return ready.set(true);
+      if (phase !== "live") return;
+      if (laidOut) return ready.set(true);
+      patience ??= setTimeout(() => ready.set(true), LAID_OUT_MS);
+    });
+  });
+  cleanup(() => clearTimeout(patience));
+
+  const go = (to: 0 | 1) => {
+    if (untracked(reduceMotion)) return open.timing(to, { duration: motion.dur.fast, easing: "linear" });
+    return open.timing(to, { duration: to ? motion.dur.move : motion.dur.base + 40, easing: curve(to ? "enter" : "move") });
+  };
+  void go(1).then(({ finished }) => finished && !untracked(leaving) && agentViewUp.set(true));
+  const close = async () => {
+    if (untracked(leaving)) return;
+    leaving.set(true);
+    stage.setTyping(false);
+    home.set(await props.request.place().catch(() => null));
+    agentViewUp.set(false);
+    await go(0);
+    if (untracked(agentView)?.run === props.request.run) agentView.set(null);
+  };
+  cleanup(() => agentViewUp.set(false));
+  // Another computer: this one's view goes with it.
+  effect(() => {
+    if (current()?.id !== server) untracked(() => agentView.set(null));
+  });
+  if (platform.os !== "web") cleanup(BackHandler.on("press", () => { void close(); return true; }));
+
+  const drag = PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
+    onPanResponderMove: (_e, g) => pull.set(Math.max(0, g.dy)),
+    onPanResponderRelease: (_e, g) => {
+      if (g.dy > PULL || (g.dy > 24 && g.vy > FLICK)) {
+        void pull.timing(0, { duration: motion.dur.base, easing: curve("move") });
+        void close();
+      } else void pull.spring(0, motion.spring);
+    },
+    onPanResponderTerminate: () => void pull.spring(0, motion.spring),
+  });
+
+  // The picture goes from the card's place to the top of the view, both as wide as they are: one scale, one move.
+  const flat = computed(() => reduceMotion() || !home());
+  const scale = () => (flat() ? 1 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.width / width(), 1] }));
+  const x = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.x, 0] }));
+  const y = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.y - top(), 0] }));
+  const early = open.interpolate({ inputRange: [0, 0.45], outputRange: [0, 1], extrapolate: "clamp" });
+  const late = open.interpolate({ inputRange: [0.35, 1], outputRange: [0, 1], extrapolate: "clamp" });
+  // Grown out of a card that stays where it is, the picture is whole from the first frame; with no card, it fades.
+  const shows = () => (flat() || leaving() ? open.interpolate({ inputRange: [0, leaving() && !flat() ? 0.25 : 1], outputRange: [0, 1], extrapolate: "clamp" }) : 1);
+
+  return (
+    <View testID="agent-view" class="absolute inset-0" style={{ zIndex: 40, pointerEvents: leaving() ? "none" : "auto" }} role="dialog" accessibilityLabel={title}>
+      <View class="absolute inset-0 bg-background" style={{ opacity: early }} onPress={() => {}} accessibilityElementsHidden />
+      <View class="absolute bottom-0 left-0 right-0 overflow-hidden" style={{ top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
+        <View class="absolute inset-0" style={{ opacity: early, backgroundColor: still?.edge ?? undefined }} />
+        <If when={live}>
+          <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() ? 1 : 0 }}>
+            <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
+          </View>
+        </If>
+        <If when={still}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} over={() => live && ready()} zoom={!live} rest={early} />}</If>
+      </View>
+      <View class="absolute left-0 right-0 top-0" style={{ opacity: late, transform: [{ translateY: pull }] }} {...drag.panHandlers}>
+        <Bar stage={stage} title={title} live={live} worker={worker} onClose={() => void close()} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The card's picture, at the view's width and from its top, until the live one is there. Its first part has the card's
+ * own shape, so the first frame is the card; what the card cut off comes as it grows.
+ */
+function Cover(props: { src: string; shape: number; width: () => number; over: () => boolean; zoom: boolean; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
+  const height = () => props.width() / props.shape;
+  const cut = () => Math.min(height(), props.width() / CARD_SHAPE);
+  const image = () => <Image src={props.src} fadeDuration={0} accessibilityElementsHidden style={{ width: props.width(), height: height() }} />;
+  return (
+    <If when={!props.zoom} else={<View class="absolute inset-0"><ZoomImage testID="agent-view-last" src={props.src} name="The last picture" onFail={() => {}} /></View>}>
+      <View testID="agent-view-still" class="absolute inset-0" style={{ opacity: props.over() ? 0 : 1, pointerEvents: "none", transitionProperty: "opacity", transitionDuration: motion.dur.base }}>
+        <If when={height() > cut() + 1}><View class="absolute left-0 top-0" style={{ opacity: props.rest }}>{image()}</View></If>
+        <View class="absolute left-0 top-0 overflow-hidden" style={{ width: props.width(), height: cut() }}>{image()}</View>
+      </View>
+    </If>
+  );
+}
+
+function Bar(props: { stage: Stage; title: string; live: boolean; worker: string; onClose: () => void }) {
+  const stage = props.stage;
+  const agent = () => stage.current();
+  const display = () => displayOfWorker(agentDisplays(), agent()?.id ?? props.worker);
+  /** Another agent's screen was picked in the switcher: it is called what it is. */
+  const name = () => (agent() && agent()!.id !== props.worker ? agent()!.name : props.title);
+  const site = () => siteName(stage.host() || display()?.page);
+  const said = () => {
+    if (!props.live) return "Done";
+    if (agent()?.stopped) return ["Stopped", site()].filter(Boolean).join(" · ");
+    const found = workers().find((w) => w.id === (agent()?.id ?? props.worker));
+    const acts = screenActs(display(), Boolean(found) && isWorkerActivelyRunning(found!.status));
+    const words = acts ? stepWords(display()?.step, name()) : "";
+    return [words, words.includes(site()) ? "" : site()].filter(Boolean).join(" · ") || "Its screen";
+  };
+  const round = "size-11 items-center justify-center rounded-full bg-card shadow-[0_1px_3px_rgb(19_20_22_/_0.1)] active:opacity-70";
+  const several = () => stage.agents().length > 1;
+  return (
+    <View class="flex-row items-center justify-between gap-2 px-3" style={{ paddingTop: safeArea().top, height: safeArea().top + BAR }}>
+      <Button testID="agent-view-close" accessibilityLabel="Close" onPress={props.onClose} class={round}><Icon name="close" size={20} tone="ink" /></Button>
+      <View class="min-w-0 shrink flex-row">
+        <Button testID="agent-view-title" accessibilityLabel={`${name()}, ${said()}${several() ? ", switch agent" : ""}`} disabled={!several()} onPress={() => stage.setSwitcher(true)}
+          class="h-11 min-w-0 shrink items-center justify-center rounded-full bg-card px-5 shadow-[0_1px_3px_rgb(19_20_22_/_0.1)] active:opacity-70 disabled:opacity-100">
+          <Text class="text-sub font-semibold leading-[18px] text-foreground line-clamp-1">{name()}</Text>
+          <Text testID="agent-view-says" class="text-caption leading-4 text-muted-foreground line-clamp-1">{said()}</Text>
+        </Button>
+      </View>
+      <If when={props.live && agent()} else={<View class="size-11" />}>
+        <StageMenu stage={stage} serverName={current()?.name} hasMenuItems={() => true} trigger={<View testID="agent-view-more" role="button" accessibilityLabel="More" class={round}><Icon name="more-horizontal" size={20} tone="ink" /></View>}
+          menuItems={<>
+            <If when={agent()?.handoff} else={<If when={agent()?.stopped} else={<MenuItem testID="agent-view-stop" disabled={stage.busy()} onSelect={stage.stop} class={ITEM}><Text class="text-body text-seal">{`Stop ${agent()?.name ?? ""}`}</Text></MenuItem>}>
+              <MenuItem testID="agent-view-resume" disabled={stage.busy()} onSelect={stage.resume} class={ITEM}><Text class="text-body">{`Resume ${agent()?.name ?? ""}`}</Text></MenuItem></If>}>
+              <MenuItem testID="agent-view-done" disabled={stage.busy()} onSelect={stage.close} class={ITEM}><Text class="text-body">Close this page</Text></MenuItem>
+            </If>
+            <If when={needsSoftKeyboard()}><MenuItem testID="agent-view-keyboard" disabled={!stage.live()} onSelect={() => stage.setTyping(true)} class={ITEM}><Text class="text-body">Keyboard</Text></MenuItem></If>
+          </>} />
+      </If>
+    </View>
+  );
+}
