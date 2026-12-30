@@ -18,9 +18,9 @@ export const SHAPES = { tall: 2 / 3, wide: 2.2 } as const;
 /**
  * A good wide picture across two columns, with its title large: the first of a day, then after every so many cards, where two columns
  * end about level. One of the next few cards may come first for it. `level`: how far apart the two may end, more for each card it
- * waits; the cards over it take up the rest.
+ * waits; the cards over it take up the rest. `near`: a plain drawing stands so only when none of so many next cards has a photograph.
  */
-export const SPREAD = { from: 1.45, to: 2.4, pixels: 800, every: 5, ahead: 4, level: { from: 30, each: 6, to: 60 }, late: 260 } as const;
+export const SPREAD = { from: 1.45, to: 2.4, pixels: 800, every: 5, ahead: 4, near: 8, level: { from: 30, each: 6, to: 60 }, late: 260 } as const;
 /** The words' sizes and lines: the classes in ui/feed/Tile.tsx draw them so. */
 export const WORDS = {
   title: { size: 15, line: 21, pad: 10, over: 8, under: 10 },
@@ -159,6 +159,9 @@ function carries(row: FeedRow): boolean {
   return face !== null && face.width >= SPREAD.pixels && shape >= SPREAD.from && shape <= SPREAD.to;
 }
 
+/** A drawing, a chart or a logo on one colour: large, it has little more to show. */
+const plain = (row: FeedRow): boolean => row.kind === "card" && feedFace(row.card)?.look?.plain === true;
+
 /** Where a card goes: its column, the first of two for one that stands across them. */
 type Seat = { row: FeedRow; column: number; room: Room };
 
@@ -210,7 +213,10 @@ function seatsOf(rows: readonly FeedRow[], columns: number, wide: number, scale:
   };
   while (left.length) {
     const due = columns > 1 && since >= SPREAD.every;
-    const wider = due && left.length > 1 ? near(SPREAD.ahead).findIndex(carries) : -1;
+    // A photograph rather than a plain drawing: that one only with no photograph a little further on.
+    const few = due && left.length > 1 ? near(SPREAD.ahead) : [];
+    const photograph = few.findIndex((row) => carries(row) && !plain(row));
+    const wider = photograph < 0 && !left.slice(0, SPREAD.near).some((row) => carries(row) && !plain(row)) ? few.findIndex(carries) : photograph;
     if (wider >= 0) {
       const low = Math.min(...ends);
       const pair = ends.slice(1).map((end, column) => ({ column, top: Math.max(end, ends[column]!), off: Math.abs(end - ends[column]!) }))

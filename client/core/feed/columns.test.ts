@@ -88,6 +88,16 @@ describe("the Feed's columns", () => {
     expect([feedLayout([block("a", [good("a")])], 390), feedLayout([block("a", cards.filter((one) => one.pictures[0]?.width !== 1200))], 390), feedLayout([block("a", cards)], 390, 2)].some((layout) => layout.tiles.some((one) => one.spread))).toBe(false);
   });
 
+  test("a photograph is chosen for it before a plain drawing or a logo, which has the place when there is no other near", () => {
+    const drawing = (id: string) => card(id, { pictures: [picture(1200, 675, look({ plain: true }))] });
+    const small = (id: string) => card(id, { pictures: [picture(640, 420)] });
+    const across = (cards: FeedCard[]) => feedLayout([block("a", cards)], 390).tiles.filter((one) => one.spread).map((one) => one.id);
+    expect(across([drawing("d"), small("s1"), good("g"), small("s2")])).toEqual(["g"]);
+    expect(across([drawing("d"), small("s1"), small("s2"), small("s3")])).toEqual(["d"]);
+    // One comes a little later: it waits for that.
+    expect(across([drawing("d"), small("s1"), small("s2"), small("s3"), small("s4"), good("g"), small("s5"), small("s6")])).not.toContain("d");
+  });
+
   test("the lines a system draws move no card to another column", () => {
     const cards = Array.from({ length: 40 }, (_, i) => (i % 3 === 0 ? good(`g${i}`) : card(`g${i}`, i % 7 === 1 ? {} : { pictures: [picture(640, 420)] })));
     const counted = feedLayout([block("a", cards)], 390);

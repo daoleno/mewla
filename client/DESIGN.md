@@ -482,7 +482,8 @@ screen at rest, no setting and no words that explain.
   size, so very large text has one), 5 between them and at the sides. A day's cards stand under its name, across all columns, and
   every card in the column that is shortest there. Only covers of words stand apart: one takes the next column, or lets up to three
   pictures go first, rather than stand under or beside another. **A good wide picture stands across two columns** with its title at 19
-  semibold (owner 12-30): the first of a day, then one after every five cards or a few more, never two in a row (`SPREAD`). The two columns end level at
+  semibold (owner 12-30): the first of a day, then one after every five cards or a few more, never two in a row (`SPREAD`). It is
+  a photograph while there is one near, not a plain drawing or a logo. The two columns end level at
   it: one of the next few cards goes first where that makes them so, and what is still missing the cards over it share out. `core/feed/columns.ts` gives each its exact
   place before anything is drawn: the picture's size comes with the card, the words are counted into lines. Nothing moves while
   pictures load, a turned phone finds the card that was on top, and what comes meanwhile waits behind "3 new"; a round that came while
@@ -496,7 +497,7 @@ screen at rest, no setting and no words that explain.
   otherwise the drawn title says so and the column makes room. The cover is a picture in its own shape, whole (owner 12-30: four of five are wide, and cut they looked
   strange). Only one more upright than 2:3 loses something above and below, around what matters in it, which the computer saw in its pixels
   (`daemon/feed/look.go`, no model); one wider than 2.2 stands on its own ground, and a page of text or a bare mark is no
-  cover. Video, saved and talked about are small marks in the cover's corner. Read before the page was opened, the title is a shade
+  cover. No two cards of a day show the same picture, or a cut from it (`daemon/feed/same.go`): one shows another of its own, else its words. Video, saved and talked about are small marks in the cover's corner. Read before the page was opened, the title is a shade
   softer and nothing else changes. Asked for less like, it keeps its place and size, with Undo.
   **Without a picture the cover is words** (`ui/feed/Cover.tsx`, `core/feed/cover.ts`): a hook of two to four short lines that the round
   writes with the card, one word stressed, one emoji. Five designs (paper, tint, poster, ruled paper, one large word) in the
