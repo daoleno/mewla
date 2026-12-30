@@ -39,6 +39,8 @@ export function CardPage(props: { id: string; back: () => void; onTop: () => boo
   const at = () => feed()?.rounds.find((round) => round.cards.some((one) => one.id === props.id))?.madeAt ?? "";
   const under = signal(0);
   const high = signal(0);
+  /** What of it is left above the keyboard: the words end there. */
+  const clear = signal(0);
   const wide = signal(0);
   const viewing = signal<string | null>(null);
   const pictures = () => (card()?.pictures ?? []).map(({ path }, index, all) => ({ key: path, src: path, alt: all.length > 1 ? `Picture ${index + 1}` : "Picture" }));
@@ -124,7 +126,7 @@ export function CardPage(props: { id: string; back: () => void; onTop: () => boo
       rail={can().map(({ id, icon, label, run }) => ({ id: `feed-${id}`, icon, label, onPress: run }))}>
       <View class="flex-1 bg-background" onLayout={({ bounds }) => { high.set(bounds.size.height); wide.set(bounds.size.width); }}>
         <If when={card()} else={<EmptyState testID="feed-gone" icon="reader" title={feed() ? "This card is gone" : "Reading the feed"} busy={!feed()} />}>
-          <Scroll testID="feed-card-page" class="flex-1" keyboardShouldPersistTaps="handled" ref={(node) => { page = node ?? undefined; }} onScroll={({ offset }) => { y = offset.y; }} scrollEventThrottle={32} onScrollDragStart={() => { clearTimeout(bringing); asked.set(false); }}
+          <Scroll testID="feed-card-page" class="flex-1" onLayout={({ bounds }) => clear.set(bounds.size.height)} keyboardShouldPersistTaps="handled" ref={(node) => { page = node ?? undefined; }} onScroll={({ offset }) => { y = offset.y; }} scrollEventThrottle={32} onScrollDragStart={() => { clearTimeout(bringing); asked.set(false); }}
             contentStyle={{ paddingTop: capsuleScrollTop(), paddingBottom: 24 + Math.max(under(), bottomBarInset()) }}>
             <Gallery card={() => card()!} room={() => wide() || windowSize().width} most={() => (high() || windowSize().height) * GALLERY_MOST} onPicture={(path) => viewing.set(path)} />
             <View class="gap-2 px-4 pt-4">
@@ -138,10 +140,10 @@ export function CardPage(props: { id: string; back: () => void; onTop: () => boo
           </Scroll>
         </If>
         <PictureViewer pictures={pictures} open={viewing} load={feedPicture} />
-        <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + Math.max(under(), bottomBarInset()), pointerEvents: "box-none" }}>
+        <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + Math.max(high() - clear(), 0) + Math.max(under(), bottomBarInset()), pointerEvents: "box-none" }}>
           <Toast testID="feed-toast" text={feedNotice()} onPress={() => feedNotice.set("")} />
         </View></If>
-        <If when={card()}><Composer over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} text={text} placeholder="Ask Brain" canSend={() => !uploading() && Boolean(brainChat())} onSend={send}
+        <If when={card()}><Composer over={under} room={() => (clear() ? clear() - capsuleScrollTop() : undefined)} text={text} placeholder="Ask Brain" canSend={() => !uploading() && Boolean(brainChat())} onSend={send}
           attached={() => uploads.ready().length > 0} onFiles={(incoming) => void attachIncoming(uploads, incoming).catch(failed)} attach={{ uploads, enabled: () => connection() === "connected", onError: (message) => feedNotice.set(message) }}
           disabled={() => !current()} running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}} active={props.onTop} /></If>
       </View>

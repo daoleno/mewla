@@ -29,7 +29,7 @@ const pull = (app: Scene) => app.drag("id:feed-list", { y: 320 });
 
 describe("the cat on the message box", () => {
   test("a tap opens the Feed; what is new the cat has fetched and reads, seen once", async () => {
-    const app = await scene();
+    const app = await scene({ high: 480 });
     expect([app.shows("id:box-cat"), fetched(app), app.shows("id:home-cat")]).toEqual([true, true, false]);
     await openFeed(app);
     expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
@@ -41,9 +41,9 @@ describe("the cat on the message box", () => {
     const read = () => asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
     expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app), read().includes("fc-1"), read().includes("fc-5")]).toEqual([false, true, true, true, false]);
     await openFeed(app);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       await app.wait(1_200);
-      await app.scroll("id:feed-list", 350);
+      await app.scroll("id:feed-list", 300);
     }
     await app.wait(1_500);
     expect([...read()].sort()).toEqual(["fc-1", "fc-2", "fc-3", "fc-4", "fc-5"]);

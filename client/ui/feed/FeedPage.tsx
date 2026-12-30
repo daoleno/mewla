@@ -1,7 +1,7 @@
 import { cleanup, effect, fontScale, keymap, lifecycle, platform, reduceMotion, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { anchorTop, feedAnchor, feedBlocks, feedLayout, tilesBetween, WORDS } from "../../core/feed/columns";
+import { anchorTop, feedAnchor, feedBlocks, feedLayout, feedSeats, tilesBetween, WORDS, type FeedLayout, type FeedTile } from "../../core/feed/columns";
 import { feedLine, feedRows, feedTalked, readCards, type FeedCard, type FeedLine, type FeedRow, type FeedSaid } from "../../core/feed/feed";
 import { motion } from "../../core/motion/tokens";
 import { pageColumnWidth } from "../../core/web/places";
@@ -69,9 +69,13 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     again();
   };
   const under = signal(0);
-  /** The stream's own size: it ends at the keyboard. */
+  /** The stream's own size. */
   const high = signal(0);
   const wide = signal(0);
+  /** While the box is open, how much of that height is left above the keyboard. */
+  const clear = signal(0);
+  const covered = () => (steering() && clear() ? Math.max(high() - clear(), 0) : 0);
+  const foot = () => covered() + Math.max(under(), bottomBarInset());
   effect(() => {
     if (!feedNotice()) return;
     const timer = setTimeout(() => feedNotice.set(""), motion.toast);
@@ -146,7 +150,8 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
 
   const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), waiting: waiting(), read: read() ?? undefined }) : []));
   const today = derived(() => new Date(now()).toDateString());
-  const layout = derived(() => feedLayout(feedBlocks(rows(), { now: (today(), untracked(now)), apart: apart(), plain: saved() }), wide() || windowSize().width, fontScale()));
+  let laid: FeedLayout | undefined;
+  const layout = derived(() => (laid = feedLayout(feedBlocks(rows(), { now: (today(), untracked(now)), apart: apart(), plain: saved() }), wide() || windowSize().width, fontScale(), laid)));
   const talked = derived(() => feedTalked(brainRows()));
   let page: ScrollRef | undefined;
   /** How far the page has gone, and by steps, for what is drawn. */
@@ -155,10 +160,11 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   /** What stands over the cards: the page's head, and the line. */
   const lined = () => Boolean(line()) && !saved();
   const over = () => capsuleScrollTop() + (lined() ? LINE : 0);
-  const near = derived(() => {
+  let seated: (FeedTile | null)[] = [];
+  const seats = derived(() => {
     const room = high() || windowSize().height;
     const from = step() * STEP - over();
-    return tilesBetween(layout(), from - room * AHEAD, from + STEP + room * (1 + AHEAD));
+    return (seated = feedSeats(seated, layout(), tilesBetween(layout(), from - room * AHEAD, from + STEP + room * (1 + AHEAD))));
   });
   // What stands on top is looked at once the page is; what comes while it is open too.
   effect(() => {
@@ -251,17 +257,17 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       rail={[{ id: "feed-saved", ...keep() }, { id: "feed-steer", icon: "options", label: "More or less of", onPress: steer }]}>
       <View class="flex-1 bg-background" onLayout={({ bounds }) => { high.set(bounds.size.height); wide.set(bounds.size.width); }}>
         <Scroll testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" ref={(node) => { page = node ?? undefined; }}
-          contentStyle={{ flexGrow: 1, paddingTop: capsuleScrollTop(), paddingBottom: 24 + Math.max(under(), bottomBarInset()) }}
+          contentStyle={{ flexGrow: 1, paddingTop: capsuleScrollTop(), paddingBottom: 24 + foot() }}
           refreshing={pulled()} onRefresh={saved() || !feed()?.enabled ? undefined : pull} onScroll={({ offset }) => moved(offset.y)} scrollEventThrottle={32}>
           <If when={rows().length} else={<Empty saved={saved()} again={again} />}>
             <If when={lined()}><TopLine line={() => line()!} again={again} /></If>
             <View testID="feed-stream" style={{ height: layout().height }}>
               <Each of={layout().headings} key={(one) => one.id}>{(one) => <Text role="header" testID="feed-day" class="absolute text-body font-semibold text-foreground" style={{ start: 16, top: one().y, lineHeight: WORDS.heading.line }}>{one().text}</Text>}</Each>
-              <Each of={near()} key={(one) => one.id}>{(one) => (
+              <Each of={seats()} key={(_, seat) => seat}>{(seat) => <If when={seat()}>{(one) => (
                 <View class="absolute" style={{ start: one().x, top: one().y, width: one().width, height: one().height }}>
                   <If when={one().row.kind === "card"} else={<MoreTile tile={one} />}><CardTile tile={one} talked={() => talked().has(one().id)} actions={cardActions} onOpen={(card) => openCard(card.id)} onMenu={menu} /></If>
                 </View>
-              )}</Each>
+              )}</If>}</Each>
             </View>
           </If>
         </Scroll>
@@ -271,12 +277,13 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
             <Text class="text-sub font-semibold text-background">New</Text>
           </Button>
         </View></If>
-        <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + Math.max(under(), bottomBarInset()), pointerEvents: "box-none" }}>
+        <If when={feedNotice()}><View class="absolute left-4 right-4 items-center" style={{ bottom: 16 + foot(), pointerEvents: "box-none" }}>
           <Toast testID="feed-toast" text={feedNotice()} onPress={() => feedNotice.set("")} />
         </View></If>
         {/* The stream takes the whole width, the box a message box's. */}
         <If when={steering()}><View class="absolute inset-0 items-center" style={{ pointerEvents: "box-none" }}><View class="w-full flex-1" style={{ maxWidth: pageColumnWidth("page", density() !== "phone") ?? undefined, pointerEvents: "box-none" }}>
-          <Steer close={() => steering.set(false)} over={under} room={() => (high() ? high() - capsuleScrollTop() : undefined)} active={props.onTop} />
+          <View class="flex-1" style={{ pointerEvents: "none" }} onLayout={({ bounds }) => clear.set(bounds.size.height)} />
+          <Steer close={() => steering.set(false)} over={under} room={() => (clear() ? clear() - capsuleScrollTop() : undefined)} active={props.onTop} />
         </View></View></If>
       </View>
     </NavPage>

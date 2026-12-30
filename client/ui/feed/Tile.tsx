@@ -37,6 +37,7 @@ export function PlayMark(props: { seconds: number; small?: boolean }) {
 /**
  * A card in the stream: its picture to the card's edges, its title and what it is, then where it is from and, small, that it is kept or
  * was talked about. Without a picture its headline is the cover. A press opens its page, a long one (a right click) its few actions.
+ * The card clips nothing: the picture that goes back into it from its page would be cut at its edges.
  * Its size and place are the layout's (core/feed/columns.ts); read when the page was opened, its words are quiet.
  */
 export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; actions: (card: FeedCard) => CardAction[]; onOpen: (card: FeedCard) => void; onMenu: (card: FeedCard) => void }) {
@@ -55,12 +56,12 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
       <View testID={`feed-card-${card().id}`} role="button" accessible accessibilityLabel={spoken()} accessibilityActions={props.actions(card()).map(({ id, label }) => ({ name: id, label }))}
         onAccessibilityAction={({ actionName }) => props.actions(untracked(card)).find((one) => one.id === actionName)?.run()}
         onPress={() => props.onOpen(untracked(card))} onLongPress={platform.desktop ? undefined : () => props.onMenu(untracked(card))} delayLongPress={HOLD_MS} onContextMenu={platform.desktop ? () => props.onMenu(untracked(card)) : undefined}
-        style={PRESS} activeStyle={PRESSED} class="flex-1 overflow-hidden rounded-xl bg-card active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+        style={PRESS} activeStyle={PRESSED} class="flex-1 rounded-xl bg-card active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
         <If when={face()} else={
-          <View class="justify-center bg-tile" style={{ height: props.tile().face, paddingHorizontal: WORDS.cover.pad }}>
+          <View class="justify-center rounded-t-xl bg-tile" style={{ height: props.tile().face, paddingHorizontal: WORDS.cover.pad }}>
             <Text class={`text-title font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text>
           </View>}>
-          <View sharedElement={faceKey(card().id)} class="w-full overflow-hidden bg-tile" style={{ height: props.tile().face }}>
+          <View sharedElement={faceKey(card().id)} class="w-full overflow-hidden rounded-t-xl bg-tile" style={{ height: props.tile().face }}>
             <Face path={() => face()?.path ?? ""} />
             <If when={card().film}><PlayMark small seconds={card().film!.seconds} /></If>
           </View>

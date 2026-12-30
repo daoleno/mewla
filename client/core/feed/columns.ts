@@ -92,8 +92,19 @@ export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; height: n
 /** Cards that stand together: a day's, under its name. */
 export type FeedBlock = { id: string; heading: string; rows: Extract<FeedRow, { kind: "card" | "more" }>[] };
 
-function tile(row: FeedBlock["rows"][number], width: number, scale: number): Omit<FeedTile, "x" | "y"> {
-  const own = { id: row.id, row, width };
+type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "why">;
+/** The room each card takes at the width it was last asked for: marked read, the others' words are not counted again. */
+const rooms = new WeakMap<FeedCard, { scale: number; room: Room }>();
+function roomOf(row: FeedBlock["rows"][number], width: number, scale: number): Room {
+  const known = row.kind === "card" ? rooms.get(row.card) : undefined;
+  if (known && known.room.width === width && known.scale === scale) return known.room;
+  const room = measure(row, width, scale);
+  if (row.kind === "card") rooms.set(row.card, { scale, room });
+  return room;
+}
+
+function measure(row: FeedBlock["rows"][number], width: number, scale: number): Room {
+  const own = { width };
   if (row.kind === "more") return { ...own, height: Math.round(Math.max(44, 2 * WORDS.why.line * scale + 16)), face: 0, title: 2, why: 0 };
   const { pad, title, why, source, cover, gaps } = WORDS;
   const picture = feedFace(row.card);
@@ -105,11 +116,15 @@ function tile(row: FeedBlock["rows"][number], width: number, scale: number): Omi
   return { ...own, face, title: titled, why: told, height: Math.round(face + pad + words + (words ? gaps.source : 0) + Math.max(16, source.line * scale) + pad) };
 }
 
+const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>
+  a.kind === "card" ? b.kind === "card" && a.card === b.card && a.read === b.read : b.kind === "more" && a.count === b.count && a.from === b.from;
+
 /**
  * The cards of each block, the newest first and each in the column that is shortest there, so no card begins above one that came after
- * it. A heading stands across all columns, level.
+ * it. A heading stands across all columns, level. A card that is as it was in `before` is the same object: nothing of it is drawn anew.
  */
-export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1): FeedLayout {
+export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1, before?: FeedLayout): FeedLayout {
+  const was = new Map(before?.tiles.map((one) => [one.id, one]));
   const columns = feedColumns(width, scale);
   const { side, gap } = COLUMNS;
   const wide = Math.floor((width - 2 * side - (columns - 1) * gap) / columns);
@@ -126,9 +141,11 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
     const ends = Array.from({ length: columns }, () => top);
     for (const row of block.rows) {
       const column = ends.indexOf(Math.min(...ends));
-      const one = tile(row, wide, scale);
-      tiles.push({ ...one, x: side + column * (wide + gap), y: ends[column]! });
-      ends[column] = ends[column]! + one.height + gap;
+      const room = roomOf(row, wide, scale);
+      const next: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y: ends[column]!, ...room };
+      const old = was.get(row.id);
+      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && sameRow(old.row, row) ? old : next);
+      ends[column] = ends[column]! + room.height + gap;
     }
     top = Math.max(...ends);
   }
@@ -137,6 +154,27 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
 
 /** The cards between two heights of the page. */
 export const tilesBetween = (layout: FeedLayout, from: number, to: number): FeedTile[] => layout.tiles.filter((one) => one.y < to && one.y + one.height > from);
+
+const kindOf = (tile: FeedTile): string => (tile.row.kind === "more" ? "more" : tile.row.card.less ? "less" : tile.row.card.film ? "film" : feedFace(tile.row.card) ? "picture" : "words");
+/** So many seats more than show, for each kind of card to find one of its own. */
+const SPARE = 8;
+/**
+ * The cards that are drawn, by their seats: one that shows keeps its seat, one that comes takes the seat of one gone by, of its own
+ * kind if there is one, so that scrolling makes no card anew. A seat nobody needs keeps its card where it stands.
+ */
+export function feedSeats(before: readonly (FeedTile | null)[], layout: FeedLayout, near: readonly FeedTile[]): (FeedTile | null)[] {
+  const wanted = new Set(near.map((one) => one.id));
+  const known = new Map(layout.tiles.map((one) => [one.id, one]));
+  const seats = before.map((one) => (one && known.get(one.id)) || null);
+  const seated = new Set(seats.flatMap((one) => (one ? [one.id] : [])));
+  for (const one of near) {
+    if (seated.has(one.id)) continue;
+    const free = seats.flatMap((other, seat) => (other && wanted.has(other.id) ? [] : [seat]));
+    const seat = free.find((at) => seats[at] && kindOf(seats[at]!) === kindOf(one)) ?? free.find((at) => !seats[at]) ?? (seats.length < near.length + SPARE ? seats.length : (free[0] ?? seats.length));
+    seats[seat] = one;
+  }
+  return seats;
+}
 
 /** What is held on to when the columns change (a turn, a wider window): the first card that shows, and how much of it had gone by. */
 export function feedAnchor(layout: FeedLayout, y: number): { id: string; past: number } | null {

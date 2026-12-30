@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anchorTop, COLUMNS, feedAnchor, feedBlocks, feedColumns, feedDay, feedLayout, feedShape, textLines, tilesBetween, WORDS, type FeedBlock } from "./columns";
+import { anchorTop, COLUMNS, feedAnchor, feedBlocks, feedColumns, feedDay, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock } from "./columns";
 import { feedRows, readFeed, type FeedCard } from "./feed";
 
 const card = (id: string, more: Partial<FeedCard> = {}): FeedCard => ({ id, headline: `A kettle that rests at any degree, number ${id}`, why: "The maker gives a price for the first time.", url: "https://example.com", source: "example.com", published: "", pictures: [], film: null, read: false, saved: false, from: "", less: false, ...more });
@@ -72,6 +72,36 @@ describe("the Feed's columns", () => {
     const top = anchorTop(wide, anchor)!;
     expect(tilesBetween(wide, top, top + 1).some((one) => one.id === anchor.id)).toBe(true);
     expect([feedAnchor(narrow, 0), anchorTop(wide, { id: "gone", past: 0 })]).toEqual([null, null]);
+  });
+
+  test("scrolling makes no card anew: what shows keeps its seat, what comes takes one of its kind that went by", () => {
+    const layout = feedLayout([block("a", many("a", 300))], 390);
+    let seats = feedSeats([], layout, tilesBetween(layout, 0, 2500));
+    let most = seats.length;
+    let changed = 0;
+    for (let y = 0; y < layout.height; y += 160) {
+      const near = tilesBetween(layout, y - 1000, y + 1900);
+      const next = feedSeats(seats, layout, near);
+      for (const one of near) {
+        expect(next.filter((other) => other?.id === one.id)).toEqual([one]);
+        const seat = seats.findIndex((other) => other?.id === one.id);
+        if (seat >= 0) expect(next[seat]).toBe(one);
+      }
+      if (y > 3000) changed += next.filter((one, i) => one && seats[i] && !!(one.row as { card: FeedCard }).card.pictures.length !== !!(seats[i]!.row as { card: FeedCard }).card.pictures.length).length;
+      seats = next;
+      most = Math.max(most, next.length);
+    }
+    expect(most).toBeLessThan(40);
+    expect(changed).toBeLessThan(6);
+    // A card that is gone leaves its seat empty.
+    expect(feedSeats(seats, feedLayout([], 390), []).every((one) => one === null)).toBe(true);
+  });
+
+  test("a card marked read makes only itself anew", () => {
+    const cards = many("a", 40);
+    const before = feedLayout([block("a", cards)], 390);
+    const after = feedLayout([block("a", cards.map((one, i) => (i === 5 ? { ...one, read: true } : one)))], 390, 1, before);
+    expect(after.tiles.flatMap((one, i) => (one === before.tiles[i] ? [] : [one.id]))).toEqual(["a5"]);
   });
 
   test("days have names; a round that came while the page is open stands on its own under its day", () => {
