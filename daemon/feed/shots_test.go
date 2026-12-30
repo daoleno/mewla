@@ -122,6 +122,15 @@ func TestAPictureIsGotForItsPage(t *testing.T) {
 	}
 }
 
+func same(t *testing.T, store *Store, name string, raw []byte) bool {
+	t.Helper()
+	kept, err := os.ReadFile(filepath.Join(store.Dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Equal(kept, raw)
+}
+
 func TestACardHasWhatItsPageShowsOnce(t *testing.T) {
 	scene := func(by int) []byte {
 		return drawn(t, 800, 450, func(x, y int) color.Color {
@@ -158,7 +167,17 @@ func TestACardHasWhatItsPageShowsOnce(t *testing.T) {
 	if files, _ := os.ReadDir(store.Dir); len(files) != 3 {
 		t.Errorf("%d files", len(files))
 	}
-	store.forget([]Card{card})
+	// A roundup's own picture may be of another of its things.
+	among := Card{ID: "fc-3"}
+	store.picture(&among, Find{Among: true, page: Page{Picture: a}, looks: func() []fetched { return []fetched{fit(b), {}} }})
+	if want := fit(b); among.Picture == "" || len(among.More) != 0 || among.Width != want.width || !same(t, store, among.Picture, want.raw) {
+		t.Errorf("%+v", among)
+	}
+	bareAmong := Card{ID: "fc-4"}
+	if store.picture(&bareAmong, Find{Among: true, page: Page{Picture: a}}); bareAmong.Picture != "" {
+		t.Errorf("%+v", bareAmong)
+	}
+	store.forget([]Card{card, among})
 	if left, _ := filepath.Glob(filepath.Join(store.Dir, "*")); len(left) != 0 {
 		t.Errorf("%v stayed", left)
 	}
