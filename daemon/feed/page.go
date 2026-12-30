@@ -53,9 +53,12 @@ const (
 	pictureBytes = 12 << 20
 	// pictureEdge is the longest side a card's picture is kept at.
 	pictureEdge = 1200
-	// A smaller picture is a logo or an avatar: the card goes without.
+	// A picture smaller than this on its longer side is a logo or an avatar: the
+	// card goes without.
 	pictureLeast = 320
-	pageTime     = 25 * time.Second
+	// pictureWide is the least any is wide: a high one narrower is a preview.
+	pictureWide = 240
+	pageTime    = 25 * time.Second
 	// pageReader says who asks, and nothing of whose computer it is.
 	pageReader = "Mozilla/5.0 (compatible; Mewla feed)"
 )
@@ -87,13 +90,30 @@ func openPage(ctx context.Context, address string, withPicture bool) (Page, erro
 	if withPicture {
 		page.Shots = readShots(raw, at)
 		if from, err := at.Parse(picture); picture != "" && err == nil && from.Scheme == "https" && !drawnForSharing(from) {
-			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
+			page.Picture, _ = getPicture(ctx, from, at, pictureBytes)
 		}
 	}
 	return page, nil
 }
 
 func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *url.URL, error) {
+	return getFrom(ctx, u, nil, accept, most)
+}
+
+// getPicture gets a picture of a page. Refused, it is asked for once more as a
+// browser does that shows the page, with the page's site named: some sites give
+// none without, others none with another's.
+func getPicture(ctx context.Context, u, page *url.URL, most int64) ([]byte, error) {
+	raw, _, err := getFrom(ctx, u, nil, "image/*", most)
+	if errors.Is(err, errRefused) && page != nil {
+		raw, _, err = getFrom(ctx, u, page, "image/*", most)
+	}
+	return raw, err
+}
+
+var errRefused = fmt.Errorf("HTTP %d", http.StatusForbidden)
+
+func getFrom(ctx context.Context, u, page *url.URL, accept string, most int64) ([]byte, *url.URL, error) {
 	if u.Scheme != "https" {
 		return nil, nil, errors.New("not a secure address")
 	}
@@ -103,11 +123,17 @@ func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *u
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", pageReader)
+	if page != nil {
+		req.Header.Set("Referer", "https://"+page.Host+"/")
+	}
 	resp, err := pageClient.Do(req)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, nil, errRefused
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
@@ -435,7 +461,7 @@ func fitPicture(raw []byte, least, edge int) (fetched, bool) {
 		return fetched{}, false
 	}
 	size, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || size.Width < least || size.Height < least/2 || size.Width*10 > 27*size.Height || size.Height > 3*size.Width || int64(size.Width)*int64(size.Height) > attachment.FitImageMaxPixels {
+	if err != nil || size.Width < pictureWide || max(size.Width, size.Height) < least || min(size.Width, size.Height) < least/2 || size.Width*10 > 27*size.Height || size.Height > 3*size.Width || int64(size.Width)*int64(size.Height) > attachment.FitImageMaxPixels {
 		return fetched{}, false
 	}
 	picture, _, err := image.Decode(bytes.NewReader(raw))

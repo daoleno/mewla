@@ -12,10 +12,12 @@ import (
 const (
 	// A night belongs to the day before it, as in calendar's passing notes: a day begins at four.
 	dayBegins = 4 * time.Hour
-	// usualDays is how many of the last days say when the person starts;
-	// with fewer than leastDays of them it is usualElse.
+	// usualDays is how many of the last days say when the person starts, all but
+	// the earliest in earlyOf of them later than that; with fewer than leastDays
+	// it is usualElse.
 	usualDays = 21
 	leastDays = 3
+	earlyOf   = 10
 	usualElse = 8 * time.Hour
 	// lead is how long before that a round is made: it takes some minutes.
 	lead = 30 * time.Minute
@@ -45,8 +47,8 @@ func dayOfFeed(at time.Time, zone *time.Location) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, zone)
 }
 
-// UsualStart is how long after midnight the person usually writes first: the
-// middle one of their last days.
+// UsualStart is how long after midnight the person writes first on nine days in
+// ten, or later: what is made before it is there when they come.
 func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Duration {
 	first := map[time.Time]time.Duration{}
 	today := dayOfFeed(now, zone)
@@ -68,7 +70,7 @@ func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Dura
 		starts = append(starts, start)
 	}
 	slices.Sort(starts)
-	return starts[len(starts)/2]
+	return starts[len(starts)/earlyOf]
 }
 
 // due says whether a round is to be made now, and whether it is a small one:

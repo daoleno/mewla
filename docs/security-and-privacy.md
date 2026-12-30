@@ -599,8 +599,9 @@ and only one of them can use the web.
   follow, such as Hacker News, itself. For a paper whose journal shows it no page, it asks
   the public register of papers, Crossref, for the abstract. The address of such a front page is
   checked like a topic, and one with a query is never used. Those sites see its address, as when you open them in
-  a browser there. It asks only public addresses, and sends no sign-in or
-  cookie.
+  a browser there. A site that refuses a picture is asked once more with the site
+  of its page named, as a browser does. It asks only public addresses, and sends no
+  sign-in or cookie.
 - **Who sees your phone:** nobody through a card you look at: its pictures come
   from your computer. A video you tap is played by the phone or browser itself from the site
   that has it, or opens there.
@@ -633,8 +634,8 @@ and only one of them can use the web.
   the next round drops them and starts anew.
 - **What Share sends:** the headline and the link. Why the card is there for
   you stays.
-- **When it runs:** by itself before you usually start, before 12:00 and before
-  18:00, and when you ask for more. After a round it waits until you have been
+- **When it runs:** by itself half an hour before you start on your early days (of the
+  last 21, by when you first wrote to Brain), before 12:00 and before 18:00, and when you ask for more. After a round it waits until you have been
   there: the app opened on a phone or come back to in a browser, the mouse moved
   over it, the Feed opened, or words to Brain. The
   app tells your computer that you are there, at most once a minute, and it

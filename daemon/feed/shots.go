@@ -26,9 +26,9 @@ const (
 	picturesEach = 4
 	// shotsMost is how many of a page's pictures the check chooses from.
 	shotsMost = 14
-	// shotLeast is the least a picture inside a page is wide: less is a mark, a
-	// face or a thumbnail. shotBytes is the most one weighs.
-	shotLeast = 480
+	// shotLeast is the least a picture inside a page is on its longer side: less
+	// is a mark, a face or a thumbnail. shotBytes is the most one weighs.
+	shotLeast = 400
 	shotBytes = 8 << 20
 	// shotEdge is the longest side one is kept at.
 	shotEdge = 1000
@@ -67,9 +67,12 @@ type Film struct {
 
 var (
 	pictureName = regexp.MustCompile(`(?i)\.(jpe?g|png|webp|gif|avif)$`)
-	youtubeID   = regexp.MustCompile(`(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?(?:[^#]*&)?v=|shorts/|v/)|youtu\.be/)([\w-]{11})(?:[^\w-]|$)`)
-	bilibiliID  = regexp.MustCompile(`(?:bilibili\.com/video/|bvid=)(BV[0-9A-Za-z]{10})`)
-	lengthISO   = regexp.MustCompile(`^P(?:0D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?$`)
+	// avatar is in a picture's class, or all it says of itself: a film has the name too.
+	avatar     = regexp.MustCompile(`(?i)avatar.*\n|\n(?:avatar|头像)$`)
+	youtubeID  = regexp.MustCompile(`(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?(?:[^#]*&)?v=|shorts/|v/)|youtu\.be/)([\w-]{11})(?:[^\w-]|$)`)
+	bilibiliID = regexp.MustCompile(`(?:bilibili\.com/video/|bvid=)(BV[0-9A-Za-z]{10})`)
+	githubFile = regexp.MustCompile(`^https://private-user-images\.githubusercontent\.com/\d+/\d+-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.mp4\?`)
+	lengthISO  = regexp.MustCompile(`^P(?:0D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?$`)
 )
 
 // filmAt is the video an address plays, nil when it is none that can be shown.
@@ -79,6 +82,10 @@ func filmAt(address string) *Film {
 	}
 	if m := bilibiliID.FindStringSubmatch(address); m != nil {
 		return &Film{Kind: "bilibili", URL: "https://www.bilibili.com/video/" + m[1]}
+	}
+	if m := githubFile.FindStringSubmatch(address); m != nil {
+		// GitHub signs a page's video for five minutes; this address stays.
+		return &Film{Kind: "file", URL: "https://github.com/user-attachments/assets/" + m[1]}
 	}
 	if u, err := url.Parse(address); err == nil && u.Scheme == "https" && strings.EqualFold(path.Ext(u.Path), ".mp4") {
 		return &Film{Kind: "file", URL: address}
@@ -154,8 +161,9 @@ func readShots(raw []byte, base *url.URL) []Shot {
 			case "article", "main":
 				inside = true
 			case "a":
-				// A picture that leads elsewhere is another page's.
-				if to, err := base.Parse(at["href"]); err == nil && at["href"] != "" && !pictureName.MatchString(to.Path) && sameAddress(to.String()) != sameAddress(base.String()) {
+				// A picture that leads elsewhere is another page's, but not one that
+				// leads to itself, large, by its address or through a viewer's.
+				if to, err := base.Parse(at["href"]); err == nil && at["href"] != "" && !pictureName.MatchString(to.Path) && !pictureName.MatchString(to.RawQuery) && sameAddress(to.String()) != sameAddress(base.String()) {
 					for c := n.FirstChild; c != nil; c = c.NextSibling {
 						if c.Type == html.TextNode && tidy(c.Data) != "" {
 							before = lastRunes(tidy(before+" "+c.Data), afterRunes)
@@ -192,7 +200,7 @@ func readShots(raw []byte, base *url.URL) []Shot {
 				from := full(largest(at))
 				u, err := url.Parse(from)
 				width, wide := strconv.Atoi(at["width"])
-				if err != nil || from == "" || strings.EqualFold(path.Ext(u.Path), ".svg") || wide == nil && width < shotLeast/2 || seen[u.Host+u.Path] {
+				if err != nil || from == "" || strings.EqualFold(path.Ext(u.Path), ".svg") || avatar.MatchString(tidy(at["class"])+"\n"+tidy(at["alt"])) || wide == nil && width < pictureWide || seen[u.Host+u.Path] {
 					return
 				}
 				seen[u.Host+u.Path] = true
@@ -345,9 +353,13 @@ type fetched struct {
 	print         uint64
 }
 
-// fetchShots gets the pictures at these addresses, those that show something;
-// one that is none comes back empty.
-func fetchShots(ctx context.Context, addresses []string) []fetched {
+// fetchShots gets the pictures at these addresses, of this page, those that show
+// something; one that is none comes back empty.
+func fetchShots(ctx context.Context, of string, addresses []string) []fetched {
+	page, err := url.Parse(of)
+	if err != nil || page.Host == "" {
+		page = nil
+	}
 	out := make([]fetched, len(addresses))
 	var wait sync.WaitGroup
 	for i, address := range addresses {
@@ -358,11 +370,11 @@ func fetchShots(ctx context.Context, addresses []string) []fetched {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			raw, _, err := get(ctx, u, "image/*", shotBytes)
+			raw, err := getPicture(ctx, u, page, shotBytes)
 			if err != nil && strings.HasSuffix(u.Path, youtubeWide) {
 				barred := *u
 				barred.Path = strings.TrimSuffix(u.Path, youtubeWide) + youtubeBarred
-				if raw, _, err = get(ctx, &barred, "image/*", shotBytes); err == nil {
+				if raw, err = getPicture(ctx, &barred, page, shotBytes); err == nil {
 					raw = unbarred(raw)
 				}
 			}
