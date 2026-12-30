@@ -7,6 +7,8 @@ export type FeedCard = {
   headline: string;
   /** What it means for them; empty on a small one, whose headline tells it. */
   why: string;
+  /** What stands large on it when it has no picture to show; null on one from before rounds wrote it (./cover.ts makes one then). */
+  cover: FeedCover | null;
   url: string;
   source: string;
   /** The day its page gives, `YYYY-MM-DD`. */
@@ -24,7 +26,15 @@ export type FeedCard = {
   less: boolean;
 };
 
-export type FeedPicture = { path: string; width: number; height: number };
+/** `lines`: a hook, broken where its meaning breaks; `stress`: the words of one line that carry it; `subject` chooses the design. */
+export type FeedCover = { lines: string[]; stress: string; emoji: string; subject: string };
+/** `look`: how it may be cut into a cover; null on one the computer has not looked at. */
+export type FeedPicture = { path: string; width: number; height: number; look: FeedLook | null };
+/**
+ * What the computer saw in a picture (daemon/feed/look.go). `kind`: "cut" to `shape` (width by height) around `x`, `y` (0 to 1), "whole" on
+ * its own `ground`, or "words", a page of text or a bare mark, which is no cover.
+ */
+export type FeedLook = { kind: "cut" | "whole" | "words"; x: number; y: number; shape: number; ground: string };
 /** `file` plays where it stands; the others open at `url`, on the site they are of. `seconds` is 0 when the page does not say. */
 export type FeedFilm = { kind: "file" | "youtube" | "bilibili"; url: string; seconds: number; still: FeedPicture };
 
@@ -38,8 +48,11 @@ export type FeedSaid = { at: string; text: string };
 /** What the feed took in dollars, at the prices the agents report: the last round, the last 7 days and the last 30. `more`: a step had no price. */
 export type FeedCost = { last: number; days7: number; days30: number; more: boolean };
 
-/** The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. */
-export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
+/**
+ * The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. `needs`: it is switched
+ * on but not there (`enabled` is false) for want of something on the computer, and comes by itself once that is there.
+ */
+export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; needs: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => Boolean(one) && typeof one === "object") : []);
@@ -68,7 +81,18 @@ function readFrom(value: unknown): FeedFrom | null {
 const size = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
 function readPicture(value: unknown): FeedPicture | null {
   const one = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-  return one && str(one.path) && size(one.width) && size(one.height) ? { path: str(one.path), width: size(one.width), height: size(one.height) } : null;
+  return one && str(one.path) && size(one.width) && size(one.height) ? { path: str(one.path), width: size(one.width), height: size(one.height), look: readLook(one.look) } : null;
+}
+function readLook(value: unknown): FeedLook | null {
+  const look = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  if (!look || !size(look.shape)) return null;
+  const part = (at: unknown) => Math.min(1, size(at));
+  return { kind: look.kind === "whole" || look.kind === "words" ? look.kind : "cut", x: part(look.x), y: part(look.y), shape: size(look.shape), ground: /^#[0-9a-f]{6}$/i.test(str(look.ground)) ? str(look.ground) : "" };
+}
+function readCover(value: unknown): FeedCover | null {
+  const cover = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  const lines = Array.isArray(cover?.lines) ? cover.lines.map((line) => str(line).trim()).filter(Boolean).slice(0, 4) : [];
+  return lines.length ? { lines, stress: str(cover!.stress), emoji: str(cover!.emoji), subject: str(cover!.subject) } : null;
 }
 function readFilm(value: unknown): FeedFilm | null {
   const film = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -83,6 +107,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
     making: answer?.making === true,
     empty: answer?.empty === true,
     trouble: str(answer?.trouble),
+    needs: answer?.enabled === true ? "" : str(answer?.needs),
     rounds: list(answer?.rounds).map((round) => ({
       id: str(round.id),
       madeAt: str(round.made_at),
@@ -90,7 +115,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
       from: readFrom(round.from),
       more: typeof round.more === "number" && round.more > 0 ? Math.floor(round.more) : 0,
       cards: list(round.cards).map((card) => ({
-        id: str(card.id), headline: str(card.headline), why: str(card.why), url: str(card.url), source: str(card.source), published: str(card.published),
+        id: str(card.id), headline: str(card.headline), why: str(card.why), cover: readCover(card.cover), url: str(card.url), source: str(card.source), published: str(card.published),
         pictures: list(card.pictures).map(readPicture).filter((one) => one !== null), film: readFilm(card.film), read: card.read === true, from: readFrom(round.from)?.title ?? "", saved: card.saved === true, less: card.less === true,
       })).filter((card) => card.id && card.headline && card.url),
     })).filter((round) => round.id && round.cards.length > 0).sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : 0)),
@@ -160,28 +185,14 @@ export type FeedRow =
   /** `at`: when it came, with its `round`; `read`: it was when the page was opened, and its words are quiet. */
   | { kind: "card"; id: string; round: string; at: string; card: FeedCard; read: boolean }
   /** The end of a scheduled action's cards: what of its result has none. */
-  | { kind: "more"; id: string; round: string; at: string; count: number; from: FeedFrom }
-  /** What the computer is about, over it all. */
-  | { kind: "line"; id: string; line: FeedLine };
+  | { kind: "more"; id: string; round: string; at: string; count: number; from: FeedFrom };
 
-/** The line on top: it looks for new things, it found none, or why it could not. */
-export type FeedLine = { state: "looking" | "nothing" | "trouble"; text: string };
-export function feedLine(feed: Feed | null, asking = false): FeedLine | null {
-  if (!feed?.enabled) return null;
-  if (asking || feed.making) return { state: "looking", text: "Looking…" };
-  // Without a card the page says the rest in its middle.
-  if (!feed.rounds.length) return null;
-  if (feed.trouble) return { state: "trouble", text: feed.trouble };
-  return feed.empty ? { state: "nothing", text: "Nothing new" } : null;
-}
+/** What the last look came to, in a line that goes away: nothing new, or why it could not; empty when it found something. */
+export const feedCameTo = (feed: Feed | null): string => (feed?.enabled ? feed.trouble || (feed.empty ? "Nothing new" : "") : "");
 
-/**
- * The rounds as rows: what the computer is about, then every card but those that wait, the newest on top whatever was read. `read` are
- * the cards read when the page was opened.
- */
-export function feedRows(feed: Feed, options: { saved?: boolean; line?: FeedLine | null; waiting?: ReadonlySet<string>; read?: ReadonlySet<string> } = {}): FeedRow[] {
+/** The rounds as rows: every card but those that wait, the newest on top whatever was read. `read` are the cards read when the page was opened. */
+export function feedRows(feed: Feed, options: { saved?: boolean; waiting?: ReadonlySet<string>; read?: ReadonlySet<string> } = {}): FeedRow[] {
   const rows: FeedRow[] = [];
-  if (options.line && !options.saved) rows.push({ kind: "line", id: "line", line: options.line });
   for (const round of feed.rounds) {
     const cards = round.cards.filter((card) => (options.saved ? card.saved && !card.less : !options.waiting?.has(card.id)));
     rows.push(...cards.map((card): FeedRow => ({ kind: "card", id: card.id, round: round.id, at: round.madeAt, card, read: !options.saved && options.read?.has(card.id) === true })));

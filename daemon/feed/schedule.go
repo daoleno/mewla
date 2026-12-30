@@ -97,7 +97,7 @@ func (s state) firstOne(days int) bool {
 // after the last making of cards there is none until the person was there again:
 // somebody who is away pays for nothing.
 func (s state) due(now time.Time, zone *time.Location, usual func() time.Duration) (yes, small bool) {
-	if !s.Enabled || s.Alone {
+	if !s.on() || s.Alone {
 		return false, false
 	}
 	if s.Asked {
@@ -151,7 +151,7 @@ func (m *Maker) Here() {
 	m.here = now
 	m.mu.Unlock()
 	kept, err := m.Store.now()
-	if err != nil || !kept.Enabled || !kept.Alone && kept.Here != nil && now.Sub(*kept.Here) < hereKept {
+	if err != nil || !kept.on() || !kept.Alone && kept.Here != nil && now.Sub(*kept.Here) < hereKept {
 		return
 	}
 	if err := m.Store.change(func(kept *state) error { kept.Here, kept.Alone = &now, false; return nil }); err != nil {
@@ -174,7 +174,7 @@ func (m *Maker) Seen(round string) error {
 // is on and knows.
 func (m *Maker) AwaySince(at time.Time) bool {
 	kept, err := m.Store.now()
-	if err != nil || !kept.Enabled {
+	if err != nil || !kept.on() {
 		return false
 	}
 	m.mu.Lock()
@@ -212,6 +212,7 @@ func (m *Maker) back(kept state, wrote func() []time.Time) {
 func (m *Maker) Run(ctx context.Context, every time.Duration, wrote func() []time.Time, zone func() *time.Location) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
+	m.Store.lookAgain(ctx)
 	for {
 		m.look(ctx, wrote, zone())
 		select {
@@ -223,13 +224,41 @@ func (m *Maker) Run(ctx context.Context, every time.Duration, wrote func() []tim
 	}
 }
 
+// LookAround looks whether this computer has what a round needs, and says so when
+// that is not as it was: the feed comes or goes with it (state.on).
+func (m *Maker) LookAround() {
+	needs := ""
+	if m.Ready != nil {
+		if err := m.Ready(); err != nil {
+			needs = inWords(err)
+		}
+	}
+	kept, err := m.Store.now()
+	if err != nil || kept.Needs == needs {
+		return
+	}
+	was := kept.on()
+	if err := m.Store.change(func(kept *state) error { kept.Needs = needs; return nil }); err != nil {
+		logger.Error("the feed cannot be kept", applog.Err(err))
+		return
+	}
+	if on := m.Store.Enabled(); on != was {
+		logger.Info("the feed comes or goes with what this computer has", "on", on, "needs", needs)
+		if m.Came != nil && on {
+			m.Came()
+		}
+		m.changed()
+	}
+}
+
 func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.Location) {
+	m.LookAround()
 	kept, err := m.Store.now()
 	if err != nil {
 		logger.Error("the feed cannot be read", applog.Err(err))
 		return
 	}
-	if kept.Enabled {
+	if kept.on() {
 		m.back(kept, wrote)
 	}
 	m.takeResults(ctx, kept, zone)
@@ -241,9 +270,9 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		if !kept.firstOne(len(firstOfDays(wrote(), zone, now))) {
 			return
 		}
-		if m.Ready != nil && m.Ready() != nil {
-			return // the try is kept for when it can be made
-		}
+	}
+	if kept.Needs != "" && !kept.Asked {
+		return // the try is kept for when it can be made
 	}
 	yes, small := kept.due(now, zone, func() time.Duration { return UsualStart(wrote(), zone, now) })
 	if !yes {

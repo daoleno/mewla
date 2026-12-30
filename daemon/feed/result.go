@@ -76,7 +76,7 @@ func (m *Maker) takeResults(ctx context.Context, kept state, zone *time.Location
 		if kept.took(result.From) {
 			continue
 		}
-		if !kept.Enabled || kept.Unopened || now.Sub(result.At) > resultGood {
+		if !kept.on() || kept.Unopened || now.Sub(result.At) > resultGood {
 			_ = m.toChat(result.From)
 			continue
 		}
@@ -87,7 +87,7 @@ func (m *Maker) takeResults(ctx context.Context, kept state, zone *time.Location
 			return
 		}
 	}
-	if kept.Enabled {
+	if kept.on() {
 		return
 	}
 	for _, round := range kept.Rounds {
@@ -405,7 +405,7 @@ func plainAddress(raw string) bool {
 // Unread says whether the last result of an item waits in the feed unseen.
 func (m *Maker) Unread(item string) bool {
 	kept, err := m.Store.now()
-	if err != nil || !kept.Enabled {
+	if err != nil || !kept.on() {
 		return false
 	}
 	for _, round := range slices.Backward(kept.Rounds) {

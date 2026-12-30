@@ -22,20 +22,21 @@ const thread = [
   { id: "m1", seq: 1, timestamp: at(60 * 30), kind: "user_message", role: "user", body: "Good night" },
   { id: "m2", seq: 2, timestamp: at(60 * 30 - 1), kind: "assistant_message", role: "assistant", body: "Good night." },
 ];
-const WIDE_ONE = { path: "/state/feed/1.jpg", width: 320, height: 200 };
-const SKETCH_ONE = { path: "/state/feed/2.jpg", width: 240, height: 180 };
-const TALL_ONE = { path: "/state/feed/3.jpg", width: 180, height: 320 };
-const card = (id: string, headline: string, why: string, source: string, published: string, pictures: object[] = [], film?: object) => ({ id, headline, why, url: `https://example.com/${id}`, source, published, pictures, ...(film ? { film } : {}), read: params.read?.includes(id) ?? params.seen === true });
+const seen = (shape: number, x = 0.5, y = 0.5) => ({ x, y, shape, ground: "#e8e2d6" });
+const WIDE_ONE = { path: "/state/feed/1.jpg", width: 320, height: 200, look: seen(1.16) };
+const SKETCH_ONE = { path: "/state/feed/2.jpg", width: 240, height: 180, look: { ...seen(1.333), kind: "whole" } };
+const TALL_ONE = { path: "/state/feed/3.jpg", width: 180, height: 320, look: seen(0.75, 0.5, 0.4) };
+const card = (id: string, headline: string, why: string, source: string, published: string, pictures: object[] = [], film?: object, cover?: object) => ({ id, headline, why, url: `https://example.com/${id}`, source, published, pictures, ...(film ? { film } : {}), ...(cover ? { cover } : {}), read: params.read?.includes(id) ?? params.seen === true });
 const TODAY = [
   card("fc-1", "Kettle 4 rests at any degree you set", "You asked last week for a kettle that stops at 80 °C. This one holds the temperature for an hour, and the maker gives a price for the first time.", "kitchen.example.com", day(1), [WIDE_ONE, SKETCH_ONE, TALL_ONE]),
   card("fc-2", "The night train to the coast runs again in spring", "For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back.", "rail.example.org", day(3), [], { kind: "file", url: params.film ?? "https://example.com/train.mp4", seconds: 83, width: 1280, height: 720, still: { ...WIDE_ONE, path: "/state/feed/4.jpg" } }),
   card("fc-3", "A sketchbook made of one folded sheet", "Close to the zine you drew in autumn. The page has the folding plan, free to print.", "paper.example.net", day(6), [SKETCH_ONE]),
   card("fc-4", "A free map of public ovens for bread", "", "loaf.example.org", day(4), [WIDE_ONE]),
-  card("fc-5", "How to read a lens by its reflections", "You compared two old lenses on Sunday. Five photographs show what each coating does to a candle.", "glass.example.net", day(8)),
+  card("fc-5", "How to read a lens by its reflections", "You compared two old lenses on Sunday. Five photographs show what each coating does to a candle.", "glass.example.net", day(8), [], undefined, { lines: ["Read a lens", "by its", "reflections"], stress: "reflections", emoji: "🕯️", subject: "science" }),
 ];
 const FRESH = [
   card("fc-9", "A pocket star map", "For the clear nights you asked about: it folds to the size of a card.", "sky.example.com", day(0), [SKETCH_ONE]),
-  card("fc-8", "A lamp that follows the moon", "It dims as the moon wanes. The maker shows how the ring of glass is cut.", "light.example.com", day(1)),
+  card("fc-8", "A lamp that follows the moon", "It dims as the moon wanes. The maker shows how the ring of glass is cut.", "light.example.com", day(1), [], undefined, { lines: ["A lamp that", "follows", "the moon"], stress: "the moon", emoji: "🌙", subject: "life" }),
 ];
 const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9), [SKETCH_ONE])].map((one) => ({ ...one, read: true }));
 const MORNING = [
@@ -130,12 +131,13 @@ host.on("feed.days", () => {
 });
 /** The app in a language read from the right, or from the left again. */
 host.on<string>("feed.language", (tag) => setLocale(tag));
-/** A stream as long as a month's, in the shapes pages give: `count` cards, one in five without a picture. */
+/** A stream as long as a month's, in the shapes pages give: `count` cards, one in five without a picture, one with a drawing shown whole. */
 host.on<number>("feed.long", (count) => {
   const shapes = [[1200, 630], [1000, 562], [800, 800], [600, 1100], [1280, 380], [900, 1200]] as const;
   const cards = Array.from({ length: count }, (_, i) => ({
     ...card(`fc-l${i}`, ["A kettle that rests at any degree you set", "The night train to the coast runs again", "Three ways to keep basil through a long winter", "A loaf that rises while you sleep"][i % 4]!, "The maker gives a price for the first time, and shows the whole of it.", "kitchen.example.com", day(1),
-      i % 5 === 4 ? [] : [{ path: ["/state/feed/1.jpg", "/state/feed/2.jpg", "/state/feed/3.jpg"][i % 3], width: shapes[(i * 5) % 6]![0], height: shapes[(i * 5) % 6]![1] }]),
+      i % 5 === 4 ? [] : [{ path: ["/state/feed/1.jpg", "/state/feed/2.jpg", "/state/feed/3.jpg"][i % 3], width: shapes[(i * 5) % 6]![0], height: shapes[(i * 5) % 6]![1], look: { ...seen([1, 1.16, 1.333, 0.75][i % 4]!, (i % 7) / 6), ...(i % 5 === 1 ? { kind: "whole" } : {}) } }],
+      undefined, i % 10 === 4 ? { lines: ["The night train", "runs again"], stress: "runs again", emoji: "🚆", subject: ["place", "tech", "money", "film"][i % 4]! } : undefined),
   }));
   feed = { ...feed, rounds: Array.from({ length: Math.ceil(count / 30) }, (_, r) => ({ id: `l${r}`, made_at: at(60 * 24 * r + 5), seen: true, cards: cards.slice(r * 30, r * 30 + 30) })) };
   daemon.push({ type: "feed_changed" });

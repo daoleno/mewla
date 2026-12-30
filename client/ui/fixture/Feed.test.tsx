@@ -280,7 +280,8 @@ describe("the Feed", () => {
     const ids = ["fc-1", "fc-2", "fc-3", "fc-4", "fc-5", "fc-10", "fc-11", "fc-12", "fc-13", "fc-14", "fc-0"];
     const at = ids.map((id) => place(app, id)!);
     expect(new Set(at.map(([x]) => x)).size).toBe(2);
-    at.reduce((before, one) => { expect(one[1]!).toBeGreaterThanOrEqual(before[1]!); return one; });
+    // A picture may step in before a cover of words, by a few places: over all it is from new to old.
+    at.forEach((one, i) => { if (i > 3) expect(one[1]!).toBeGreaterThanOrEqual(at[i - 4]![1]!); });
     expect(app.texts("id:feed-day").length).toBeGreaterThanOrEqual(2);
     expect(app.texts("id:feed-day")[0]).toMatch(/Today|Yesterday/);
     const colour = (words: string) => app.spanStyle(`text:${words}`).color;
@@ -385,7 +386,7 @@ describe("the Feed", () => {
     await app.press("id:page-back");
     await app.wait(400);
     // In the stream it is a still: nothing plays there.
-    expect([app.shows("1:23"), app.shows("id:feed-film-player")]).toEqual([true, false]);
+    expect([app.shows("id:feed-marks-fc-2"), app.shows("id:feed-film-player")]).toEqual([true, false]);
     await openCard(app, "fc-2");
     await app.press("label:Play the video, 1:23");
     await app.waitFor("id:feed-film-player", { timeout: 5_000 });
@@ -554,22 +555,28 @@ describe("the Feed", () => {
     await app.wait(500);
     expect(app.shows("Three ways to keep basil through winter")).toBe(true);
     expect(asked(app).filter((one) => one.action !== "read")).toEqual([{ action: "seen", round: "r2" }]);
-    expect([app.shows("id:feed-line"), app.shows("id:feed-new")]).toEqual([false, false]);
+    expect([app.shows("id:turning"), app.shows("id:feed-new")]).toEqual([false, false]);
   });
 
-  test("asked to look, one line on top says so and the cards come in one by one", async () => {
-    const app = await scene({ takes: 1500 });
+  test("asked to look, only the icon in the head turns: nothing is pushed down, and what comes waits behind its number", async () => {
+    const app = await scene({ takes: 1200 });
     await openFeed(app);
+    const at = () => ["fc-1", "fc-2", "fc-3"].map((id) => place(app, id));
+    const before = at();
     await pull(app);
-    await app.waitFor("id:feed-line", { timeout: 2_000 });
-    expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
-    await app.waitFor("A pocket star map", { timeout: 5_000 });
-    expect([app.shows("id:feed-line"), app.shows("A lamp that follows the moon")]).toEqual([true, false]);
-    await app.waitFor("A lamp that follows the moon", { timeout: 5_000 });
+    await app.waitFor("id:turning", { timeout: 2_000 });
+    expect([at(), app.shows("label:Looking for new things")]).toEqual([before, true]);
+    // Asked again meanwhile it goes on as it is.
+    await app.press("id:feed-again");
+    await app.waitFor("1 new", { timeout: 5_000 });
+    expect(app.shows("id:turning")).toBe(true);
+    await app.waitFor("2 new", { timeout: 5_000 });
     await app.wait(300);
-    expect(app.shows("id:feed-line")).toBe(false);
-    // Told once more, for the card that came after the first look at the round.
-    expect(asked(app).filter((one) => one.action === "seen").map((one) => one.round)).toEqual(["r2", "r3", "r3"]);
+    expect([at(), app.shows("id:turning"), app.shows("label:Look again"), app.shows("A pocket star map")]).toEqual([before, false, true, false]);
+    expect(asked(app).filter((one) => one.action === "again").length).toBe(1);
+    await app.press("id:feed-new");
+    await app.waitFor("A pocket star map", { timeout: 5_000 });
+    expect(app.shows("id:feed-new")).toBe(false);
   });
 
   test("what comes while they read further down waits behind New, and moves nothing", async () => {
@@ -580,7 +587,7 @@ describe("the Feed", () => {
     await app.host.send("feed.refuse", "");
     const start = app.layout("id:feed-card-fc-1")!.y;
     await pull(app);
-    await app.waitFor("id:feed-line", { timeout: 2_000 });
+    await app.waitFor("id:turning", { timeout: 2_000 });
     await app.scroll("id:feed-list", 500);
     await app.wait(100);
     const y = () => app.layout("id:feed-card-fc-3")!.y;
@@ -605,7 +612,7 @@ describe("the Feed", () => {
     await app.host.send("feed.look", 400);
     await app.waitFor("id:feed-new", { timeout: 5_000 });
     await app.wait(900);
-    expect([at(), app.shows("id:feed-line")]).toEqual([before, false]);
+    expect(at()).toEqual(before);
     await app.press("id:feed-new");
     await app.waitFor("A pocket star map", { timeout: 5_000 });
     await app.wait(300);
@@ -613,25 +620,46 @@ describe("the Feed", () => {
     expect(at().map((one) => one![0])).toEqual(before.map((one) => one![0]));
   });
 
+  test("opened while a round is still being made, its next cards wait too", async () => {
+    const app = await scene({ takes: 2500 });
+    await app.host.send("feed.look", 2500);
+    await app.waitFor("label:Feed, something new", { timeout: 6_000 });
+    await app.wait(2_600);
+    await openFeed(app);
+    const at = () => ["fc-9", "fc-1", "fc-2"].map((id) => place(app, id));
+    const before = at();
+    expect([before.every(Boolean), app.shows("id:turning")]).toEqual([true, true]);
+    await app.waitFor("1 new", { timeout: 6_000 });
+    expect([at(), app.shows("A lamp that follows the moon")]).toEqual([before, false]);
+  });
+
   test("left while it looks, it goes on, and the cat has it afterwards", async () => {
     const app = await scene({ takes: 800 });
     await openFeed(app);
     await pull(app);
-    await app.waitFor("id:feed-line", { timeout: 2_000 });
+    await app.waitFor("id:turning", { timeout: 2_000 });
+    await app.press("id:page-back");
+    await app.wait(300);
+    // Back while it still looks: the icon turns on.
+    await openFeed(app);
+    expect(app.shows("id:turning")).toBe(true);
     await app.press("id:page-back");
     await app.waitFor("label:Feed, something new", { timeout: 5_000 });
   });
 
-  test("a look that found nothing, or failed, says so in the line", async () => {
+  test("a look that found nothing, or failed, says so once in a line that goes away", async () => {
     const none = await scene({ finds: "nothing" });
     await openFeed(none);
     await pull(none);
     await none.waitFor("Nothing new", { timeout: 5_000 });
+    expect([none.shows("id:feed-toast"), none.shows("id:turning")]).toEqual([true, false]);
+    await none.wait(4_500);
+    expect(none.shows("Nothing new")).toBe(false);
     const fails = await scene({ finds: "trouble" });
     await openFeed(fails);
     await pull(fails);
     await fails.waitFor("The feed’s agent did not answer.", { timeout: 5_000 });
-    await fails.press("id:feed-line-again");
+    await fails.press("id:feed-again");
     await fails.wait(300);
     expect(asked(fails).filter((one) => one.action === "again").length).toBe(2);
   });
@@ -640,8 +668,11 @@ describe("the Feed", () => {
     const app = await scene({ rounds: "none" });
     await openFeed(app);
     await app.press("id:feed-none-action");
-    await app.waitFor("id:feed-line", { timeout: 5_000 });
+    await app.waitFor("id:turning", { timeout: 5_000 });
     await app.waitFor("A pocket star map", { timeout: 5_000 });
+    // An empty stream fills as things come: nothing waits.
+    await app.waitFor("A lamp that follows the moon", { timeout: 5_000 });
+    expect(app.shows("id:feed-new")).toBe(false);
   });
 
   test("closed and opened again it stands at its start", async () => {

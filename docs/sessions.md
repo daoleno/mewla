@@ -271,9 +271,11 @@ press **Look now**: the first cards take about a minute and a half.
 - Cards stand in two columns on a phone, more on a wider window, one with very
   large text. The newest are on top, each day under its name: from top to bottom
   is from new to old, whatever you have read.
-- A card shows a picture of its page, its headline, and a small mark once you
-  saved it or talked about it; what it means for you is on its own page. One whose page has
-  nothing good to see shows its headline large.
+- A card shows a picture of its page, cut around what matters in it, and its
+  title in two lines. One whose page has nothing good to see shows a few large
+  words instead, with a small drawing. All of its words and the whole
+  picture are on its own page. A small mark says that it has a video, or that you saved
+  it or talked about it.
 - **Tap a card** and its picture grows into its own page: up to four pictures to
   swipe, its words, the site it is from, when it came, and of a page more than a week older than
   that its own day. Tap a picture there to see it large, the site's name to open
@@ -283,13 +285,15 @@ press **Look now**: the first cards take about a minute and a half.
   a file if you like. What you both say stays there and is in Brain's chat too.
 - **Hold a card** (right click with a mouse) to save it, share it, open its page or
   ask for less like it without opening it.
-- A page's own video shows a play mark and its length; nothing of it loads until you
+- A page's own video shows a small play mark; nothing of it loads until you
   open the card and tap it. A video file then plays there with sound, and a tap on it
   fills the screen; one on YouTube or Bilibili opens in its app or the browser.
 - A card that stood before you for a second was read; one you scrolled past
-  quickly was not. The next time you open the Feed the words of a read card are quiet; it stays whole and in its place.
-- What comes while you look waits behind **New** at the top, so nothing moves under
-  you. Pull down to ask for something new at once.
+  quickly was not. The next time you open the Feed the title of a read card is a shade softer; nothing else changes.
+- Pull down, or press the round arrow at the top, to ask for something new. The arrow
+  turns while your agent looks, which takes a few minutes: read on, or leave and come
+  back. What it brings waits behind **3 new** at the top, so nothing moves under
+  you. When it found nothing, a line says so and goes away.
 - The bookmark at the top shows what you saved. The button beside it takes what
   you want more or less of. Tap a line there to say it another way; its × takes
   it back.
@@ -341,7 +345,8 @@ press **Look now**: the first cards take about a minute and a half.
   one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards
   for $0.23 to $0.45. Three small ones, measured on 30 December, brought 3 to 5
   cards in under two minutes for $0.36 to $0.44.
-- Searching the web needs Claude Code on the computer. The other steps run on
+- Searching the web needs Claude Code on the computer. Without it there is no Feed yet,
+  no cat on the message box and no button; it comes by itself once Claude Code is there, unless you turned it off. The other steps run on
   Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
   **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and
   **Feed writing**.

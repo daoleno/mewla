@@ -481,5 +481,5 @@ func (s *Store) keepPicture(name string, picture fetched) (Picture, bool) {
 	if extension == "" || os.MkdirAll(s.Dir, 0o700) != nil || atomicfile.Write(filepath.Join(s.Dir, name+extension), picture.raw, 0o600) != nil {
 		return Picture{}, false
 	}
-	return Picture{File: name + extension, Width: picture.width, Height: picture.height}, true
+	return Picture{File: name + extension, Width: picture.width, Height: picture.height, Look: lookIn(bytes.NewReader(picture.raw))}, true
 }

@@ -1,7 +1,7 @@
 import { announce, cleanup, effect, keymap, platform, reduceMotion, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
 import { Button, Carousel, CarouselContent, CarouselItem } from "nsh/base";
 import { plainLine } from "../../core/calendar/model";
-import { feedShape } from "../../core/feed/columns";
+import { feedGallery } from "../../core/feed/columns";
 import { feedReveal, feedSource, feedTalk, filmLength, type FeedCard, type FeedPicture, type FeedTalk } from "../../core/feed/feed";
 import { motion } from "../../core/motion/tokens";
 import { Composer, createComposerText } from "../chat/Composer";
@@ -43,7 +43,7 @@ export function CardPage(props: { id: string; back: () => void; onTop: () => boo
   const clear = signal(0);
   const wide = signal(0);
   const viewing = signal<string | null>(null);
-  const pictures = () => (card()?.pictures ?? []).map(({ path }, index, all) => ({ key: path, src: path, alt: all.length > 1 ? `Picture ${index + 1}` : "Picture" }));
+  const pictures = () => (card() ? feedGallery(card()!).filter((one) => one !== card()!.film?.still) : []).map(({ path }, index, all) => ({ key: path, src: path, alt: all.length > 1 ? `Picture ${index + 1}` : "Picture" }));
   // Opened, it was read.
   effect(() => { if (feed()) untracked(() => readCard(props.id)); });
   effect(() => {
@@ -167,8 +167,8 @@ function Source(props: { card: () => FeedCard; at: () => string }) {
 /** All there is to see, one beside the other at the height of the first: its page's video, then its pictures, whole. */
 function Gallery(props: { card: () => FeedCard; room: () => number; most: () => number; onPicture: (path: string) => void }) {
   const film = () => props.card().film;
-  const all = derived((): FeedPicture[] => [...(film() ? [film()!.still] : []), ...props.card().pictures]);
-  const height = () => (all().length ? Math.round(Math.min(props.most(), props.room() / feedShape(all()[0]!))) : 0);
+  const all = derived((): FeedPicture[] => feedGallery(props.card()));
+  const height = () => (all().length ? Math.round(Math.min(props.most(), (props.room() * all()[0]!.height) / all()[0]!.width)) : 0);
   const shown = signal(0);
   const isFilm = (index: number) => index === 0 && film() !== null;
   const label = (index: number) => (isFilm(index) ? `Play the video${film()!.seconds ? `, ${filmLength(film()!.seconds)}` : ""}` : `Picture ${index + 1 - (film() ? 1 : 0)} of ${props.card().pictures.length}`);
@@ -182,7 +182,7 @@ function Gallery(props: { card: () => FeedCard; room: () => number; most: () => 
                 <If when={isFilm(index()) && playing() === props.card().id} else={
                   <Button testID={isFilm(index()) ? "feed-film" : "feed-picture"} accessibilityLabel={label(index())} onPress={() => (untracked(() => isFilm(index())) ? playFilm(untracked(props.card)) : props.onPicture(untracked(one).path))} class="h-full w-full p-0 active:opacity-90">
                     <View sharedElement={index() === 0 ? faceKey(props.card().id) : undefined} class="h-full w-full overflow-hidden bg-tile">
-                      <Face path={() => (Math.abs(index() - shown()) <= 1 ? one().path : "")} fit={index() === 0 ? "cover" : "contain"} />
+                      <Face path={() => (Math.abs(index() - shown()) <= 1 ? one().path : "")} fit="contain" />
                       <If when={isFilm(index())}><PlayMark seconds={film()!.seconds} /></If>
                     </View>
                   </Button>}>

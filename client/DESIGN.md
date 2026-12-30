@@ -467,20 +467,27 @@ screen at rest, no setting and no words that explain.
   Off, all of it is as it was.
 - **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule and `EmptyState`. Pictures in
   columns (owner 12-30): two on a phone, more by the room (`feedColumns`: a card of about 232, never under 138 at the default text
-  size, so very large text has one), 6 between them and at the sides. A day's cards stand under its name, across all columns, and
-  every card in the column that is shortest there, so no card begins above a newer one. `core/feed/columns.ts` gives each its exact
+  size, so very large text has one), 5 between them and at the sides. A day's cards stand under its name, across all columns, and
+  every card in the column that is shortest there. Only covers of words stand apart: one takes the next column, or lets up to three
+  pictures of its round go first, rather than stand under or beside another. `core/feed/columns.ts` gives each its exact
   place before anything is drawn: the picture's size comes with the card, the words are counted into lines. Nothing moves while
-  pictures load, a turned phone finds the card that was on top, and what comes meanwhile waits behind New; a round that came while
+  pictures load, a turned phone finds the card that was on top, and what comes meanwhile waits behind "3 new"; a round that came while
   the page is open stands in a block of its own, so the others keep their columns. Only the cards near the screen are drawn. (NSH's
   `List` measures its rows as they come in: two side by side stood 425 pt apart after a turn.)
-  A card (`ui/feed/Tile.tsx`): its picture to its edges, in its own shape between 3:4 and 2:1, only a taller or a wider one trimmed;
-  the headline whole (a high limit only for a text far over what the writer keeps to), no description, no site and no
-  empty line: where it is from stands on its page. Saved or talked about is a small mark in the cover's corner, so it moves nothing. No keys. A
-  video is a still with a play mark: nothing plays in the stream. Without a good picture the headline is the cover, large on the tile
-  ground: no logo, no drawn stand-in. Read before the page was opened, its words are in the muted ink and nothing else changes. Asked
-  for less like, it keeps its place and size, with Undo.
+  **While it looks** only the refresh icon in the page's head turns (`TurningIcon`; owner 12-30: a round takes minutes, so no line and
+  no row says "looking"). The pull springs back at once. Nothing found, or it failed: one toast, which goes away.
+  **A card** (`ui/feed/Tile.tsx`; owner 12-30, beside Xiaohongshu's): its cover, and under it the title alone, two lines in regular
+  weight; no description, no site. The cover is a picture between 3:4 and 4:3, cut around what matters in it, which the computer saw in its pixels
+  (`daemon/feed/look.go`, no model); a drawing or a chart on a plain ground stands whole on that ground, and a page of text or a bare mark is no
+  cover. Video, saved and talked about are small marks in the cover's corner. Read before the page was opened, the title is a shade
+  softer and nothing else changes. Asked for less like, it keeps its place and size, with Undo.
+  **Without a picture the cover is words** (`ui/feed/Cover.tsx`, `core/feed/cover.ts`): a hook of two to four short lines that the round
+  writes with the card, one word stressed, one emoji. Five designs (paper, tint, poster, ruled paper, one large word) in the
+  colours of ten subjects; a subject has its favourites, and none is like one of the two before it. They look the same in light and dark, as a photograph does, in the
+  system's own type: a Chinese display face is megabytes for a handful of words. Every line stays one line, the type as large as the
+  longest allows. A card from before rounds wrote hooks gets one out of its headline.
   **A press opens the card's page** (`ui/feed/CardPage.tsx`): the picture grows out of its place in the stream and goes back into it
-  (`sharedElement`), all of them to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
+  (`sharedElement`), all of them whole, to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
   Less in the header, what was said about it, and Brain's box at the foot. **A long press** (a right click) offers Save, Share, Open its
   page, Less. What it cost is a row under its switch in Settings, General.
   In a wide window the Feed is a place in the bar at the left pane's foot, after Brain (`ui/shell/MacRail.tsx`; owner 12-30), only while it is on: marked

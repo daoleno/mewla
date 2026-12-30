@@ -91,6 +91,15 @@ export function Icon(props: { name: IconName; size?: number; tone?: ColorName; m
   return <View style={{ width: size(), height: size(), ...move.style }}>{canvas}</View>;
 }
 
+/** An icon that turns for as long as what it asks for is under way; paler instead with reduced motion. */
+export function TurningIcon(props: { name: IconName; size?: number; tone?: ColorName; turning: () => boolean }) {
+  return (
+    <If when={props.turning()} else={<Icon name={props.name} size={props.size} tone={props.tone} />}>
+      <View testID="turning" style={{ opacity: reduceMotion() ? 0.45 : 1 }}><Icon name={props.name} size={props.size} tone={props.tone} motion="spin" /></View>
+    </If>
+  );
+}
+
 /** What `drawIn` draws with: the Canvas's context, as its `draw` hands it over. */
 type Pen = Parameters<NonNullable<Parameters<typeof Canvas>[0]["draw"]>>[0];
 

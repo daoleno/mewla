@@ -69,8 +69,14 @@ func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func
 		Check: ask(feedCheckTask, "", "low", "0.5", false),
 		Write: ask(feedWriteTask, "", "medium", "0.5", false),
 		Ready: func() error {
+			if brain.HostOff() {
+				return errFeedAgent
+			}
 			if askers[feedFindTask].Askable() != nil {
 				return errFeedWeb
+			}
+			if agent, _, routing := askers[feedReadTask].Expected(); !comicAgent(agent, preferred(), routing) {
+				return errFeedAgent
 			}
 			return nil
 		},
@@ -181,10 +187,12 @@ func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrub
 			logger.Error("feed.md cannot be written", applog.Err(err))
 		}
 	}
-	guide()
 	maker := newFeedMaker(store, brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-feed"),
 		func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }, names)
 	maker.Changed = changed
+	maker.Came = guide
+	maker.LookAround()
+	guide()
 	where := func() *time.Location {
 		if at := zone(); at != nil {
 			return at
@@ -398,6 +406,9 @@ func printFeed(out io.Writer, action string, view *feed.View) {
 	switch {
 	case action == "off":
 		fmt.Fprintln(out, "The feed is off.")
+		return
+	case view != nil && view.Needs != "":
+		fmt.Fprintln(out, view.Needs+" It comes by itself once that is here.")
 		return
 	case action == "on":
 		if view != nil && len(view.Rounds) > 0 {

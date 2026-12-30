@@ -1,12 +1,14 @@
 import { Image, platform, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { feedFace, WORDS, type FeedTile } from "../../core/feed/columns";
+import { facePosition, feedFace, WORDS, type FeedTile } from "../../core/feed/columns";
+import { coverOf } from "../../core/feed/cover";
 import { filmLength, type FeedCard, type FeedRow } from "../../core/feed/feed";
 import { createPicture } from "../chat/ChatImage";
 import { Icon as Mark } from "../icons/Icon";
 import { Icon } from "../kit/Icon";
 import { PRESS, PRESSED } from "../kit/press";
 import { openCalendarItem } from "../shell/nav";
+import { Cover } from "./Cover";
 import { feedPicture, lessLike } from "./state";
 
 type CardRow = Extract<FeedRow, { kind: "card" }>;
@@ -19,57 +21,56 @@ export const faceKey = (card: string): string => `feed-face-${card}`;
 const HOLD_MS = 380;
 
 /** A picture of a card, filling its place; the place is there before it. */
-export function Face(props: { path: () => string; fit?: "cover" | "contain" }) {
+export function Face(props: { path: () => string; fit?: "cover" | "contain"; position?: () => string | undefined }) {
   const picture = createPicture(props.path, (path) => feedPicture(path));
-  return <If when={picture.url()}><Image src={picture.url()!} onError={() => picture.fail()} accessibilityElementsHidden style={{ width: "100%", height: "100%", objectFit: props.fit ?? "cover" }} /></If>;
+  return <If when={picture.url()}><Image src={picture.url()!} onError={() => picture.fail()} accessibilityElementsHidden style={{ width: "100%", height: "100%", objectFit: props.fit ?? "cover", objectPosition: props.position?.() }} /></If>;
 }
 
 /** The play mark in the middle of a video's still, and how long it is. */
-export function PlayMark(props: { seconds: number; small?: boolean }) {
+export function PlayMark(props: { seconds: number }) {
   return (
     <>
-      <View class="absolute inset-0 items-center justify-center"><View class={`${props.small ? "size-9" : "size-14"} items-center justify-center rounded-full bg-black/45`}><Mark name="play" size={props.small ? 18 : 26} color="seal-foreground" /></View></View>
+      <View class="absolute inset-0 items-center justify-center"><View class="size-14 items-center justify-center rounded-full bg-black/45"><Mark name="play" size={26} color="seal-foreground" /></View></View>
       <If when={props.seconds}><View class="absolute bottom-1.5 end-1.5 rounded-md bg-black/45 px-1.5 py-0.5"><Text class="text-micro font-semibold text-seal-foreground">{filmLength(props.seconds)}</Text></View></If>
     </>
   );
 }
 
 /**
- * A card in the stream: its picture to the card's edges, its title; what it is and where it is from stand on its page. That it is
- * kept or was talked about is a mark in the cover's corner, so it takes no room of the words. Without a picture its headline is the
- * cover. A press opens its page, a long one (a right click) its few actions.
+ * A card in the stream: its cover, and its title in two lines; all of its words and its whole pictures stand on its page. The cover is
+ * a picture cut around what matters in it, or without one the card's hook in large type (./Cover.tsx). That it is a video, is kept or
+ * was talked about is a mark in the cover's corner. A press opens its page, a long one (a right click) its few actions.
  * The card clips nothing: the picture that goes back into it from its page would be cut at its edges.
- * Its size and place are the layout's (core/feed/columns.ts); read when the page was opened, its words are quiet.
+ * Its size and place are the layout's (core/feed/columns.ts).
  */
 export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; actions: (card: FeedCard) => CardAction[]; onOpen: (card: FeedCard) => void; onMenu: (card: FeedCard) => void }) {
   const row = () => props.tile().row as CardRow;
   const card = () => row().card;
   const face = () => feedFace(card());
-  const ink = () => (row().read ? "text-muted-foreground" : "text-foreground");
+  /** A drawing or a chart, shown whole on its own ground. A film's still is always cut. */
+  const whole = () => !card().film && face()?.look?.kind === "whole";
   const spoken = () => [`${row().read ? "Already read. " : ""}${card().headline}.`, card().why, card().film ? "Video" : "", card().saved ? "Saved" : "", props.talked() ? "Talked about" : ""].filter(Boolean).join(" ");
   return (
     <If when={!card().less} else={
-      <View testID={`feed-card-${card().id}`} class="flex-1 items-center justify-center gap-1 rounded-xl border border-border px-3">
+      <View testID={`feed-card-${card().id}`} class="flex-1 items-center justify-center gap-1 rounded-md border border-border px-3">
         <Text class="text-center text-caption text-muted-foreground">Less like this</Text>
         <Button testID={`feed-undo-${card().id}`} accessibilityLabel={`Undo less like: ${card().headline}`} onPress={() => void lessLike(untracked(card))} class="min-h-[44px] items-center justify-center px-4 active:opacity-70"><Text class="text-sub font-semibold text-foreground">Undo</Text></Button>
       </View>}>
       <View testID={`feed-card-${card().id}`} role="button" accessible accessibilityLabel={spoken()} accessibilityActions={props.actions(card()).map(({ id, label }) => ({ name: id, label }))}
         onAccessibilityAction={({ actionName }) => props.actions(untracked(card)).find((one) => one.id === actionName)?.run()}
         onPress={() => props.onOpen(untracked(card))} onLongPress={platform.desktop ? undefined : () => props.onMenu(untracked(card))} delayLongPress={HOLD_MS} onContextMenu={platform.desktop ? () => props.onMenu(untracked(card)) : undefined}
-        style={PRESS} activeStyle={PRESSED} class="flex-1 rounded-xl bg-card active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-        <If when={face()} else={
-          <View class="justify-center rounded-xl bg-tile" style={{ height: props.tile().face, paddingHorizontal: WORDS.cover.pad }}>
-            <Text class={`text-title font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text>
-          </View>}>
-          <View sharedElement={faceKey(card().id)} class="w-full overflow-hidden rounded-t-xl bg-tile" style={{ height: props.tile().face }}>
-            <Face path={() => face()?.path ?? ""} />
-            <If when={card().film}><PlayMark small seconds={card().film!.seconds} /></If>
-          </View>
-        </If>
-        <If when={face()}><View style={{ padding: WORDS.pad }}><Text class={`text-sub font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text></View></If>
-        <If when={props.talked() || card().saved}><View testID={`feed-marks-${card().id}`} class="absolute end-1.5 top-1.5 flex-row gap-1 rounded-full bg-black/45 px-1.5 py-1" style={{ pointerEvents: "none" }}>
+        style={PRESS} activeStyle={PRESSED} class="flex-1 rounded-md bg-card active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+        <View sharedElement={face() ? faceKey(card().id) : undefined} class="w-full overflow-hidden rounded-t-md bg-tile" style={{ height: props.tile().face, backgroundColor: whole() ? face()!.look!.ground || undefined : undefined }}>
+          <If when={face()} else={<If when={props.tile().cover}><Cover cover={() => coverOf(card())} fit={() => props.tile().cover!} /></If>}>
+            <Face path={() => face()?.path ?? ""} fit={whole() ? "contain" : "cover"} position={() => (face() ? facePosition(face()!, props.tile().width / props.tile().face) : undefined)} />
+          </If>
+        </View>
+        {/* As quiet as a title is under its picture; once read, a shade softer. */}
+        <Text class={`text-sub ${row().read ? "text-foreground/80" : "text-foreground"}`} style={{ marginTop: WORDS.title.over, marginHorizontal: WORDS.title.pad, lineHeight: WORDS.title.line, numberOfLines: props.tile().title }}>{card().headline}</Text>
+        <If when={props.talked() || card().saved || (card().film && face())}><View testID={`feed-marks-${card().id}`} class="absolute end-1.5 top-1.5 flex-row gap-1 rounded-full bg-black/45 px-1.5 py-1" style={{ pointerEvents: "none" }}>
           <If when={props.talked()}><Mark name="chat" size={13} color="seal-foreground" /></If>
           <If when={card().saved}><Mark name="bookmark-fill" size={13} color="seal-foreground" /></If>
+          <If when={card().film}><Mark name="play" size={13} color="seal-foreground" /></If>
         </View></If>
       </View>
     </If>
@@ -80,7 +81,7 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
 export function MoreTile(props: { tile: () => FeedTile }) {
   const row = () => props.tile().row as Extract<FeedRow, { kind: "more" }>;
   return (
-    <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="flex-1 flex-row items-center gap-1 rounded-xl bg-card px-2.5 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+    <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="flex-1 flex-row items-center gap-1 rounded-md bg-card px-2.5 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
       <Text class="min-w-0 flex-1 text-caption text-foreground line-clamp-2">{`${row().count} more in ${row().from.title}`}</Text>
       <Icon name="chevron-right" size={14} tone="faint" />
     </Button>
