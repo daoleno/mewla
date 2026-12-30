@@ -90,15 +90,28 @@ describe("the Feed's columns", () => {
     expect(at(feedLayout([block("a", changed)], 390))).toEqual(at(feedLayout([block("a", cards)], 390)));
   });
 
-  test("a title takes the lines it needs, two at most, and the card has room for them and no line besides", () => {
+  test("a title stands there whole, in the lines it needs, and the card has room for them and no line besides", () => {
     const { pad, over, under, line } = WORDS.title;
     for (const width of [320, 390, 1180]) {
       for (const headline of ["A kettle", "A kettle that rests at any degree you set and holds it for the hour, with the price"]) {
         const one = feedLayout([block("a", [card("long", { headline, pictures: [picture(1200, 630)] })])], width).tiles[0]!;
-        expect(one.title).toBe(Math.min(2, textLines(headline, 15, one.width - 2 * pad)));
+        expect(one.title).toBe(textLines(headline, 15, one.width - 2 * pad));
         expect(one.height).toBe(one.face + over + under + one.title * line);
       }
     }
+  });
+
+  test("where a system's font breaks a title otherwise, the card makes room for the lines it drew, and what stands under it moves", () => {
+    const cards = many("a", 9);
+    const counted = feedLayout([block("a", cards)], 390);
+    const first = counted.tiles[0]!;
+    const drawn = feedLayout([block("a", cards)], 390, 1, counted, new Map([[first.id, first.title + 2]]));
+    expect(drawn.tiles[0]!.title).toBe(first.title + 2);
+    expect(drawn.tiles[0]!.height).toBe(first.height + 2 * WORDS.title.line);
+    for (const one of drawn.tiles) for (const other of drawn.tiles) if (other !== one && other.x === one.x && other.y >= one.y) expect(other.y).toBeGreaterThanOrEqual(one.y + one.height + COLUMNS.gap);
+    // The one beside it is as it was, and is not drawn anew.
+    expect(drawn.tiles[1]).toBe(counted.tiles[1]!);
+    expect(feedLayout([block("a", cards)], 390).tiles[0]!.title).toBe(first.title);
   });
 
   test("words take the lines they need: whole words, wide characters anywhere, a closing mark never first", () => {

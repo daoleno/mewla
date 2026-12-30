@@ -289,6 +289,18 @@ func TestAStrictRunFailsRatherThanAskAnotherAgent(t *testing.T) {
 	}
 }
 
+func TestAQuestionAskedOnceKeepsNothingForTheNext(t *testing.T) {
+	said := `echo '{"is_error":false,"structured_output":{"off":"'"$DISABLE_PROMPT_CACHING"'"}}'`
+	for _, once := range []bool{true, false} {
+		j := agentFixture(t, map[string]string{"claude": said}, "claude")
+		j.once = once
+		out, _, err := j.runAgents(context.Background(), "s", "p", "{}")
+		if err != nil || strings.Contains(string(out), `"1"`) != once {
+			t.Fatalf("once %v: out=%s err=%v", once, out, err)
+		}
+	}
+}
+
 func TestClaudeReportsItsWebSearches(t *testing.T) {
 	searched := `echo '{"is_error":false,"structured_output":{"from":"claude"},"modelUsage":{"claude-sonnet-5-6":{"webSearchRequests":3},"claude-haiku-5-5":{"webSearchRequests":1}}}'`
 	j := agentFixture(t, map[string]string{"claude": searched}, "claude")

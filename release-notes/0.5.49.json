@@ -4,6 +4,7 @@
   "highlights": [],
   "fixes": [
     "On an agent's page, its pointer shows what it presses. Tap a field and the keyboard comes up.",
-    "An agent that finishes while you look on leaves its last picture there."
+    "An agent that finishes while you look on leaves its last picture there.",
+    "Titles in the Feed stand there whole, on every card and at every text size."
   ]
 }

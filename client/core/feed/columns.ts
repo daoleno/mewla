@@ -14,7 +14,7 @@ export const COLUMNS = { side: 5, gap: 5, ideal: 232, least: 138, most: 6 } as c
 export const SHAPES = { tall: 3 / 4, wide: 4 / 3 } as const;
 /** The words' sizes and lines: the classes in ui/feed/Tile.tsx draw them so. */
 export const WORDS = {
-  title: { size: 15, line: 21, most: 2, pad: 10, over: 8, under: 10 },
+  title: { size: 15, line: 21, pad: 10, over: 8, under: 10 },
   heading: { line: 24, over: 14, under: 8 },
 } as const;
 
@@ -82,7 +82,7 @@ export type FeedTile = {
   height: number;
   /** The cover's height. */
   face: number;
-  /** The lines its title stands in. */
+  /** The lines its title stands in, all of it. */
   title: number;
   /** The cover of words, on a card with no picture to show. */
   cover: CoverFit | null;
@@ -94,23 +94,30 @@ export type FeedBlock = { id: string; heading: string; rows: FeedRow[] };
 
 type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "cover">;
 /** The room each card takes at the width it was last asked for: marked read, the others' words are not counted again. */
-const rooms = new WeakMap<FeedCard, { scale: number; room: Room }>();
-function roomOf(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null): Room {
+const rooms = new WeakMap<FeedCard, { scale: number; drawn: number | undefined; room: Room }>();
+function roomOf(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null, drawn?: number): Room {
   const known = row.kind === "card" ? rooms.get(row.card) : undefined;
-  if (known && known.room.width === width && known.scale === scale && (known.room.cover?.design ?? null) === design) return known.room;
-  const room = measure(row, width, scale, design);
-  if (row.kind === "card") rooms.set(row.card, { scale, room });
+  if (known && known.room.width === width && known.scale === scale && known.drawn === drawn && (known.room.cover?.design ?? null) === design) return known.room;
+  const room = measure(row, width, scale, design, drawn);
+  if (row.kind === "card") rooms.set(row.card, { scale, drawn, room });
   return room;
 }
 
-function measure(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null): Room {
-  if (row.kind === "more") return { width, height: Math.round(Math.max(44, 36 * scale + 16)), face: 0, title: 2, cover: null };
-  const { size, line, most, pad, over, under } = WORDS.title;
+function measure(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null, drawn?: number): Room {
+  if (row.kind === "more") {
+    const title = drawn ?? textLines(moreWords(row), MORE.size * scale, width - MORE.beside);
+    return { width, height: Math.round(Math.max(44, title * MORE.line * scale + 16)), face: 0, title, cover: null };
+  }
+  const { size, line, pad, over, under } = WORDS.title;
   const cover = design ? fitCover(coverOf(row.card), design, width) : null;
   const face = cover?.height ?? Math.round(width / feedShape(feedFace(row.card)!));
-  const title = Math.min(most, textLines(row.card.headline, size * scale, width - 2 * pad));
+  const title = drawn ?? textLines(row.card.headline, size * scale, width - 2 * pad);
   return { width, face, title, cover, height: Math.round(face + title * line * scale + over + under) };
 }
+
+/** What the row of a result's other things says, its size and line, and the room beside it. */
+export const moreWords = (row: Extract<FeedRow, { kind: "more" }>): string => `${row.count} more in ${row.from.title}`;
+export const MORE = { size: 13, line: 18, beside: 38 } as const;
 
 const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>
   a.kind === "card" ? b.kind === "card" && a.card === b.card && a.read === b.read : b.kind === "more" && a.count === b.count && a.from === b.from;
@@ -125,8 +132,9 @@ const STEP_IN = 3;
  * The cards of each block, the newest first and each in the column that is shortest there. Only covers of words stand apart: one
  * would sooner take the next column, or let the next picture of its round go first, than stand under or beside another.
  * A heading stands across all columns, level. A card that is as it was in `before` is the same object: nothing of it is drawn anew.
+ * `drawn` are the lines a title turned out to take, by card, where the system's font did not break it as it was counted here.
  */
-export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1, before?: FeedLayout): FeedLayout {
+export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1, before?: FeedLayout, drawn?: ReadonlyMap<string, number>): FeedLayout {
   const was = new Map(before?.tiles.map((one) => [one.id, one]));
   const columns = feedColumns(width, scale);
   const { side, gap } = COLUMNS;
@@ -171,11 +179,11 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
       const { column } = seat;
       const design = row.kind === "card" && wordy(row) ? designOf(coverOf(row.card), designs) : null;
       if (design) designs.push(design);
-      const room = roomOf(row, wide, scale, design);
+      const room = roomOf(row, wide, scale, design, drawn?.get(row.id));
       const y = ends[column]!;
       const next: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y, ...room };
       const old = was.get(row.id);
-      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.cover === next.cover && sameRow(old.row, row) ? old : next);
+      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.title === next.title && old.cover === next.cover && sameRow(old.row, row) ? old : next);
       ends[column] = y + room.height + gap;
       last[column] = design ? { from: y, to: y + room.face } : null;
     }
