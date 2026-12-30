@@ -173,6 +173,16 @@ func TestARestartGivesEachSessionItsRowBack(t *testing.T) {
 		same(t, restarted, "restarted")
 	})
 
+	t.Run("no session host at the first look", func(t *testing.T) {
+		unseen := startedDaemon(rows, ledger)
+		backend := useFakeSessionBackend(unseen, newFakeSessionBackend())
+		backend.listErr = ErrSessionHostGone
+		unseen.poll()
+		restarted := startedDaemon(rows, ledger, panes...)
+		restarted.poll()
+		same(t, restarted, "restarted")
+	})
+
 	t.Run("a Session that is gone is forgotten", func(t *testing.T) {
 		restarted := startedDaemon(rows, ledger, panes[1:]...)
 		restarted.poll()

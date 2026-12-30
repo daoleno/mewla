@@ -2073,6 +2073,11 @@ func (w *Watcher) poll() {
 	events := w.projectPollResultsLocked(results)
 	events = append(events, w.projectMissingWorkersLocked(missing)...)
 	w.compactWorkerOrderLocked()
+	// err is the inventory's: a first one taken without a session host lists
+	// nothing and proves no Session gone.
+	if err == nil && w.rows != nil {
+		w.rows.listed = true
+	}
 	// Recovery acts only on a poll that follows a complete published
 	// inventory (supervise), never on the first observation after startup.
 	if !w.snapshotReady {

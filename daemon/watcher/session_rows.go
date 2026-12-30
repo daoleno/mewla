@@ -45,6 +45,9 @@ type sessionRows struct {
 	// found holds the rows read at start whose Session has not been found yet;
 	// the watcher's mu guards it.
 	found map[string]sessionRow
+	// listed is set once the session host has listed its Sessions: only then
+	// is a row whose Session is missing done with. Also under the watcher's mu.
+	listed bool
 	// mu orders the writes and guards written. It is taken before the
 	// watcher's, never under it.
 	mu      sync.Mutex
@@ -92,10 +95,10 @@ func (w *Watcher) restoreRowLocked(worker *classifier.Worker) {
 // read off the terminal again.
 func (w *Watcher) keepRows() {
 	w.mu.RLock()
-	rows, ready := w.rows, w.snapshotReady
+	rows := w.rows
+	listed := rows != nil && rows.listed
 	w.mu.RUnlock()
-	// Before the first complete inventory a Session not listed yet is not gone.
-	if rows == nil || !ready {
+	if !listed {
 		return
 	}
 	// Taken under the file's lock, so a later picture is never overwritten by
