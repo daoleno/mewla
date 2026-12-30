@@ -1,13 +1,21 @@
 {
   "releases": [
     {
+      "version": "0.5.50",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Select text in Brain's chat starts with the part under your finger, not the whole message."
+      ]
+    },
+    {
       "version": "0.5.49",
       "date": "2026-12-30",
       "highlights": [],
       "fixes": [
-        "On an agent's page you see its presses, a tapped field brings the keyboard, its last picture stays.",
-        "Pictures and titles in the Feed stand there whole; nothing of them is cut away.",
-        "Select text in Brain's chat starts with the part under your finger, not the whole message."
+        "On an agent's page, its pointer shows what it presses. Tap a field and the keyboard comes up.",
+        "An agent that finishes while you look on leaves its last picture there.",
+        "Pictures and titles in the Feed stand there whole; nothing of them is cut away."
       ]
     },
     {
