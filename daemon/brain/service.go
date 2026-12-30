@@ -160,6 +160,10 @@ type Service struct {
 	sessionConversationReaders map[string]*work.ProviderConversationReader
 
 	dispatchMu sync.Mutex
+	// submissionAbsentTo is, per provider turn of a held review lease, the Seq
+	// up to which the Host's transcript was read without the submission in it.
+	// Under dispatchMu.
+	submissionAbsentTo map[string]int
 	// laneRedrive is set while a lane pass an abort asked for is waiting to
 	// run (redriveHostLaneLater), so a burst of aborts queues one pass.
 	laneRedrive atomic.Bool
@@ -758,7 +762,7 @@ func (s *Service) ReconcileSignalSystemStartup(workers []*classifier.Worker, lim
 		// restart sees "unknown" for a Host whose Turn is still running.
 		live := worker != nil && hasTurn && !watcher.TurnTerminal(turn.Status) &&
 			turn.ControlState != watcher.TurnControlOwnershipLost &&
-			hasCurrentTurn && currentTurn.TurnID == handling.ProviderTurnID
+			hasCurrentTurn && !hostTurnSuperseded(turn, currentTurn)
 		if !live {
 			// The delivered lease ends without a disposition; the same
 			// unresolved action remains visible for explicit recovery (row 16).
@@ -1850,7 +1854,7 @@ func (s *Service) reconcileReviewLeasesLocked() error {
 			}
 			// A missed terminal edge or superseding admitted turn ends only
 			// this handling. Delivery remains consumed, never replayed.
-			if found && watcher.TurnImmutable(turn.Status) || currentFound && current.TurnID != claimed.ProviderTurnID {
+			if found && watcher.TurnImmutable(turn.Status) || currentFound && hostTurnSuperseded(turn, current) {
 				if _, err := s.endHostHandling(claimed.WorkID, claimed.HandlingID, claimed.ProviderTurnID, claimed.DeliveryHostSessionID); err != nil {
 					return err
 				}
@@ -1967,6 +1971,16 @@ func (s *Service) reconcileReviewLeasesLocked() error {
 	return nil
 }
 
+// hostTurnSuperseded says the Host has moved on from turn to current. Two events
+// Claude took into one Activity are both being handled until it ends.
+func hostTurnSuperseded(turn, current watcher.TurnSnapshot) bool {
+	if current.TurnID == turn.TurnID {
+		return false
+	}
+	activity := strings.TrimSpace(turn.ActivityID)
+	return activity == "" || strings.TrimSpace(current.ActivityID) != activity || watcher.TurnImmutable(current.Status)
+}
+
 // Missing transport evidence cannot downgrade a canonical mutation fence.
 // Hold that exact capability while unrelated reviews keep making progress.
 func (s *Service) reconcileUnsentReview(action WorkReviewAction) error {
@@ -1981,10 +1995,11 @@ func (s *Service) reconcileUnsentReview(action WorkReviewAction) error {
 }
 
 // recoverAmbiguousReviewLocked re-enters only an already-persisted exact
-// pending transaction. Reconstructed bytes must match its durable digest
-// before the watcher is called. The watcher duplicate path may resolve from
-// authoritative provider evidence but cannot enqueue input again. A failed
-// retry never releases the original ambiguous authority.
+// pending transaction. The Host's transcript is asked first; reconstructed
+// bytes must match the durable digest before the watcher is called. The watcher
+// duplicate path may resolve from authoritative provider evidence but cannot
+// enqueue input again. A failed retry never releases the original ambiguous
+// authority.
 func (s *Service) recoverAmbiguousReviewLocked(claimed WorkReviewAction) (bool, bool, error) {
 	hostID := strings.TrimSpace(claimed.DeliveryHostSessionID)
 	submission, found, err := s.store.InputAdmission(hostID, claimed.ProviderTurnID)
@@ -1995,6 +2010,19 @@ func (s *Service) recoverAmbiguousReviewLocked(claimed WorkReviewAction) (bool, 
 		submission.WorkID != claimed.WorkID || submission.SessionID != hostID ||
 		submission.ProposedTurnID != claimed.ProviderTurnID {
 		return false, false, fmt.Errorf("ambiguous Work review %s lacks its exact pending submission", claimed.WorkID)
+	}
+	// What was sent is the submission's digest. The payload below is made again
+	// from the Work as it is now, which Brain may have changed since, so it must
+	// not decide whether the transcript is asked.
+	if recovered, matched, err := s.recoverPendingFromBoundHostConversation(submission); err != nil {
+		if matched {
+			return false, true, err
+		}
+	} else if recovered {
+		if err := s.consumeRecoveredReview(claimed); err != nil {
+			return false, true, err
+		}
+		return true, true, nil
 	}
 	item, err := s.store.Work(claimed.WorkID)
 	if err != nil {
@@ -2009,16 +2037,6 @@ func (s *Service) recoverAmbiguousReviewLocked(claimed WorkReviewAction) (bool, 
 	}
 	if claimed.ClaimedAt == nil {
 		return false, true, fmt.Errorf("ambiguous Work review %s has no claim timestamp", claimed.WorkID)
-	}
-	if recovered, matched, err := s.recoverPendingFromBoundHostConversation(submission); err != nil {
-		if matched {
-			return false, true, err
-		}
-	} else if recovered {
-		if err := s.consumeRecoveredReview(claimed); err != nil {
-			return false, true, err
-		}
-		return true, true, nil
 	}
 	acceptedAt := claimed.ClaimedAt.UTC()
 	result, submitErr := s.watcher.SubmitBrainHostInput(
@@ -2050,14 +2068,16 @@ func (s *Service) consumeRecoveredReview(claimed WorkReviewAction) error {
 }
 
 // recoverPendingFromBoundHostConversation uses the Host Session's persisted
-// provider transcript identity, never cwd/latest-session guessing. The latest
-// public provider-native user row must carry the exact pending digest (native
-// admission hash or visible body) and occur after admission; Grok chat_history
-// rows may omit timestamps, in which case the enclosing Activity clock is the
-// admission time. The current provider Activity must be a valid lifecycle
-// enclosing that row. Only then may the pending transaction become a canonical
-// Turn. matched=true means exact evidence was found and any resolution error is
-// a consistency failure rather than a reason to fall back to ambient probing.
+// provider transcript identity, never cwd/latest-session guessing. A public
+// provider-native user row written since the submission must carry its exact
+// pending digest (native admission hash or visible body). It need not be the
+// newest: Claude records what it was sent during a compaction only once that
+// ends, all of it together. Grok chat_history rows may omit timestamps, in which
+// case the Activity clock is the admission time. The Activity the row belongs to
+// must be a valid lifecycle. Only then may the pending transaction become a
+// canonical Turn. matched=true means exact evidence was found and any resolution
+// error is a consistency failure rather than a reason to fall back to ambient
+// probing.
 func (s *Service) recoverPendingFromBoundHostConversation(
 	submission watcher.InputAdmission,
 ) (recovered bool, matched bool, err error) {
@@ -2066,14 +2086,18 @@ func (s *Service) recoverPendingFromBoundHostConversation(
 		(strings.TrimSpace(host.ProviderSessionID) == "" && strings.TrimSpace(host.TranscriptPath) == "") {
 		return false, false, err
 	}
-	conversation, err := s.HostBoundProviderConversation()
+	conversation, err := s.hostConversationSince(submission)
 	if err != nil {
 		return false, false, err
 	}
 	resolution, observation, matched := boundHostConversationSubmissionResolution(conversation, submission, s.now().UTC())
 	if !matched {
+		if submittedRow(conversation, submission) == nil {
+			s.noteSubmissionAbsent(submission.ProposedTurnID, conversation)
+		}
 		return false, false, nil
 	}
+	delete(s.submissionAbsentTo, submission.ProposedTurnID)
 	if _, err := s.store.ResolveInputAdmission(resolution); err != nil {
 		return false, true, err
 	}
@@ -2105,23 +2129,14 @@ func boundHostConversationSubmissionResolution(
 		return watcher.InputAdmissionResolution{}, watcher.ProviderActivityObservation{}, false
 	}
 	wantDigest := strings.TrimSpace(submission.PayloadSHA256)
-	var userEvent *work.CodexConversationEvent
-	for index := len(conversation.Events) - 1; index >= 0; index-- {
-		event := &conversation.Events[index]
-		if event.Kind != "user_message" {
-			continue
-		}
-		if work.IsPrivateHostPrompt(event.Body) {
-			continue
-		}
-		userEvent = event
-		break
-	}
-	if userEvent == nil || strings.TrimSpace(userEvent.ID) == "" || userEvent.Seq <= 0 ||
-		!eventMatchesPendingPayloadDigest(*userEvent, wantDigest) {
+	userEvent := submittedRow(conversation, submission)
+	if userEvent == nil {
 		return watcher.InputAdmissionResolution{}, watcher.ProviderActivityObservation{}, false
 	}
-	activity := conversation.Activity
+	activity := activityOfRow(conversation, userEvent)
+	if activity == nil {
+		return watcher.InputAdmissionResolution{}, watcher.ProviderActivityObservation{}, false
+	}
 	activityID := strings.TrimSpace(activity.ID)
 	activityStartedAt, activityOK := parseBoundHostAdmissionTime(activity.StartedAt)
 	if activityID == "" || !activityOK || activityStartedAt.IsZero() {
@@ -2176,6 +2191,96 @@ func boundHostConversationSubmissionResolution(
 		},
 		ResolvedAt: resolvedAt.UTC(),
 	}, observation, true
+}
+
+// submittedRow is the user row that carries exactly the submitted bytes, which
+// name their own handling, so no other row does; nil when conversation has none
+// written since the submission.
+func submittedRow(conversation work.CodexConversation, submission watcher.InputAdmission) *work.CodexConversationEvent {
+	for index := len(conversation.Events) - 1; index >= 0; index-- {
+		event := &conversation.Events[index]
+		if event.Kind != "user_message" || strings.TrimSpace(event.ID) == "" || event.Seq <= 0 || work.IsPrivateHostPrompt(event.Body) {
+			continue
+		}
+		if at, ok := parseBoundHostAdmissionTime(event.Timestamp); ok && at.Before(submission.AcceptedAt.UTC()) {
+			continue
+		}
+		if eventMatchesPendingPayloadDigest(*event, submission.PayloadSHA256) {
+			return event
+		}
+	}
+	return nil
+}
+
+// activityOfRow is the Activity a row belongs to: the first that had not settled
+// when it was written. A provider that keeps no earlier ones answers for the
+// current one only: nil when that began after the row and another message came
+// between, since it may be the other's.
+func activityOfRow(conversation work.CodexConversation, row *work.CodexConversationEvent) *work.ProviderActivity {
+	at, dated := parseBoundHostAdmissionTime(row.Timestamp)
+	if !dated {
+		return conversation.Activity
+	}
+	turns := conversation.Turns
+	if len(turns) == 0 {
+		turns = conversation.ProviderActivities
+	}
+	for index := range turns {
+		if settledAt, settled := parseBoundHostAdmissionTime(turns[index].SettledAt); !settled || !settledAt.Before(at) {
+			return &turns[index]
+		}
+	}
+	if startedAt, ok := parseBoundHostAdmissionTime(conversation.Activity.StartedAt); ok && startedAt.After(at) {
+		for _, event := range conversation.Events {
+			if event.Kind == "user_message" && event.Seq > row.Seq {
+				return nil
+			}
+		}
+	}
+	return conversation.Activity
+}
+
+// hostConversationSince is the Host's bound conversation as far as it settles
+// whether and in which turn the Host took the submission. What Chat shows does
+// when it holds the row in the current turn, or no row and every event since;
+// otherwise a Claude transcript is read back to the submission.
+func (s *Service) hostConversationSince(submission watcher.InputAdmission) (work.CodexConversation, error) {
+	conversation, err := s.HostBoundProviderConversation()
+	if err != nil || !conversation.Available || len(conversation.Events) == 0 {
+		return conversation, err
+	}
+	if row := submittedRow(conversation, submission); row != nil {
+		at, dated := parseBoundHostAdmissionTime(row.Timestamp)
+		if !dated || conversation.Activity == nil {
+			return conversation, nil
+		}
+		if startedAt, ok := parseBoundHostAdmissionTime(conversation.Activity.StartedAt); !ok || !startedAt.After(at) {
+			return conversation, nil
+		}
+	} else {
+		first := conversation.Events[0]
+		at, dated := parseBoundHostAdmissionTime(first.Timestamp)
+		if !dated || !at.After(submission.AcceptedAt) || first.Seq <= s.submissionAbsentTo[submission.ProposedTurnID] {
+			return conversation, nil
+		}
+	}
+	identity, err := s.hostBoundProviderTranscriptIdentity()
+	if err != nil || identity.Provider != work.WorkerProviderClaude {
+		return conversation, err
+	}
+	return work.LoadClaudeHostConversationSince(identity, submission.AcceptedAt)
+}
+
+// noteSubmissionAbsent remembers how far the transcript was read without the
+// submission in it, so a lease that stays held does not read it all each pass.
+func (s *Service) noteSubmissionAbsent(providerTurnID string, conversation work.CodexConversation) {
+	if len(conversation.Events) == 0 {
+		return
+	}
+	if s.submissionAbsentTo == nil {
+		s.submissionAbsentTo = map[string]int{}
+	}
+	s.submissionAbsentTo[providerTurnID] = conversation.Events[len(conversation.Events)-1].Seq
 }
 
 func eventMatchesPendingPayloadDigest(event work.CodexConversationEvent, wantDigest string) bool {

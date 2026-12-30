@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A Claude transcript only grows, and a Brain host's reaches hundreds of MB,
@@ -55,7 +56,7 @@ func parseClaudeConversationTail(path string) (CodexConversation, bool, error) {
 	if err != nil {
 		return CodexConversation{}, false, err
 	}
-	seed, ok, err := claudeTailSeed(file, info, path)
+	seed, ok, err := claudeTailSeed(file, info, path, time.Time{})
 	if err != nil || !ok {
 		return CodexConversation{}, false, err
 	}
@@ -73,8 +74,10 @@ type claudeTailParse struct {
 
 // claudeTailSeed is the tail parse: nil, false when the end of the file cannot
 // be proven to hold the whole answer. The window and the builder stop at the
-// last complete line, or at a last line that is a complete record already.
-func claudeTailSeed(file *os.File, info os.FileInfo, path string) (*claudeTailParse, bool, error) {
+// last complete line, or at a last line that is a complete record already. With
+// since, the window also starts with a prompt written by then, so it holds
+// every record written after it.
+func claudeTailSeed(file *os.File, info os.FileInfo, path string, since time.Time) (*claudeTailParse, bool, error) {
 	size := info.Size()
 	if size < claudeTailMinBytes {
 		return nil, false, nil
@@ -107,6 +110,7 @@ func claudeTailSeed(file *os.File, info os.FileInfo, path string) (*claudeTailPa
 		builder.sessionID = sessionID
 		builder.cwd = cwd
 		builder.abandoned = scan.abandoned()
+		builder.activityLifecycle.keepPast = !since.IsZero()
 		parsed, lineNumber := 0, prefixLines
 		consumeClaudeLines(data, prefixLines+1, func(number int, line []byte) {
 			parsed++
@@ -114,6 +118,9 @@ func claudeTailSeed(file *os.File, info os.FileInfo, path string) (*claudeTailPa
 			builder.consumeLine(number, line)
 		})
 		if builder.supportedRecords == 0 || len(builder.events) < maxCodexConversationEvents {
+			continue
+		}
+		if !since.IsZero() && parseNormalizedCodexTimestamp(builder.events[0].Timestamp).After(since) {
 			continue
 		}
 		if claudeTailObserve != nil {
@@ -124,6 +131,46 @@ func claudeTailSeed(file *os.File, info os.FileInfo, path string) (*claudeTailPa
 		}, true, nil
 	}
 	return nil, false, nil
+}
+
+// parseClaudeConversationSince is the conversation with every event written
+// after since, and the turns they happened in, where parseClaudeConversation
+// keeps the newest maxCodexConversationEvents that Chat shows.
+func parseClaudeConversationSince(path string, since time.Time) (CodexConversation, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return CodexConversation{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return CodexConversation{}, err
+	}
+	seed, ok, err := claudeTailSeed(file, info, path, since)
+	if err != nil {
+		return CodexConversation{}, err
+	}
+	var builder *claudeConversationBuilder
+	if ok {
+		builder = seed.builder
+	} else {
+		builder = newClaudeConversationBuilder(strings.TrimSuffix(pathBase(path), ".jsonl"))
+		builder.activityLifecycle.keepPast = true
+		if builder.abandoned, err = claudeAbandonedRecords(path); err != nil {
+			return CodexConversation{}, err
+		}
+		if err := consumeClaudeJSONL(path, builder.consumeLine); err != nil {
+			return CodexConversation{}, err
+		}
+	}
+	if builder.supportedRecords == 0 {
+		return CodexConversation{}, errClaudeNoSupportedRecords
+	}
+	conversation := builder.conversationOf(builder.events)
+	if conversation.Activity != nil {
+		conversation.Turns = append(builder.activityLifecycle.past, *conversation.Activity)
+	}
+	return conversation, nil
 }
 
 func pathBase(path string) string {

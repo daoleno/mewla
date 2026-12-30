@@ -291,7 +291,7 @@ func (s *claudeIncrementalState) seed(path string) (CodexConversation, error) {
 	if err != nil {
 		return CodexConversation{}, err
 	}
-	tail, ok, err := claudeTailSeed(file, info, path)
+	tail, ok, err := claudeTailSeed(file, info, path, time.Time{})
 	if err != nil {
 		return CodexConversation{}, err
 	}
@@ -432,19 +432,5 @@ func (b *claudeConversationBuilder) snapshot() CodexConversation {
 	}
 	own := make([]CodexConversationEvent, len(events))
 	copy(own, events)
-	for index := range own {
-		if own[index].Seq <= 0 {
-			own[index].Seq = index + 1
-		}
-	}
-	return conversationWithActivity(CodexConversation{
-		Available:       true,
-		Source:          claudeConversationSource,
-		SessionID:       firstNonEmpty(b.sessionID, b.sourceID),
-		CWD:             b.cwd,
-		Events:          own,
-		CompactedAt:     b.compactedAt,
-		CompactFailedAt: b.compactFailedAt,
-		CompactFailure:  b.compactFailure,
-	}, &b.activityLifecycle)
+	return b.conversationOf(own)
 }

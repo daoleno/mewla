@@ -124,6 +124,15 @@ func LoadHostConversationByIdentity(identity HostTranscriptIdentity) (CodexConve
 	return NewProviderConversationReader().LoadByIdentity(identity)
 }
 
+// LoadClaudeHostConversationSince reads a bound Claude transcript for proving
+// what the Host was given: it holds every event written after since and the
+// turns they happened in, where LoadByIdentity keeps the newest that Chat shows.
+func LoadClaudeHostConversationSince(identity HostTranscriptIdentity, since time.Time) (CodexConversation, error) {
+	return NewProviderConversationReader().loadBoundFileConversation(identity, claudeConversationSource, func(path string) (CodexConversation, error) {
+		return parseClaudeConversationSince(path, since)
+	})
+}
+
 // LoadByIdentity reads a previously bound provider conversation. Source
 // selection is the identity; cwd matching is not authority.
 func (r *ProviderConversationReader) LoadByIdentity(identity HostTranscriptIdentity) (CodexConversation, error) {

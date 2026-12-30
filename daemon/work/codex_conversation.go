@@ -42,6 +42,10 @@ type CodexConversation struct {
 	// provider session has advanced to a later native turn. It is never a UI
 	// event surface and is not serialized.
 	ProviderActivities []ProviderActivity `json:"-"`
+	// Turns are the Activities Events happened in, oldest first, Activity the
+	// last; only LoadClaudeHostConversationSince fills it. They tell which turn
+	// took a message the provider has since moved on from.
+	Turns []ProviderActivity `json:"-"`
 	// CompactedAt is when the provider last compacted the conversation (Claude's
 	// compact_boundary record), "" when it never did. Parser-internal, like
 	// ProviderActivities: turn recovery waits on it after sending /compact.
@@ -102,6 +106,9 @@ type ProviderActivityError struct {
 // Activity, and only a distinct start after settlement advances the lifecycle.
 type providerActivityLifecycle struct {
 	activity *ProviderActivity
+	// past are the settled Activities before it, oldest first, when keepPast.
+	past     []ProviderActivity
+	keepPast bool
 }
 
 func (l *providerActivityLifecycle) start(id, startedAt string) {
@@ -116,6 +123,9 @@ func (l *providerActivityLifecycle) start(id, startedAt string) {
 		}
 		if l.activity.ID == id {
 			return
+		}
+		if l.keepPast {
+			l.past = append(l.past, *l.snapshot())
 		}
 	}
 	l.activity = &ProviderActivity{

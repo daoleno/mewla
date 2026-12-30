@@ -1417,9 +1417,14 @@ func (b *claudeConversationBuilder) conversation() CodexConversation {
 	if len(b.events) > maxCodexConversationEvents {
 		b.events = b.events[len(b.events)-maxCodexConversationEvents:]
 	}
-	for index := range b.events {
-		if b.events[index].Seq <= 0 {
-			b.events[index].Seq = index + 1
+	return b.conversationOf(b.events)
+}
+
+// conversationOf is the conversation showing events, which it numbers in place.
+func (b *claudeConversationBuilder) conversationOf(events []CodexConversationEvent) CodexConversation {
+	for index := range events {
+		if events[index].Seq <= 0 {
+			events[index].Seq = index + 1
 		}
 	}
 	return conversationWithActivity(CodexConversation{
@@ -1427,7 +1432,7 @@ func (b *claudeConversationBuilder) conversation() CodexConversation {
 		Source:          claudeConversationSource,
 		SessionID:       firstNonEmpty(b.sessionID, b.sourceID),
 		CWD:             b.cwd,
-		Events:          b.events,
+		Events:          events,
 		CompactedAt:     b.compactedAt,
 		CompactFailedAt: b.compactFailedAt,
 		CompactFailure:  b.compactFailure,
