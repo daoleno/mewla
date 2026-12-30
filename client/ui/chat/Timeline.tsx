@@ -341,10 +341,11 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
         <If when={HeldBlocks()?.choosing()} else={<Text testID="user-message-text" onPress={held ? undefined : tap} onLongPress={held ? undefined : holdIsNoTap} onLayout={lifted ? undefined : ({ bounds }) => textHeight.set(bounds.size.height)}
           class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>}>
           {/* Select text on it: each line a view of its own, to take the one the finger was on. */}
-          <View testID="user-message-text" class="shrink-0">{(said() ?? "").split("\n").map((line) => {
-            const text = <Text class={`${type.bubbleText} ${SELECTION}`}>{line || " "}</Text>;
-            return line.trim() ? <SelectBlock>{text}</SelectBlock> : text;
-          })}</View>
+          <View testID="user-message-text" class="shrink-0">{(said() ?? "").split("\n").map((line) => (
+            <If when={line.trim()} else={<Text class={type.bubbleText}> </Text>}>
+              <SelectBlock><Text class={`${type.bubbleText} ${SELECTION}`}>{line}</Text></SelectBlock>
+            </If>
+          ))}</View>
         </If>
         <If when={folded()}><BubbleFade /></If>
       </View>
@@ -519,9 +520,9 @@ function ReplyText(props: ReplyTextProps) {
       renderTableActions={(table) => <TableMark table={table} />}
       classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
       onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-      renderCustom={(node) => node.name === HOLD_BLOCK
-        ? <SelectBlock style={node.attributes?.room ? { marginTop: Number(node.attributes.room) } : undefined}>{drawn(() => null, () => ({ blocks: node.children ?? [] }), () => false)}</SelectBlock>
-        : <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}
+      renderCustom={(node) => <If when={node.name === HOLD_BLOCK} else={<If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}>
+        <SelectBlock style={node.attributes?.room ? { marginTop: Number(node.attributes.room) } : undefined}>{drawn(() => null, () => ({ blocks: node.children ?? [] }), () => false)}</SelectBlock>
+      </If>}
       renderImage={(image) => {
         const key = pictureKey(props.item().id, image.src);
         return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={props.width} onOpen={() => props.handlers.openPicture?.(key)}
