@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.51",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Brain is no longer called to an agent that is only waiting, after Mewla updates its computer."
+      ]
+    },
+    {
       "version": "0.5.50",
       "date": "2026-12-31",
       "highlights": [],
