@@ -41,6 +41,9 @@ type AskerOptions struct {
 	Web bool
 	// SearchOnly leaves a Web run WebSearch alone: it opens no page itself.
 	SearchOnly bool
+	// Once: no two of its questions begin alike, so Claude Code is told to keep
+	// none for the next: it keeps them for an hour, at twice the price of reading them.
+	Once bool
 	// Strict asks one executor only, the routed one or else the preferred: when
 	// it fails the Ask fails with its cause, and no other agent answers instead.
 	Strict bool
@@ -60,6 +63,7 @@ func NewAsker(options AskerOptions) *Asker {
 		web:         options.Web,
 		searchOnly:  options.SearchOnly,
 		strict:      options.Strict,
+		once:        options.Once,
 		model:       options.Model,
 	}}
 }

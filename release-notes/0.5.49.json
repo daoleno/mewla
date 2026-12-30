@@ -1,8 +1,9 @@
 {
   "version": "0.5.49",
-  "date": "2026-12-31",
+  "date": "2026-12-30",
   "highlights": [],
   "fixes": [
-    "This update is a new app: on a phone, install it once from the store or the page you got Mewla from."
+    "Titles in the Feed stand there whole, on every card and at every text size.",
+    "Select words in a message on your phone: Reply comes first in the menu, then Copy."
   ]
 }

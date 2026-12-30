@@ -93,7 +93,7 @@ export function MenuPopover(props: {
     <><If when={props.open() && props.anchor()}><Overlay anchor={props.anchor()} placement="bottom" align="end" offset={6} margin={12} onPressOutside={props.onClose} onCancel={props.onClose}>
         <View testID={props.testID ?? "menu-popover"} role="menu" accessibilityLabel={props.title?.() ?? "Menu"}
           class="w-[288px] gap-0.5 overflow-hidden rounded-(--radius-menu) border border-border bg-popover py-1.5 shadow-float">
-          <If when={props.title?.()}><Text class="px-[18px] pb-1 pt-2 text-caption font-semibold text-muted-foreground line-clamp-1">{props.title!()!}</Text></If>
+          <If when={props.title?.()}><Text class="px-[18px] pb-1 pt-2 text-caption font-semibold text-muted-foreground">{props.title!()!}</Text></If>
           {props.items().map((item) => <MenuRow item={item} onPress={() => props.onSelect(item.id)} />)}
         </View>
       </Overlay></If></>

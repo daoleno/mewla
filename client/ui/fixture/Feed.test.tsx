@@ -400,6 +400,33 @@ describe("the Feed", () => {
     expect([app.shows("id:feed-film-player"), app.shows("label:Play the video, 1:23")]).toEqual([false, true]);
   });
 
+  // Owner 12-30: a title cut with "…" in the stream. The lines are the ones drawn, in the system's own font and size of text.
+  for (const [width, fontScale] of [[320, 1], [390, 1], [390, 1.3], [390, 2], [1280, 1]] as const) {
+    test(`a title of any length stands there whole, and its card is as high as it takes, at ${width} and text of ${fontScale}`, async () => {
+      const app = await open("./FeedApp.tsx", { platform: "android", width, height: 6000, fontScale, host: { ...phoneHost({}, { "app.feedAsked": () => null }), params: {} } });
+      await app.waitFor("id:box-cat", { timeout: 10_000 });
+      const titles = [
+        "The night train to the coast runs again from 23 March, with sleeping cars and a carriage for bicycles, dogs and very tall lamps",
+        "山中钟声合唱团1月9日起在湖边老茶馆连唱六晚，《灯下听雨》全本首次公开，凭旧票根可以免费入场再听一遍",
+        "Kettle 4.10.2 发布：默认水温改为 80°C，旧款 Kettle 3 仍可用 KETTLE_COMPAT 开关",
+        "Donaudampfschifffahrtsgesellschaftskapitänsmütze gefunden",
+        "A kettle",
+      ];
+      const cards = titles.flatMap((headline, i) => [[], [{ path: "/state/feed/1.jpg", width: 320, height: 200 }]].map((pictures, k) => (
+        { id: `t${i}${k}`, headline, why: "", url: "https://example.com", source: "example.com", published: "", pictures, read: false })));
+      await app.host.send("feed.now", { rounds: [{ id: "t", made_at: new Date().toISOString(), seen: true, cards }] });
+      await openFeed(app);
+      await app.wait(600);
+      for (const { id, headline } of cards) {
+        const [box, title] = [app.layout(`id:feed-card-${id}`)!, app.layout(`id:feed-title-${id}`)!];
+        const style = app.texts().includes(headline);
+        const left = box.y + box.height - (title.y + title.height);
+        // Its foot is ten points under the last line: no line over the edge, none left empty.
+        expect([id, style, left >= 8 && left <= 12]).toEqual([id, true, true]);
+      }
+    });
+  }
+
   test("a card is kept and shared as its headline and link alone; one wanted less keeps its place, moves nothing, and comes back", async () => {
     const shared: string[] = [];
     const app = await scene({}, shared);

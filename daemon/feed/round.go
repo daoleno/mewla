@@ -12,6 +12,7 @@ import (
 	"math"
 	"math/bits"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -228,8 +229,9 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (Round, error) {
 	return m.make(ctx, zone, false, func(Round) {})
 }
 
-// make is Make that shows the round each time more of its cards are ready: the
-// writer takes what the searches have so far, while the others go on.
+// make is Make that shows the round when some of its cards are ready: for
+// somebody who asked for it the writer takes what the first searches have, while
+// the others go on.
 func (m *Maker) make(ctx context.Context, zone *time.Location, small bool, show func(Round)) (round Round, err error) {
 	started := m.now()
 	round = Round{MadeAt: started, Cards: []Card{}}
@@ -342,17 +344,18 @@ func (m *Maker) make(ctx context.Context, zone *time.Location, small bool, show 
 	}
 	go func() { work.Wait(); close(ready) }()
 	var wrong error
-	for finds := range ready {
-		if wrong != nil {
+	var finds []Find
+	for waiting := true; waiting; {
+		var more []Find
+		if more, waiting = <-ready; wrong != nil {
 			continue
 		}
-		for waiting := true; waiting; {
-			select {
-			case more, ok := <-ready:
-				finds, waiting = append(finds, more...), ok
-			default:
-				waiting = false
-			}
+		finds = append(finds, more...)
+		// Each time the writer is asked it reads anew what they were told before. So
+		// it is asked for the first cards of somebody who waits for them, and for
+		// all others at once: it chooses better among many, too.
+		if len(finds) == 0 || waiting && (!kept.Asked || len(u.Cards) > 0) {
+			continue
 		}
 		had := len(u.Cards)
 		if wrong = m.write(ctx, u, finds, false, kept, today); wrong != nil {
@@ -360,6 +363,7 @@ func (m *Maker) make(ctx context.Context, zone *time.Location, small bool, show 
 		} else if len(u.Cards) > had {
 			show(now())
 		}
+		finds = nil
 	}
 	if err := context.Cause(ctx); err != nil && wrong == nil {
 		return round, err
@@ -612,7 +616,7 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, kept state
 	if !s.Found {
 		found, err := ask[struct {
 			Finds []Find `json:"finds"`
-		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(s.Lines, m.lists(ctx, s.Lines), s.Rules, kept, today), finderSchema)
+		}](ctx, u, "finding", m.Find, finderSystem, finderPrompt(s.Lines, m.lists(ctx, s.Lines, kept.shown()), s.Rules, kept, today), finderSchema)
 		if err != nil {
 			return fmt.Errorf("looking: %w", err)
 		}
@@ -666,8 +670,11 @@ func (m *Maker) search(ctx context.Context, u *unfinished, s *search, kept state
 	return nil
 }
 
-// lists are what the pages the topics start from list now, by topic.
-func (m *Maker) lists(ctx context.Context, lines []Line) []string {
+var listed = regexp.MustCompile(`<(https?://[^>\s]+)>`)
+
+// lists are what the pages the topics start from list now, by topic. What was a
+// card already has no address there: it was chosen again and again.
+func (m *Maker) lists(ctx context.Context, lines []Line, shown map[string][]string) []string {
 	out := make([]string, len(lines))
 	var wait sync.WaitGroup
 	for i, line := range lines {
@@ -686,7 +693,12 @@ func (m *Maker) lists(ctx context.Context, lines []Line) []string {
 				logger.Warn("a page the person follows did not open", applog.Err(err))
 				return
 			}
-			runes := []rune(page.Links)
+			runes := []rune(listed.ReplaceAllStringFunc(page.Links, func(link string) string {
+				if shown[sameAddress(link[1:len(link)-1])] != nil {
+					return "(shown before)"
+				}
+				return link
+			}))
 			out[i] = string(runes[:min(len(runes), listRunes)])
 		}()
 	}
@@ -895,50 +907,17 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 	drop := func(find Find, why string) {
 		dropped = append(dropped, Drop{Headline: find.Headline, URL: find.URL, Why: why})
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s.\n", today.Format("Monday, 2 January 2006"))
-	for i, find := range finds {
-		fmt.Fprintf(&b, "\n# Find %d\nHeadline: %s\nFacts: %s\nPublished: %s\n\nPassages of %s:\n%s\n", i+1, find.Headline, find.Facts, find.Published, find.URL,
-			passages(find.page.Text, find.Headline+" "+find.Facts+" "+find.Published+" "+find.told, passageRunes))
-		if links := linksOut(find.page.Links, find.URL, find.Headline+" "+find.Facts); len(links) > 0 {
-			fmt.Fprintf(&b, "\nIts links to other sites:\n%s\n", strings.Join(links, "\n"))
-		}
-		if len(find.page.Shots) > 0 {
-			fmt.Fprintf(&b, "\nIts pictures and videos:\n%s\n", strings.Join(shotLines(find.page.Shots), "\n"))
-		}
-		if find.talk != "" {
-			fmt.Fprintf(&b, "\nWhat people say of it at %s:\n%s\n", find.Talk, find.talk)
-		}
-	}
-	answer, err := ask[struct {
-		Finds []struct {
-			Find      int    `json:"find"`
-			Holds     bool   `json:"holds"`
-			Headline  string `json:"headline"`
-			Facts     string `json:"facts"`
-			Published string `json:"published"`
-			Timeless  bool   `json:"timeless"`
-			Retold    bool   `json:"retold"`
-			First     string `json:"first"`
-			Shows     []int  `json:"shows"`
-			Video     int    `json:"video"`
-		} `json:"finds"`
-	}](ctx, u, "checking", m.Check, checkerSystem, b.String(), checkerSchema)
+	verdicts, err := m.verdicts(ctx, u, finds, today)
 	if err != nil {
 		return nil, nil, err
 	}
 	shown := kept.shown()
-	verdicts := map[int]int{}
-	for i, verdict := range answer.Finds {
-		verdicts[verdict.Find] = i + 1
-	}
 	for i, find := range finds {
-		at := verdicts[i+1]
-		if at == 0 || !answer.Finds[at-1].Holds || tidy(answer.Finds[at-1].Headline) == "" || tidy(answer.Finds[at-1].Facts) == "" {
+		verdict := verdicts[i]
+		if !verdict.Holds || tidy(verdict.Headline) == "" || tidy(verdict.Facts) == "" {
 			drop(find, "its page does not say it")
 			continue
 		}
-		verdict := answer.Finds[at-1]
 		find.Headline, find.Facts = tidy(verdict.Headline), tidy(verdict.Facts)
 		told := find.Published
 		find.Published = publishedDay(find.page, strings.TrimSpace(verdict.Published))
@@ -964,6 +943,78 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 		}
 	}
 	return held, dropped, nil
+}
+
+// checkEach is how many finds one question holds against their pages: of more
+// the small model gets some wrong, and takes longer.
+const checkEach = 3
+
+// checking is how many of them are asked at a time, each a process of the agent's.
+var checking = make(chan struct{}, 4)
+
+// verdict is what the check says of a find; one it does not speak of does not hold.
+type verdict struct {
+	Find      int    `json:"find"`
+	Holds     bool   `json:"holds"`
+	Headline  string `json:"headline"`
+	Facts     string `json:"facts"`
+	Published string `json:"published"`
+	Timeless  bool   `json:"timeless"`
+	Retold    bool   `json:"retold"`
+	First     string `json:"first"`
+	Shows     []int  `json:"shows"`
+	Video     int    `json:"video"`
+}
+
+// verdicts holds finds against their pages, some at a time, and answers in their order.
+func (m *Maker) verdicts(ctx context.Context, u *unfinished, finds []Find, today time.Time) ([]verdict, error) {
+	out := make([]verdict, len(finds))
+	var wait sync.WaitGroup
+	var mu sync.Mutex
+	var failed error
+	for from := 0; from < len(finds); from += checkEach {
+		some := finds[from:min(from+checkEach, len(finds))]
+		wait.Go(func() {
+			checking <- struct{}{}
+			defer func() { <-checking }()
+			answer, err := ask[struct {
+				Finds []verdict `json:"finds"`
+			}](ctx, u, "checking", m.Check, checkerSystem, checkerPrompt(some, today), checkerSchema)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed = err
+				return
+			}
+			for _, one := range answer.Finds {
+				if one.Find >= 1 && one.Find <= len(some) {
+					out[from+one.Find-1] = one
+				}
+			}
+		})
+	}
+	wait.Wait()
+	return out, failed
+}
+
+// checkerPrompt is each find with what its page says.
+func checkerPrompt(finds []Find, today time.Time) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Today is %s.\n", today.Format("Monday, 2 January 2006"))
+	for i, find := range finds {
+		fmt.Fprintf(&b, "\n# Find %d\nHeadline: %s\nFacts: %s\nPublished: %s\n\nPassages of %s:\n%s\n", i+1, find.Headline, find.Facts, find.Published, find.URL,
+			passages(find.page.Text, find.Headline+" "+find.Facts+" "+find.Published+" "+find.told, passageRunes))
+		if links := linksOut(find.page.Links, find.URL, find.Headline+" "+find.Facts); len(links) > 0 {
+			fmt.Fprintf(&b, "\nIts links to other sites:\n%s\n", strings.Join(links, "\n"))
+		}
+		if len(find.page.Shots) > 0 {
+			fmt.Fprintf(&b, "\nIts pictures and videos:\n%s\n", strings.Join(shotLines(find.page.Shots), "\n"))
+		}
+		if find.talk != "" {
+			fmt.Fprintf(&b, "\nWhat people say of it at %s:\n%s\n", find.Talk, find.talk)
+		}
+	}
+	return b.String()
 }
 
 // show takes the pictures and the video of its page the check chose, and has

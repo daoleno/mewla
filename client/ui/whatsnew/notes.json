@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.49",
+      "date": "2026-12-30",
+      "highlights": [],
+      "fixes": [
+        "Titles in the Feed stand there whole, on every card and at every text size.",
+        "Select words in a message on your phone: Reply comes first in the menu, then Copy."
+      ]
+    },
+    {
       "version": "0.5.48",
       "date": "2026-12-30",
       "highlights": [

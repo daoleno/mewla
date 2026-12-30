@@ -153,7 +153,25 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), waiting: waiting(), read: read() ?? undefined }) : []));
   const today = derived(() => new Date(now()).toDateString());
   let laid: FeedLayout | undefined;
-  const layout = derived(() => (laid = feedLayout(feedBlocks(rows(), { now: (today(), untracked(now)), apart: apart(), plain: saved() }), wide() || windowSize().width, fontScale(), laid)));
+  /** The lines titles turned out to take where they are not as counted, for one width and one size of text. */
+  const drawn = signal<{ of: string; lines: ReadonlyMap<string, number> }>({ of: "", lines: new Map() });
+  const drawnOf = () => `${wide()} ${fontScale()}`;
+  const layout = derived(() => (laid = feedLayout(feedBlocks(rows(), { now: (today(), untracked(now)), apart: apart(), plain: saved() }), wide() || windowSize().width, fontScale(), laid, drawn().of === drawnOf() ? drawn().lines : undefined)));
+  let heard = new Map<string, number>();
+  let hearing: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(hearing));
+  const onLines = (id: string, lines: number) => {
+    const tile = untracked(layout).tiles.find((one) => one.id === id);
+    if (!tile || (heard.get(id) ?? tile.title) === lines) return;
+    heard.set(id, lines);
+    clearTimeout(hearing);
+    // All that were drawn together, at once.
+    hearing = setTimeout(() => untracked(() => {
+      const of = drawnOf();
+      drawn.set({ of, lines: new Map([...(drawn().of === of ? drawn().lines : []), ...heard]) });
+      heard = new Map();
+    }), 0);
+  };
   const talked = derived(() => feedTalked(brainRows()));
   let page: ScrollRef | undefined;
   /** How far the page has gone, and by steps, for what is drawn. */
@@ -265,7 +283,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
               <Each of={layout().headings} key={(one) => one.id}>{(one) => <Text role="header" testID="feed-day" class="absolute text-body font-semibold text-foreground" style={{ start: 16, top: one().y, lineHeight: WORDS.heading.line }}>{one().text}</Text>}</Each>
               <Each of={seats()} key={(_, seat) => seat}>{(seat) => <If when={seat()}>{(one) => (
                 <View class="absolute" style={{ start: one().x, top: one().y, width: one().width, height: one().height }}>
-                  <If when={one().row.kind === "card"} else={<MoreTile tile={one} />}><CardTile tile={one} talked={() => talked().has(one().id)} actions={cardActions} onOpen={(card) => openCard(card.id)} onMenu={menu} /></If>
+                  <If when={one().row.kind === "card"} else={<MoreTile tile={one} onLines={onLines} />}><CardTile tile={one} talked={() => talked().has(one().id)} actions={cardActions} onOpen={(card) => openCard(card.id)} onMenu={menu} onLines={onLines} /></If>
                 </View>
               )}</If>}</Each>
             </View>
