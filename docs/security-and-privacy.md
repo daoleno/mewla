@@ -43,7 +43,11 @@ An HTML file a Session wrote opens as an untrusted page: a signed 30-minute
 link, a sandboxed origin with no Mewla storage, cookies or sign-in, fetching
 only its own folder (no hidden files, parents or symlinks out) and `https:`
 addresses. It can still send its folder's files to the web: open pages only
-from agents you trust with them.
+from agents you trust with them. **Open in browser** opens that same link at
+your computer itself; over Mewla Relay it is encrypted up to your computer. A
+phone takes the computer's https name first. One with none is reached at the
+plain address you paired, unencrypted on a home network, where whoever reads
+the link can open the page's folder until it expires.
 
 [Screen](screen.md) works only after someone at the computer allows that
 device. Video and input are encrypted end to end with keys signed by the

@@ -360,7 +360,7 @@ in the chat:
 | Markdown, text, code | Rendered or as text; text files also have **Copy** (up to 50 MB) |
 | Images, PDF | Zoomable; up to 50 MB. In a browser a PDF opens in its own tab |
 | Video (mp4, m4v, mov, webm), audio (mp3, m4a, wav, ogg, opus, flac) | Streamed, so seeking starts at once; up to 2 GB |
-| HTML | The page runs as a browser shows it, scripts and neighbouring files included; its films play and its download links save, whatever their size; **Full screen**, and on a Mac or in a browser **Open in browser** |
+| HTML | The page runs as a browser shows it, scripts and neighbouring files included; its films play and its download links save, whatever their size; **Full screen** and **Open in browser** |
 
 Every file has **Download**, whatever its size, and is saved under its own name. On Android and iOS you choose
 the folder; Mewla for Mac saves into Downloads (an existing name gets " (1)");
@@ -376,6 +376,13 @@ only its own folder (see [Security and privacy](security-and-privacy.md)).
 The page itself, its scripts and stylesheets show up to 64 MB each. A page a
 Session on another computer wrote shows without the files beside it: name a
 film there by its path to watch or download it.
+
+**Open in browser** opens the page in your browser, for 30 minutes. On a
+phone that is your computer's own address, so it stays open and reloads
+whatever Mewla does: its `https://….m.mewla.ai` name when it is signed in
+(`mewla login`), the https address you added, or the home network or Tailscale
+address you paired. A computer on a relay of your own has no name a browser
+trusts: sign it in, or pair by address.
 
 Web and email addresses open in your browser and mail app; `javascript:` and
 `data:` links never open.

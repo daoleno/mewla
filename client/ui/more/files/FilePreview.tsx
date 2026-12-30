@@ -17,7 +17,7 @@ import {
   SESSION_FILE_NO_IDENTITY,
 } from "../../../core/files/presentation";
 import { getSessionFileMetadata, getSessionFileText } from "../../../core/files/requests";
-import { grantSessionPage, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
+import { grantSessionPage, grantSessionPageForBrowser, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
 import {
   bindSessionFileRequestToGeneration,
   buildSessionFileBinarySource,
@@ -77,6 +77,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
   const page = signal<SessionPage | null>(null);
   const outside = signal<SessionPage | null>(null);
   const full = signal(false);
+  const opening = signal(false);
   const loading = signal(true);
   const problem = signal<Problem | null>(null);
   const stale = signal(false);
@@ -201,17 +202,27 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
       .finally(() => (downloading = ""));
   };
 
-  /** The page in the system browser, under a grant signed at the press (a browser opens a tab for some seconds after one). */
-  const onOpenInBrowser = () => {
+  /**
+   * The page in the system browser, under a grant signed at the press (a browser opens a tab for some seconds after
+   * one), at an address that browser reaches by itself (`grantSessionPageForBrowser`).
+   */
+  const onOpenInBrowser = async () => {
     const d = daemon();
     const found = metadata();
-    if (!d || !found) return;
-    void grantSessionPage(d.server, bindSessionFileRequestToGeneration(request(), found))
-      .then((granted) => openUrl(granted.url))
-      .then((result) => {
-        if (!result.opened) failInPlace("The browser blocked the new tab. Allow pop-ups for Mewla and try again.", false);
-      })
-      .catch((error: unknown) => failInPlace(failureText(error, "The page could not be opened."), isStaleSessionFileError(error)));
+    if (!d || !found || opening()) return;
+    const mine = epoch;
+    opening.set(true);
+    try {
+      const url = await grantSessionPageForBrowser(d.server, bindSessionFileRequestToGeneration(request(), found), platform.os);
+      // Closed, or another computer's by now: nothing opens over what the person went on to.
+      if (mine !== epoch) return;
+      const result = await openUrl(url);
+      if (!result.opened && mine === epoch) failInPlace(PHONE ? "No browser on this phone opened the page." : "The browser blocked the new tab. Allow pop-ups for Mewla and try again.", false);
+    } catch (error) {
+      if (mine === epoch) failInPlace(failureText(error, "The page could not be opened."), isStaleSessionFileError(error));
+    } finally {
+      opening.set(false);
+    }
   };
 
   // A switch to another computer closes the file: it was that computer's.
@@ -243,7 +254,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     ...shellMenuItems(stack),
     ...(stale() ? [{ id: "refresh", label: "Refresh Changed File" }] : []),
     ...(canCopy() ? [{ id: "copy", label: "Copy" }] : []),
-    ...(shownPage() && OPEN_IN_BROWSER ? [{ id: "browser", label: "Open in Browser" }] : []),
+    ...(shownPage() ? [{ id: "browser", label: "Open in Browser" }] : []),
     ...(shownPage() ? [{ id: "full", label: "Full Screen" }] : []),
   ];
   const openMacMenu = async () => {
@@ -252,7 +263,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     if (runShellMenuItem(stack, action)) return;
     if (action === "refresh") void load();
     else if (action === "copy") onCopy();
-    else if (action === "browser") onOpenInBrowser();
+    else if (action === "browser") void onOpenInBrowser();
     else if (action === "full") full.set(true);
   };
 
@@ -271,7 +282,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
           onPress={onDownload}
         />
         <If when={canCopy()}><Action testID="file-copy" label={copied() ? "Copied" : "Copy"} icon={copied() ? "check" : "copy"} onPress={onCopy} /></If>
-        <If when={shownPage() && OPEN_IN_BROWSER}><Action testID="file-open-browser" label="Open in browser" icon="open-external" onPress={onOpenInBrowser} /></If>
+        <If when={shownPage()}><Action testID="file-open-browser" label="Open in browser" icon="open-external" busy={opening()} disabled={opening()} onPress={() => void onOpenInBrowser()} /></If>
         <If when={shownPage()}><Action testID="file-full-screen" label="Full screen" icon="expand" onPress={() => full.set(true)} /></If>
         {/* Beside a laptop's thread the pane's own × closes it (client/DESIGN.md "The wide layout", Beside). */}
         <If when={!paneCloses()}><Action testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
@@ -300,7 +311,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-refresh", transient: true, icon: "refresh", label: "Refresh changed file", onPress: () => void load(), shown: () => stale() },
         { id: "file-download", icon: "download", label: sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() }), onPress: onDownload, disabled: () => !canDownload() || download() === "busy" },
         { id: "file-copy", icon: copied() ? "check" : "copy", label: copied() ? "Copied" : "Copy", onPress: onCopy, shown: () => canCopy() },
-        { id: "file-open-browser", icon: "open-external", label: "Open in browser", onPress: onOpenInBrowser, shown: () => !!shownPage() && OPEN_IN_BROWSER },
+        { id: "file-open-browser", icon: "open-external", label: "Open in browser", onPress: () => void onOpenInBrowser(), disabled: () => opening(), shown: () => !!shownPage() },
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
       headerRight={headerRight}
@@ -323,10 +334,10 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         presentation="fullScreen" animation="fade" accessibilityLabel={title()} class="flex-1 bg-white" statusBar={{ hidden: true }}>
         <View class="flex-1 bg-white">
           <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} onSave={onPageSave} /></If>
-          <Button testID="file-full-screen-close" accessibilityLabel="Exit full screen" onPress={() => full.set(false)}
-            class="absolute right-3 size-11 items-center justify-center rounded-full bg-black/55 active:opacity-70" style={{ top: safeArea().top + 8 }}>
-            <Icon name="close" size={20} tone="onBlack" />
-          </Button>
+          <View class="absolute right-3 flex-row gap-2" style={{ top: safeArea().top + 8 }}>
+            <FullScreenAction testID="file-full-open-browser" label="Open in browser" icon="open-external" busy={opening()} onPress={() => void onOpenInBrowser()} />
+            <FullScreenAction testID="file-full-screen-close" label="Exit full screen" icon="close" onPress={() => full.set(false)} />
+          </View>
         </View>
       </GuardedDialog>
     </NavPage>
@@ -339,7 +350,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     const found = metadata();
     if (!found) return <EmptyState title="Could not open file" detail="The file is unavailable." />;
     const renderer = classifySessionFileRenderer(found.kind);
-    if (outside()) return <EmptyState testID="file-page-outside" icon="open-external" title="Opened in browser" action="Open again" onAction={onOpenInBrowser} />;
+    if (outside()) return <EmptyState testID="file-page-outside" icon="open-external" title="Opened in browser" action="Open again" onAction={() => void onOpenInBrowser()} />;
     const read = text();
     if (renderer === "markdown" && read) return <MarkdownBody text={read} onLink={(href) => openLink(href, found)} />;
     if (renderer === "text" && read) return <TextBody text={read} />;
@@ -523,8 +534,7 @@ function SvgBody(props: { source: SessionFileBinarySource; onFail: (message: str
 /** What shows a PDF here (core/files/fileViewsHere.ts): the phones' `mewla.pdf`, the Mac's web view, or a browser's tab. */
 const PDF_VIEWER = pdfViewerFor(platform.os);
 
-/** A page opens in the system browser where one reaches the computer's URL: the desktops and the web, not a phone's in-app tunnel. */
-const OPEN_IN_BROWSER = platform.os !== "android" && platform.os !== "ios";
+const PHONE = platform.os === "android" || platform.os === "ios";
 
 /** The PDF's pages; the host refuses a file whose size is not the one inspected (it changed). */
 function PdfBody(props: { source: SessionFileBinarySource; expectedBytes: number; onFail: (message: string) => void }) {
@@ -577,6 +587,15 @@ function Action(props: { label: string; icon: IconName; onPress: () => void; dis
   return (
     <Button hitSlop={4} testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress} class="size-9 items-center justify-center rounded-full active:bg-accent disabled:opacity-40">
       <If when={props.busy} else={<Icon name={props.icon} size={18} tone="ink" />}><Spinner size={16} /></If>
+    </Button>
+  );
+}
+
+/** A full screen page's action: it lies over the page, whatever its colors, so it is white on its own dark disc. */
+function FullScreenAction(props: { label: string; icon: IconName; onPress: () => void; busy?: boolean; testID: string }) {
+  return (
+    <Button testID={props.testID} accessibilityLabel={props.label} disabled={props.busy} onPress={props.onPress} class="size-11 items-center justify-center rounded-full bg-black/55 active:opacity-70">
+      <If when={props.busy} else={<Icon name={props.icon} size={20} tone="onBlack" />}><Spinner size={18} tone="onBlack" /></If>
     </Button>
   );
 }

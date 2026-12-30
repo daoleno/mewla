@@ -9,6 +9,7 @@ import type { CodexConversation } from "../core/conversation/conversation";
 import { getCurrentServerId, getServers, markOnboarded, saveServer, SERVER_SCOPED_KEYS, setCurrentServerId, updateServer, type StoredServer } from "../core/servers";
 import { onAddressAsked, provenAddressPin } from "../core/link/addressPin";
 import { learnDirectAddresses, withDirectAddresses } from "../core/link/directAddresses";
+import { noteRouteAddresses } from "../core/link/browserAddress";
 import { provenLinkRouteChange } from "../core/link/routeUpgrade";
 import { WorkerSessions } from "../core/sessions/store";
 import type { Worker, WorkerSessionsState } from "../core/sessions/workers";
@@ -327,7 +328,10 @@ export function switchTo(server: StoredServer | null): void {
     // reached encrypted, the open connection too (core/link/addressPin.ts). An older mewla on Mewla Relay names the
     // same key in its route.
     next.on("transport_key", (frame) => learnTransportKey(frame)),
-    next.on("link_route", (frame) => learnTransportKey(frame)),
+    next.on("link_route", (frame) => {
+      noteRouteAddresses(next.server, frame);
+      return learnTransportKey(frame);
+    }),
     // A computer on Mewla Relay names the LAN and Tailscale addresses it listens on: kept for this
     // run at once, and on the saved computer so a cold start can try them.
     next.on("direct_addresses", (frame) => {

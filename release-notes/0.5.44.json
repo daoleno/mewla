@@ -3,6 +3,7 @@
   "date": "2026-12-30",
   "highlights": [],
   "fixes": [
+    "On a phone, an HTML page opens in the phone's browser too: the button beside Full screen.",
     "Your Feed is one plain timeline: a card you have read stays whole, only its words turn quiet."
   ]
 }
