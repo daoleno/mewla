@@ -199,6 +199,48 @@ export class RelayConnection {
     this.attachedTabs.delete(tabId);
     this._sessions.delete(tabId);
     this._lastHeal.delete(tabId);
+    this._home.held?.(tabId);
+  }
+
+  /**
+   * Draws a tab's page `scale` times as large, laid out for a window that much smaller; 1 lets go. Unlike a tab's
+   * zoom it holds over every navigation, from a page's first frame, and Chrome shows no zoom bubble for it. The
+   * agent's tools see the smaller page in its own pixels, but for their input, which Chrome takes in the window's
+   * (see _sendCommand). A page size the agent pins comes first. It answers false when these tools do not hold the
+   * tab: the caller zooms it.
+   */
+  async layOut(tabId, scale) {
+    const session = this._sessions.get(tabId);
+    if (this._closed || !session || !this.attachedTabs.has(tabId))
+      return false;
+    if (session.scale === scale || (!session.scale && scale === 1))
+      return true;
+    session.scale = scale === 1 ? undefined : scale;
+    try {
+      await this._drawLaidOut(tabId, session, true);
+    } catch (error) {
+      // Chrome took the tab just now: it is drawn so once given back (_restore).
+      if (TAKEN.test(String(error?.message || error)))
+        return true;
+      session.scale = undefined;
+      throw error;
+    }
+    return true;
+  }
+
+  async _drawLaidOut(tabId, session, clear = false) {
+    if (session.pinned)
+      return;
+    if (session.scale)
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 0, mobile: false, scale: session.scale, dontSetVisibleSize: true });
+    else if (clear)
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride', {});
+  }
+
+  /** How many times larger than its own pixels these tools' page is drawn for the person (layOut); 1 for any other. */
+  scaleOf(tabId) {
+    const session = this._sessions.get(tabId);
+    return (session && !session.pinned && session.scale) || 1;
   }
 
   _installEventForwarders() {
@@ -389,6 +431,8 @@ export class RelayConnection {
       if (command.method === 'Page.addScriptToEvaluateOnNewDocument' && result?.identifier)
         session.scripts.set(command.identifier, result.identifier);
     }
+    if (session)
+      await this._drawLaidOut(tabId, session);
   }
 
   // A tab the heal could not get back: Playwright lets go of the page. A closed tab may end the connection, as
@@ -506,6 +550,7 @@ export class RelayConnection {
           // A tab the agent is given is a site it works on.
           await chrome.tabs.get(target.tabId).then(tab => this.siteData.workedOn(tab?.url)).catch(() => {});
           this._notifyTabAttached(target.tabId);
+          this._home.held?.(target.tabId);
         }
       }
     }
@@ -527,6 +572,8 @@ export class RelayConnection {
       throw new Error(lostMessage());
     if (root && ACTS_IN_TAB.test(method))
       this._show(tabId);
+    if (root && method === 'Input.dispatchMouseEvent')
+      this._home.pointed?.(tabId, params);
     const session = this._sessions.get(tabId);
     // A page size the agent pins: its window takes that size first (or the size is refused, and the page keeps
     // its own), so the person watching the window sees the page the agent tests, whole.
@@ -540,6 +587,9 @@ export class RelayConnection {
     const zoom = root && MEASURES.has(method) ? await chrome.tabs.getZoom?.(tabId).catch(() => 1) ?? 1 : 1;
     if (method === 'Page.captureScreenshot' && params.clip && zoom !== 1)
       args[2] = { ...params, clip: zoomedClip(params.clip, zoom) };
+    const scale = root && AT_A_PLACE.has(method) ? this.scaleOf(tabId) : 1;
+    if (scale !== 1)
+      args[2] = scaledInput(params, scale);
     let result;
     const sentAt = Date.now();
     try {
@@ -560,8 +610,11 @@ export class RelayConnection {
       this._remember(tabId, method, params, result);
     if (pin !== undefined && session) {
       session.pinned = !!pin;
-      if (!pin)
+      if (!pin) {
         await this._home.pin?.(tabId, null);
+        // The agent let its size go, and with it Chrome let go of the person's layout.
+        await this._drawLaidOut(tabId, session).catch(error => debugLog('lay out', error));
+      }
     }
     return result;
   }
@@ -607,6 +660,15 @@ export class RelayConnection {
 
 /** The commands whose sizes are in a zoomed page's pixels on Chrome's side and in the page's own on Playwright's. */
 const MEASURES = new Set(['Page.getLayoutMetrics', 'Page.captureScreenshot']);
+
+/** The commands that act at a place of the page. */
+const AT_A_PLACE = new Set(['Input.dispatchMouseEvent', 'Input.dispatchTouchEvent', 'Input.dispatchDragEvent']);
+
+/** An input event at the same place of a page drawn `scale` times as large (layOut). Distances to scroll stay the page's own. */
+export function scaledInput(params, scale) {
+  const at = point => ({ ...point, ...(point.x === undefined ? {} : { x: point.x * scale }), ...(point.y === undefined ? {} : { y: point.y * scale }) });
+  return { ...at(params), ...(params.touchPoints ? { touchPoints: params.touchPoints.map(at) } : {}) };
+}
 
 /** A screenshot's clip in the page's own pixels, as Chrome takes it from a page zoomed by `zoom`: the picture keeps the clip's size. */
 export function zoomedClip(clip, zoom) {

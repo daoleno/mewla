@@ -136,3 +136,29 @@ func TestFrontAsksTheExtensionToBringTheWindowUp(t *testing.T) {
 		}
 	}
 }
+
+// The agent's mouse on a page laid out for the person reaches Pointed with the window it is in.
+func TestTheAgentsPointerReachesPointed(t *testing.T) {
+	b, dir := startBridge(t)
+	type point struct {
+		id, act string
+		x, y    float64
+	}
+	got := make(chan point, 1)
+	b.Pointed = func(id, act string, x, y float64) { got <- point{id, act, x, y} }
+	conn, err := DialBridgeHost(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte(`{"type":"hello","version":"9.0.0"}` + "\n" + `{"type":"pointer","id":"c1-1","act":"press","x":0.5,"y":0.25}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-got:
+		if p != (point{"c1-1", "press", 0.5, 0.25}) {
+			t.Fatalf("pointed = %+v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pointer was never told")
+	}
+}

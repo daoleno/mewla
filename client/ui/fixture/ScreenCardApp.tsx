@@ -2,7 +2,7 @@
 // --entry). The computer's display list and the picture are played here; the viewer sockets are fakes, so the full view
 // shows the card's own picture as it does until the live one comes. Never bundled: App.tsx is the app's entry.
 import "./seed";
-import { host } from "nsh";
+import { host, setFontScale } from "nsh";
 import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { installViewerSockets } from "../more/screen/testing/fakeViewerSockets";
@@ -29,6 +29,8 @@ const daemon = new FakeDaemon({
 // `fixture.done`: the agent is finished, and only its last picture is there.
 let done = false;
 host.on("fixture.done", () => { done = true; });
+// `fixture.text`: the person's text size.
+host.on("fixture.text", (scale) => setFontScale(Number(scale)));
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const real = platform();
 installPlatform({

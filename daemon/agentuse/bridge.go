@@ -69,6 +69,11 @@ type hostMessage struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// Front: a reflow that brings the window onto the person's own screen, in front (Bridge.Front).
 	Front bool `json:"front,omitempty"`
+	// Act, X and Y, in a pointer message, are what the agent's mouse did and
+	// where, as parts of the page's width and height.
+	Act string  `json:"act,omitempty"`
+	X   float64 `json:"x,omitempty"`
+	Y   float64 `json:"y,omitempty"`
 	// Host, in a reflowed or page message, is the active tab's host name.
 	Host string `json:"host,omitempty"`
 	// Pins, in a connect or rejoin, says the daemon lays the window out for a
@@ -77,6 +82,9 @@ type hostMessage struct {
 	// Keep, in a keep message, keeps the window open when its agent's
 	// browser tools let go of it (a page left for the person), or not.
 	Keep bool `json:"keep,omitempty"`
+	// On, in a field message, is whether a press left the page in a field that
+	// takes text.
+	On bool `json:"on,omitempty"`
 	// KeepsDisplay, in a role message to the person's Chrome, says the agent display outlives the daemon (a Mac's
 	// helper keeps it): the extension keeps the agents' windows on it while Mewla restarts, as the agent browser
 	// does, and lists them again (with their bounds) to the next daemon.
@@ -266,6 +274,12 @@ type Bridge struct {
 	// PageHost, when set, hears that a reflowed window's page moved to another
 	// host (its connection id, the new host name).
 	PageHost func(id, host string)
+	// Pointed, when set, hears what an agent's mouse did on a page laid out
+	// for the person, and where: parts of the page's width and height.
+	Pointed func(id, act string, x, y float64)
+	// Field, when set, hears that a press on a page laid out for the person
+	// left it in a field that takes text (on), or in none any more.
+	Field func(id string, on bool)
 	// Pin, when set, keeps the page of an agent window (its connection id) at
 	// the size its agent pinned it to, width x height pixels (0 x 0 lets go):
 	// the window is laid out for that page and the person's views show it
@@ -589,6 +603,14 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 			b.reflowReply(m)
 		case "page":
 			b.pageHost(m)
+		case "pointer":
+			if b.Pointed != nil {
+				b.Pointed(m.ID, m.Act, m.X, m.Y)
+			}
+		case "field":
+			if b.Field != nil {
+				b.Field(m.ID, m.On)
+			}
 		case "pin":
 			go b.pin(host, m)
 		case "input":

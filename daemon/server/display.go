@@ -127,6 +127,58 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(body).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "webp": still.WebP, "edge": still.Edge})
 }
 
+// pageNews tells the open views of a Worker's display what its page says of
+// itself: where the agent's pointer is, that a press landed in a text field.
+type pageNews struct {
+	mu    sync.Mutex
+	next  int
+	views map[string]map[int]func(message any)
+}
+
+func (p *pageNews) watch(worker string, hear func(message any)) (stop func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.views == nil {
+		p.views = map[string]map[int]func(any){}
+	}
+	if p.views[worker] == nil {
+		p.views[worker] = map[int]func(any){}
+	}
+	p.next++
+	id := p.next
+	p.views[worker][id] = hear
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if delete(p.views[worker], id); len(p.views[worker]) == 0 {
+			delete(p.views, worker)
+		}
+	}
+}
+
+func (p *pageNews) tell(worker string, message any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, hear := range p.views[worker] {
+		hear(message)
+	}
+}
+
+// AgentPointed tells whoever watches a Worker's page what its agent's mouse
+// did and where: parts of the page's width and height.
+func (s *Server) AgentPointed(worker, act string, x, y float64) {
+	if x >= 0 && x <= 1 && y >= 0 && y <= 1 {
+		s.pageNews.tell(worker, map[string]any{"type": "pointer", "act": act, "x": x, "y": y})
+	}
+}
+
+// AgentField tells whoever watches a Worker's page that a press on it landed
+// in a field that takes text (on), or left it: a phone brings its keyboard up
+// for the person's own press.
+func (s *Server) AgentField(worker string, on bool) {
+	s.pageNews.tell(worker, map[string]any{"type": "field", "on": on})
+}
+
 func stillShape(fit string) (stills.Shape, bool) {
 	var shape stills.Shape
 	size, dpr, _ := strings.Cut(fit, "@")
@@ -306,6 +358,10 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
 		})
 	}
+	// What the page says of itself: the agent's pointer, for the view to draw
+	// ({"type":"pointer","act":"move"|"press"|"scroll","x":…,"y":…}, parts of the page's width and height), and a
+	// press in a text field ({"type":"field","on":…}). A slow viewer misses some; the agent's browser never waits for it.
+	defer s.pageNews.watch(worker, out.advise)()
 	// Input that cannot reach the page is said: {"type":"input","problem":"…"},
 	// and {"type":"input"} once it reaches it again.
 	if view.Trouble != nil {

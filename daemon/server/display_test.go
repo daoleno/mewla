@@ -84,6 +84,24 @@ func TestDisplayListStopAndViewer(t *testing.T) {
 		t.Fatalf("reflow = %s", raw)
 	}
 
+	// The agent's pointer reaches whoever watches its page, no one else's, and only as a place on the page.
+	s.AgentPointed("w2", "press", 0.1, 0.1)
+	s.AgentPointed("w1", "press", 1.5, 0.1)
+	s.AgentPointed("w1", "press", 0.5, 0.25)
+	var point struct {
+		Act  string `json:"act"`
+		X, Y float64
+	}
+	if raw := v.next("pointer"); json.Unmarshal(raw, &point) != nil || point.Act != "press" || point.X != 0.5 || point.Y != 0.25 {
+		t.Fatalf("pointer = %s", raw)
+	}
+
+	s.AgentField("w1", true)
+	var field struct{ On bool }
+	if raw := v.next("field"); json.Unmarshal(raw, &field) != nil || !field.On {
+		t.Fatalf("field = %s", raw)
+	}
+
 	// Stop from the HTTP side holds the agent off.
 	post := func(body string) int {
 		req, _ := http.NewRequest("POST", h.URL+"/display", strings.NewReader(body))

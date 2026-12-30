@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, effect, host, keyboardFrame, lifecycle, platform, Scroll, signal, Text, untracked, View, WebView } from "nsh";
+import { cleanup, Clipboard, effect, host, Keyboard, keyboardFrame, lifecycle, platform, Scroll, signal, Text, untracked, View, WebView } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef, WebViewRef } from "nsh";
 import { Button } from "nsh/base";
@@ -238,6 +238,9 @@ export class RemoteSession {
         this.pictured = message.on;
         if (untracked(this.phase) !== "live") this.still.set(message.on);
         return;
+      case "field":
+        this.onField?.(message.on);
+        return;
       case "haptic":
         // A hold took (a right click, or a drag about to start): the finger feels it before the picture shows it.
         haptic.impact();
@@ -267,6 +270,9 @@ export class RemoteSession {
         return;
     }
   }
+
+  /** The person's own tap landed in a field of the page that takes text, or left it (the view that shows it listens). */
+  onField: ((on: boolean) => void) | null = null;
 
   /** When this connect began, how long until its socket opened and the first picture showed (0 until then), and when the computer was last told. */
   private openedAt = 0;
@@ -379,6 +385,8 @@ export class RemoteSession {
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
         reflow: (state) => attempt === this.attempt && this.laidOut(state),
+        agent: (point) => attempt === this.attempt && untracked(this.reflow).on && this.post([{ type: "agent", ...point }]),
+        field: (on) => attempt === this.attempt && this.post([{ type: "field", on }]),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
         shapeProblem: (problem) => attempt === this.attempt && this.shapeProblem.set(problem),
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),
@@ -672,6 +680,10 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
       told = props.typing;
       props.session.setTyping(told);
     });
+    // The person's own tap in a field of an agent's page brings the keyboard up, as on a page of their own; one beside it puts it away.
+    const session = untracked(() => props.session);
+    session.onField = (on) => { if (on !== untracked(() => props.typing)) props.onTypingChange(on); };
+    cleanup(() => { session.onField = null; });
   }
 
   // What the field holds as it last reported it; each change is diffed against that, not against the
@@ -837,7 +849,11 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
         // Bring the keyboard up or down when the page asks.
         if (!soft) return null;
         if (props.typing) queueMicrotask(() => input?.focus());
-        else queueMicrotask(() => input?.blur());
+        else queueMicrotask(() => {
+          input?.blur();
+          // A tap on the picture took the focus from the field first: Android's keyboard stays up then.
+          if (untracked(keyboardFrame).height > 0) Keyboard.dismiss();
+        });
         return null;
       })()}
     </View>
