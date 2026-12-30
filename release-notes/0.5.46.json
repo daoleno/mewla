@@ -1,0 +1,17 @@
+{
+  "version": "0.5.46",
+  "date": "2026-12-30",
+  "highlights": [
+    {
+      "id": "0.5.46-feed-on",
+      "title": "The Feed is on for you",
+      "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
+      "media": {
+        "scene": "feed-cards"
+      }
+    }
+  ],
+  "fixes": [
+    "In a wide window the Feed has its own button at the lower left."
+  ]
+}

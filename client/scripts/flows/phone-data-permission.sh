@@ -19,7 +19,7 @@ granted() { adb shell dumpsys package "$pkg" | grep -c 'permission.health.*grant
 pid() { adb shell pidof "$pkg" || true; }
 front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; }
 away() { adb shell input keyevent HOME; }
-page() { front; "$PHONE" shows 'home-cat|service-page' 20; if ! "$PHONE" shows service-page 0; then "$PHONE" tap home-cat; "$PHONE" tap-scroll '^Extensions$'; "$PHONE" shows service- 5 || "$PHONE" tap-scroll '^Extensions$'; "$PHONE" tap-scroll service-phone; fi; "$PHONE" shows 'health-connect|phone-health-state' 15; }
+page() { front; "$PHONE" shows 'home-cat|home-brain|service-page' 20; if ! "$PHONE" shows service-page 0; then "$PHONE" tap 'home-cat|home-brain'; "$PHONE" tap-scroll '^Extensions$'; "$PHONE" shows service- 5 || "$PHONE" tap-scroll '^Extensions$'; "$PHONE" tap-scroll service-phone; fi; "$PHONE" shows 'health-connect|phone-health-state' 15; }
 revoke() { "$PHONE" ungrant; }
 disconnect() { "$PHONE" tap 'phone-health$'; "$PHONE" tap health-disconnect; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows health-connect; }
 # Where a node is: the taps of a quick person, faster than looking each time.

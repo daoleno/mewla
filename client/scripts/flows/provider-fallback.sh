@@ -61,7 +61,7 @@ print("chat speaks", c[sys.argv[1]].get("upstream_api"))' "$chat"
 
 # A row below the fold is not on the screen: the release replay's emulator is 320x640, the lane's 1080x2400.
 reach() { for _ in 1 2 3 4 5; do "$PHONE" tap "$1" 3 && return 0; "$PHONE" scroll; done; "$PHONE" tap "$1" 3; }
-"$PHONE" tap 'home-cat'
+"$PHONE" tap 'home-cat|home-brain'
 reach '^Settings$'
 reach '^Model Providers$'
 reach "$main"

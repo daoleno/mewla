@@ -50,8 +50,8 @@ scan
 # `phone.sh install` grants everything (adb install -g), and then Android has nothing to ask: taken back first. It ends the app.
 "$PHONE" ungrant
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
-"$PHONE" shows home-cat 20
-"$PHONE" tap home-cat
+"$PHONE" shows 'home-cat|home-brain' 20
+"$PHONE" tap 'home-cat|home-brain'
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" tap-scroll photos-connect

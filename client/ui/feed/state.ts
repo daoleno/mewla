@@ -11,7 +11,7 @@ import { personHere } from "../person";
 import { nav } from "../shell/nav";
 
 /**
- * The feed of the current computer (Settings › Labs › Feed): a stream of things out in the world, made there by the
+ * The feed of the current computer (Settings › General › Feed): a stream of things out in the world, made there by the
  * person's own agent (daemon/feed). While its switch is off, nothing of it is in the app but the switch.
  * A switch of computer drops all of it.
  */

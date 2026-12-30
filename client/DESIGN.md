@@ -437,7 +437,7 @@ screen at rest, no setting and no words that explain.
   A phone's browser (NSH's phone idiom) has the taps and the panel's own ‹, not the swipe (a browser has edge
   gestures of its own): the cat's tap brings the computer page there too (12-18; the panel was drawn on the native
   apps alone, and the cat did nothing in a browser). `scripts/shots/permissions-phone.sh` and `stats-phone.sh` go through it.
-- **The cat on the box** (Labs, Feed; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
+- **The cat on the box** (while the Feed is on, as it is by default since 12-30; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
   While the Feed is on, Brain's cat lies on the top edge of Brain's message box, chin and two short paws over the edge, tail
   hanging down, and is not in the header: never two. A tap opens the Feed, whatever it does. No press-and-hold, nothing else
   to learn. It stands in a row of its own, 37 high, first in the dock, so the thread ends above it and whatever lies on the
@@ -474,14 +474,17 @@ screen at rest, no setting and no words that explain.
   the page is open stands in a block of its own, so the others keep their columns. Only the cards near the screen are drawn. (NSH's
   `List` measures its rows as they come in: two side by side stood 425 pt apart after a turn.)
   A card (`ui/feed/Tile.tsx`): its picture to its edges, in its own shape between 3:4 and 2:1, only a taller or a wider one trimmed;
-  the headline in at most three lines, the description in two, then its site, and small marks for saved and talked about. No keys. A
+  the headline and the description whole (owner 12-30; a high limit only for a text far over what the writer keeps to), no site and no
+  empty line: where it is from stands on its page. Saved or talked about is a small mark in the cover's corner, so it moves nothing. No keys. A
   video is a still with a play mark: nothing plays in the stream. Without a good picture the headline is the cover, large on the tile
   ground: no logo, no drawn stand-in. Read before the page was opened, its words are in the muted ink and nothing else changes. Asked
   for less like, it keeps its place and size, with Undo.
   **A press opens the card's page** (`ui/feed/CardPage.tsx`): the picture grows out of its place in the stream and goes back into it
   (`sharedElement`), all of them to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
   Less in the header, what was said about it, and Brain's box at the foot. **A long press** (a right click) offers Save, Share, Open its
-  page, Less. What it cost is a row under its switch in Labs.
+  page, Less. What it cost is a row under its switch in Settings, General.
+  In a wide window the Feed is a place in the bar at the left pane's foot, after Brain (`ui/shell/MacRail.tsx`; owner 12-30), only while it is on: marked
+  while it or a card's page shows, with Brain's own ink dot while something is unread. The phone has the cat.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip

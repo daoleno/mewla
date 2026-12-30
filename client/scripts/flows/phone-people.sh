@@ -53,8 +53,8 @@ adb emu geo fix 135.7681 35.0116 > /dev/null
 
 "$PHONE" ungrant
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
-"$PHONE" shows home-cat 20
-"$PHONE" tap home-cat
+"$PHONE" shows 'home-cat|home-brain' 20
+"$PHONE" tap 'home-cat|home-brain'
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" shows service-page

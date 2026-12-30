@@ -71,7 +71,7 @@ export function HomeCat(props: { onPress?: () => void; /** The still's size (40)
 }
 
 /**
- * The header cat's dots where no cat stands (it lies on the message box: Labs, Feed), beside the name that opens the
+ * The header cat's dots where no cat stands (it lies on the message box, the Feed being on), beside the name that opens the
  * computer page: red while something there needs the person, else, on a phone, ink while this app's update waits unseen.
  */
 export function ComputerMark() {

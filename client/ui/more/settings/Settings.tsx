@@ -166,6 +166,12 @@ export function Settings(props: { nav: PageNav }) {
               onPress={() => void host.call("calendar.alertsOpenSettings").catch(() => {})}
             /></If>
         </If>
+        {/* The Feed: on for everybody since 12-30, so no trial of Labs any more; the computer holds the switch. */}
+        <If when={feed() !== null}><SwitchRow testID="settings-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
+          checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
+        {/* What it spends stands beside its switch (owner 12-30). */}
+        <If when={feed() !== null}><Row testID="settings-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={FEED_SPENDS}
+          below={<If when={feed()?.cost}>{(cost) => <Text testID="settings-feed-spent" class={`mt-0.5 ${dense({ phone: "text-sub", window: "text-mac-sub" })} text-muted-foreground`}>{feedCostLine(cost())}</Text>}</If>} /></If>
         {/* Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
       </Section>
@@ -173,18 +179,13 @@ export function Settings(props: { nav: PageNav }) {
       <If when={isMacApp()}><MacConnectionsSection /></If>
 
       {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch, but for Early updates, which is this phone's. */}
-      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || feed() !== null || earlyUpdatesOffered}>
+      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || earlyUpdatesOffered}>
         <Section title="Labs" testID="settings-labs">
           <If when={earlyUpdatesOffered}><SwitchRow testID="labs-early" lead={tile("refresh")} title="Early updates" checked={earlyUpdates()} busy={changingEarly()} onChange={(on) => void chooseEarly(on)} /></If>
           <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
             checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
           <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || comicsSwitch().say || undefined}
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
-          <If when={feed() !== null}><SwitchRow testID="labs-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
-            checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
-          {/* What it spends stands there before it is turned on (owner 12-30). */}
-          <If when={feed() !== null}><Row testID="labs-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={FEED_SPENDS}
-            below={<If when={feed()?.cost}>{(cost) => <Text testID="labs-feed-spent" class={`mt-0.5 ${dense({ phone: "text-sub", window: "text-mac-sub" })} text-muted-foreground`}>{feedCostLine(cost())}</Text>}</If>} /></If>
         </Section>
       </If>
 

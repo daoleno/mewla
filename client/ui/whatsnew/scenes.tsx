@@ -1863,10 +1863,10 @@ function FeedCards() {
   const page = loop([{ offset: 0, translateX: 262 }, { offset: 0.2, translateX: 262 }, { offset: 0.28, translateX: 0 }, { offset: 0.94, translateX: 0 }, { offset: 1, translateX: 262 }]);
   const stream = loop([{ offset: 0, translateY: 0 }, { offset: 0.38, translateY: 0 }, { offset: 0.5, translateY: -46 }, { offset: 0.95, translateY: -46 }, { offset: 1, translateY: 0 }]);
   const opened = loop([{ offset: 0, opacity: 0, scale: 0.5 }, { offset: 0.64, opacity: 0, scale: 0.5 }, { offset: 0.71, opacity: 1, scale: 1 }, { offset: 0.94, opacity: 1, scale: 1 }, { offset: 1, opacity: 0, scale: 1 }]);
-  const card = (icon: IconName, high: number, headline: string, from: string) => (
+  const card = (icon: IconName, high: number, headline: string, why: string) => (
     <View class="overflow-hidden rounded-md bg-card">
       <View class="items-center justify-center bg-tile" style={{ height: high }}><Icon name={icon} size={18} tone="soft" /></View>
-      <View class="gap-0.5 p-1.5"><Text class="text-[9px] font-semibold text-foreground line-clamp-2">{headline}</Text><Text class="text-[7px] text-muted-foreground line-clamp-1">{from}</Text></View>
+      <View class="gap-0.5 p-1.5"><Text class="text-[9px] font-semibold text-foreground line-clamp-2">{headline}</Text><Text class="text-[7px] text-muted-foreground line-clamp-2">{why}</Text></View>
     </View>
   );
   return (
@@ -1878,12 +1878,12 @@ function FeedCards() {
       <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
         <View class="flex-row justify-center gap-1.5 pt-1.5" style={stream}>
           <View class="w-[92px] gap-1.5">
-            {card("calendar", 50, "The night train runs again", "rail.example.org")}
-            {card("map", 74, "A quiet hour at the museum", "harbour.example.org")}
+            {card("calendar", 50, "The night train runs again", "Seats open on 12 January.")}
+            {card("map", 74, "A quiet hour at the museum", "Every first Sunday, before the doors open.")}
           </View>
           <View class="w-[92px] gap-1.5">
-            {card("bulb", 78, "A kettle that stops at 80 °C", "kitchen.example.com")}
-            {card("book", 46, "A sketchbook from one sheet", "paper.example.net")}
+            {card("bulb", 78, "A kettle that stops at 80 °C", "The one you asked for last week.")}
+            {card("book", 46, "A sketchbook from one sheet", "The folding plan is free.")}
           </View>
         </View>
         <Press at={0.6} style={{ right: 70, top: 34 }} />

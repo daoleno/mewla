@@ -361,7 +361,7 @@ or, on a phone, swipe right on Brain's chat: the computer page comes in from the
 left, where the cat is, and a swipe left sends it back. A swipe counts only when it is
 clearly sideways: scrolling back through the chat, a code block or a table, and
 the system's edge gestures are left alone. **Settings › Pet** picks another pet on that device.
-With the [Feed](sessions.md#feed-labs) on, the cat lies on the message box instead.
+While the [Feed](sessions.md#feed) is on, as it is unless you turn it off, the cat lies on the message box instead.
 
 ## Switch Brain's agent
 

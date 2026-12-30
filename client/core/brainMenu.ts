@@ -104,7 +104,7 @@ export function brainRunning(input: { connected: boolean; snapshot: BrainSnapsho
  * Brain's menu (soft-final/SPEC.md §1.6): the rows the computer can do now, in their
  * order. A row that cannot act is not drawn (the owner, 11-13: a grey Model row
  * "seems useless"), the same rule as the Session's "Model & Effort". Each row shows when:
- * - Computer: the header has no cat to press for it (Labs, Feed: the cat lies on the message box);
+ * - Computer: the header has no cat to press for it while the cat lies on the message box;
  * - Find: connected (the computer searches Brain's history, every thread);
  * - Open terminal: Brain's host Session is known (also offline or connecting);
  * - Browse workspace: connected (Starting and Can't start too);

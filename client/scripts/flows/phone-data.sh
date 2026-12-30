@@ -27,9 +27,9 @@ adb install -r "$stub" > /dev/null
 # Photos' too: allowed and not connected, Mewla gives them back when it is left, and ends for that.
 "$PHONE" ungrant
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
-"$PHONE" shows home-cat 20
+"$PHONE" shows 'home-cat|home-brain' 20
 
-"$PHONE" tap home-cat
+"$PHONE" tap 'home-cat|home-brain'
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" tap health-connect
@@ -65,7 +65,7 @@ for _ in 1 2 3 4 5 6 7 8; do sleep 1; if [[ "$(steps)" == live\ * ]]; then answe
 [[ -n "$answered" ]] || { echo "the push did not wake the phone" >&2; exit 1; }
 
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
-"$PHONE" shows home-cat 15 && "$PHONE" tap home-cat
+"$PHONE" shows 'home-cat|home-brain' 15 && "$PHONE" tap 'home-cat|home-brain'
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" tap 'phone-health$'

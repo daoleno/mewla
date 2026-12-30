@@ -1,7 +1,7 @@
 import { Image, platform, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { feedFace, WORDS, type FeedTile } from "../../core/feed/columns";
-import { feedSource, filmLength, type FeedCard, type FeedRow } from "../../core/feed/feed";
+import { filmLength, type FeedCard, type FeedRow } from "../../core/feed/feed";
 import { createPicture } from "../chat/ChatImage";
 import { Icon as Mark } from "../icons/Icon";
 import { Icon } from "../kit/Icon";
@@ -35,8 +35,9 @@ export function PlayMark(props: { seconds: number; small?: boolean }) {
 }
 
 /**
- * A card in the stream: its picture to the card's edges, its title and what it is, then where it is from and, small, that it is kept or
- * was talked about. Without a picture its headline is the cover. A press opens its page, a long one (a right click) its few actions.
+ * A card in the stream: its picture to the card's edges, its title and all of what it is; where it is from stands on its page. That it is
+ * kept or was talked about is a mark in the cover's corner, so it takes no room of the words. Without a picture its headline is the
+ * cover. A press opens its page, a long one (a right click) its few actions.
  * The card clips nothing: the picture that goes back into it from its page would be cut at its edges.
  * Its size and place are the layout's (core/feed/columns.ts); read when the page was opened, its words are quiet.
  */
@@ -45,8 +46,7 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
   const card = () => row().card;
   const face = () => feedFace(card());
   const ink = () => (row().read ? "text-muted-foreground" : "text-foreground");
-  const site = () => feedSource(card(), row().at).site;
-  const spoken = () => [`${row().read ? "Already read. " : ""}${card().headline}.`, card().why, site(), card().film ? "Video" : "", card().saved ? "Saved" : "", props.talked() ? "Talked about" : ""].filter(Boolean).join(" ");
+  const spoken = () => [`${row().read ? "Already read. " : ""}${card().headline}.`, card().why, card().film ? "Video" : "", card().saved ? "Saved" : "", props.talked() ? "Talked about" : ""].filter(Boolean).join(" ");
   return (
     <If when={!card().less} else={
       <View testID={`feed-card-${card().id}`} class="flex-1 items-center justify-center gap-1 rounded-xl border border-border px-3">
@@ -58,7 +58,7 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
         onPress={() => props.onOpen(untracked(card))} onLongPress={platform.desktop ? undefined : () => props.onMenu(untracked(card))} delayLongPress={HOLD_MS} onContextMenu={platform.desktop ? () => props.onMenu(untracked(card)) : undefined}
         style={PRESS} activeStyle={PRESSED} class="flex-1 rounded-xl bg-card active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
         <If when={face()} else={
-          <View class="justify-center rounded-t-xl bg-tile" style={{ height: props.tile().face, paddingHorizontal: WORDS.cover.pad }}>
+          <View class={`justify-center bg-tile ${card().why ? "rounded-t-xl" : "rounded-xl"}`} style={{ height: props.tile().face, paddingHorizontal: WORDS.cover.pad }}>
             <Text class={`text-title font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text>
           </View>}>
           <View sharedElement={faceKey(card().id)} class="w-full overflow-hidden rounded-t-xl bg-tile" style={{ height: props.tile().face }}>
@@ -66,17 +66,14 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
             <If when={card().film}><PlayMark small seconds={card().film!.seconds} /></If>
           </View>
         </If>
-        <View class="flex-1 justify-between" style={{ padding: WORDS.pad }}>
-          <View>
-            <If when={face()}><Text class={`text-sub font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text></If>
-            <If when={card().why}><Text class="text-caption text-muted-foreground" style={{ numberOfLines: props.tile().why, marginTop: face() ? WORDS.gaps.why : 0 }}>{card().why}</Text></If>
-          </View>
-          <View class="flex-row items-center gap-1.5">
-            <Text class="min-w-0 flex-1 text-micro text-muted-foreground line-clamp-1">{site()}</Text>
-            <If when={props.talked()}><Icon name="chat" size={14} tone="soft" /></If>
-            <If when={card().saved}><Icon name="bookmark-fill" size={14} tone="soft" /></If>
-          </View>
-        </View>
+        <If when={face() || card().why}><View style={{ padding: WORDS.pad }}>
+          <If when={face()}><Text class={`text-sub font-semibold ${ink()}`} style={{ numberOfLines: props.tile().title }}>{card().headline}</Text></If>
+          <If when={card().why}><Text class="text-caption text-muted-foreground" style={{ numberOfLines: props.tile().why, marginTop: face() ? WORDS.gaps.why : 0 }}>{card().why}</Text></If>
+        </View></If>
+        <If when={props.talked() || card().saved}><View testID={`feed-marks-${card().id}`} class="absolute end-1.5 top-1.5 flex-row gap-1 rounded-full bg-black/45 px-1.5 py-1" style={{ pointerEvents: "none" }}>
+          <If when={props.talked()}><Mark name="chat" size={13} color="seal-foreground" /></If>
+          <If when={card().saved}><Mark name="bookmark-fill" size={13} color="seal-foreground" /></If>
+        </View></If>
       </View>
     </If>
   );

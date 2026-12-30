@@ -173,6 +173,33 @@ describe("the cat on the message box", () => {
     }
   });
 
+  test("in a wide window the Feed has its own place in the bar at the foot, marked while it or a card shows, with a dot while something is unread; none while it is off", async () => {
+    const wide = async (params: object, width = 1280, platform: "web" | "macos" = "web") => {
+      const app = await open("./FeedApp.tsx", { platform, width, height: 800, host: { ...phoneHost({}, { "app.feedAsked": () => null }), params } });
+      await app.waitFor("id:mac-place-calendar", { timeout: 10_000 });
+      await app.wait(500);
+      return app;
+    };
+    const here = (app: Awaited<ReturnType<typeof wide>>, key: string) => app.shows(`id:mac-place-${key} >> id:selected-well`);
+    // The pane's foot, and the Mac's rail when the pane is folded.
+    for (const [width, platform] of [[1280, "web"], [900, "macos"]] as const) {
+      const app = await wide({}, width, platform);
+      expect([app.shows("id:mac-place-feed-dot"), here(app, "feed"), here(app, "brain")]).toEqual([true, false, true]);
+      expect(app.accessibility("id:mac-place-feed")!.label).toBe("Feed");
+      await app.press("id:mac-place-feed");
+      await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
+      expect([here(app, "feed"), here(app, "brain")]).toEqual([true, false]);
+      await app.press("id:feed-card-fc-1");
+      await app.waitFor("id:feed-card-page", { timeout: 5_000 });
+      expect(here(app, "feed")).toBe(true);
+      await app.press("id:mac-place-calendar");
+      await app.wait(400);
+      expect([here(app, "feed"), here(app, "calendar")]).toEqual([false, true]);
+    }
+    expect((await wide({ seen: true })).shows("id:mac-place-feed-dot")).toBe(false);
+    expect((await wide({ feed: "off" })).shows("id:mac-place-feed")).toBe(false);
+  });
+
   test("off, or on a computer without a feed, the cat is in the header and nothing of the Feed is in the app", async () => {
     for (const feed of ["off", "old"]) {
       const app = await scene({ feed });
@@ -209,6 +236,9 @@ describe("the Feed", () => {
     await app.press("id:page-back");
     await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
     expect(app.accessibility("id:feed-card-fc-1")!.label).toMatch(/Talked about$/);
+    // Marks stand where there is something to mark; the site is on the card's page alone.
+    expect(["fc-1", "fc-3"].map((id) => app.shows(`id:feed-marks-${id}`))).toEqual([true, false]);
+    expect(app.shows("text:kitchen.example.com")).toBe(false);
     // The card over the message in the chat leads to its page, and back to the chat.
     await app.press("id:page-back");
     await app.waitFor("id:user-message-work", { timeout: 5_000 });
@@ -465,7 +495,10 @@ describe("the Feed", () => {
   test("what a scheduled action brings is in the Feed under its name, and its page in Calendar leads there and says where results are read", async () => {
     const app = await scene({ digest: true });
     await openFeed(app);
+    await openCard(app, "fc-d1");
     expect(app.texts()).toContain("Makers’ digest · clock.example.com");
+    await app.press("id:page-back");
+    await app.wait(500);
     // What has no card is said, and is there in the whole result.
     await app.press("text:4 more in Makers’ digest");
     await app.waitFor("id:calendar-run-page", { timeout: 5_000 });

@@ -4,7 +4,7 @@
 set -euo pipefail
 dir="${FLOW_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/flow-permissions.XXXXXX")}"
 reach() { for _ in 1 2 3 4 5; do "$PHONE" tap "$1" 3 && return 0; "$PHONE" scroll; done; "$PHONE" tap "$1" 3; }
-"$PHONE" tap 'home-cat'
+"$PHONE" tap 'home-cat|home-brain'
 reach 'computer-permissions'
 "$PHONE" shows 'permissions-page' 15
 "$PHONE" shows 'Agents can use' 10

@@ -14,13 +14,13 @@ export const SHAPES = { tall: 3 / 4, wide: 2 } as const;
 /** The words' sizes and lines: the classes in ui/feed/Tile.tsx draw them so. */
 export const WORDS = {
   pad: 10,
-  title: { size: 15, line: 20, most: 3 },
-  why: { size: 13, line: 18, most: 2 },
-  source: { size: 11, line: 14 },
-  /** A card without a picture: its headline is the cover. */
-  cover: { size: 20, line: 26, most: 7, pad: 14 },
-  /** Between the picture, the title, the description and the source. */
-  gaps: { why: 3, source: 8 },
+  // `most` is for a text far over what the writer keeps to (daemon/feed/writer.md); what it writes stands whole.
+  title: { size: 15, line: 20, most: 10 },
+  why: { size: 13, line: 18, most: 20 },
+  /** A card without a picture: its headline is the cover, clear of the marks in its corner by `over`, and high enough for a card taken away (`least`). */
+  cover: { size: 20, line: 26, most: 14, pad: 14, over: 22, least: 72 },
+  /** Between the title and the description. */
+  gaps: { why: 3 },
   heading: { line: 24, over: 14, under: 8 },
 } as const;
 
@@ -106,14 +106,14 @@ function roomOf(row: FeedBlock["rows"][number], width: number, scale: number): R
 function measure(row: FeedBlock["rows"][number], width: number, scale: number): Room {
   const own = { width };
   if (row.kind === "more") return { ...own, height: Math.round(Math.max(44, 2 * WORDS.why.line * scale + 16)), face: 0, title: 2, why: 0 };
-  const { pad, title, why, source, cover, gaps } = WORDS;
+  const { pad, title, why, cover, gaps } = WORDS;
   const picture = feedFace(row.card);
   const lines = (text: string, words: { size: number; most: number }, inset: number) => (text ? Math.min(words.most, textLines(text, words.size * scale, width - 2 * inset)) : 0);
   const titled = picture ? lines(row.card.headline, title, pad) : lines(row.card.headline, cover, cover.pad);
   const told = lines(row.card.why, why, pad);
-  const face = Math.round(picture ? width / feedShape(picture) : titled * cover.line * scale + 2 * cover.pad + 8);
+  const face = Math.round(picture ? width / feedShape(picture) : Math.max(cover.least, titled * cover.line * scale + 2 * cover.over));
   const words = (picture ? titled * title.line * scale : 0) + (told ? told * why.line * scale + (picture ? gaps.why : 0) : 0);
-  return { ...own, face, title: titled, why: told, height: Math.round(face + pad + words + (words ? gaps.source : 0) + Math.max(16, source.line * scale) + pad) };
+  return { ...own, face, title: titled, why: told, height: Math.round(face + (words ? words + 2 * pad : 0)) };
 }
 
 const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>

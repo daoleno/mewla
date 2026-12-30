@@ -42,8 +42,8 @@ adb shell content call --uri content://media --method scan_volume --arg external
 "$PHONE" ungrant
 front_() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; }
 front_
-"$PHONE" shows home-cat 20
-"$PHONE" tap home-cat
+"$PHONE" shows 'home-cat|home-brain' 20
+"$PHONE" tap 'home-cat|home-brain'
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" shows service-page

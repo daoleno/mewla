@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anchorTop, COLUMNS, feedAnchor, feedBlocks, feedColumns, feedDay, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock } from "./columns";
+import { anchorTop, COLUMNS, feedAnchor, feedBlocks, feedColumns, feedDay, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock, type FeedTile } from "./columns";
 import { feedRows, readFeed, type FeedCard } from "./feed";
 
 const card = (id: string, more: Partial<FeedCard> = {}): FeedCard => ({ id, headline: `A kettle that rests at any degree, number ${id}`, why: "The maker gives a price for the first time.", url: "https://example.com", source: "example.com", published: "", pictures: [], film: null, read: false, saved: false, from: "", less: false, ...more });
@@ -52,6 +52,20 @@ describe("the Feed's columns", () => {
     const cards = many("a", 9);
     const changed = cards.map((one, i) => (i % 2 ? { ...one, less: true, saved: true, read: true } : one));
     expect(at(feedLayout([block("a", changed)], 390))).toEqual(at(feedLayout([block("a", cards)], 390)));
+  });
+
+  test("what the writer writes stands whole, the headline and what it means; a card has room for its words and no line besides", () => {
+    const long = card("long", { headline: "A kettle that rests at any degree you set and holds it for the hour, with the price", why: "You asked last week for one that stops at eighty degrees. This one holds the temperature for an hour, the maker names a price for the first time, and the first ones go out in the spring of next year." });
+    const picture = { pictures: [{ path: "/a", width: 1200, height: 630 }] };
+    for (const width of [320, 390, 1180]) {
+      const [seen, cover, bare] = feedLayout([block("a", [{ ...long, ...picture }, long, { ...long, id: "bare", why: "" }])], width).tiles as [FeedTile, FeedTile, FeedTile];
+      const room = seen.width - 2 * WORDS.pad;
+      expect([seen.title, seen.why]).toEqual([textLines(long.headline, 15, room), textLines(long.why, 13, room)]);
+      expect(seen.height).toBe(seen.face + 2 * WORDS.pad + seen.title * 20 + WORDS.gaps.why + seen.why * 18);
+      expect([cover.title, cover.height, bare.height]).toEqual([textLines(long.headline, 20, cover.width - 2 * WORDS.cover.pad), cover.face + 2 * WORDS.pad + cover.why * 18, bare.face]);
+    }
+    // Only a text far over that is cut.
+    expect(feedLayout([block("a", [card("endless", { why: "word ".repeat(900) })])], 390).tiles[0]!.why).toBe(WORDS.why.most);
   });
 
   test("words take the lines they need: whole words, wide characters anywhere, a closing mark never first", () => {
