@@ -203,7 +203,7 @@ export function desktopShortcutRows(mod: string, panes?: { left: string; right: 
     { keys: "/", label: "Message box" },
     go("brain", "Brain"),
     go("sessions", "All Sessions"),
-    // To it, and back to where one was (Labs, Feed).
+    // To it, and back to where one was (the Feed is on).
     ...(feed ? [{ keys: `${mod}+J`, label: "Feed" }] : []),
     go("calendar", "Calendar"),
     go("computer", "Computer"),

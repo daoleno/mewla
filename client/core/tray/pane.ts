@@ -65,7 +65,7 @@ export function requestPaneKey(request: Pick<TrayRequest, "where" | "workerId" |
 /**
  * Which left-pane row owns the right pane's page: the page right above Brain (a row replaces it;
  * what that page pushed keeps its row selected). `brain` with nothing above Brain; `computer`
- * for the cat's page; `calendar` and `all` for the tray's links; null for a page no row opens.
+ * for the cat's page; `calendar` and `all` for the tray's links, `feed` and `screen` for the dock's; null for a page no row opens.
  */
 export function paneSelection(routes: readonly { name: string; [key: string]: unknown }[]): string | null {
   const page = routes[1];
@@ -80,6 +80,7 @@ export function paneSelection(routes: readonly { name: string; [key: string]: un
     case "allSessions": return "all";
     case "computer": return "computer";
     case "screen": return "screen";
+    case "feed": case "feedCard": return "feed";
     default: return null;
   }
 }

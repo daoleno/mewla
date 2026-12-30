@@ -50,6 +50,20 @@ func dayOfFeed(at time.Time, zone *time.Location) time.Time {
 // UsualStart is how long after midnight the person writes first on nine days in
 // ten, or later: what is made before it is there when they come.
 func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Duration {
+	first := firstOfDays(wrote, zone, now)
+	if len(first) < leastDays {
+		return usualElse
+	}
+	var starts []time.Duration
+	for _, start := range first {
+		starts = append(starts, start)
+	}
+	slices.Sort(starts)
+	return starts[len(starts)/earlyOf]
+}
+
+// firstOfDays is when the person wrote first on each of the last days they did, but for today.
+func firstOfDays(wrote []time.Time, zone *time.Location, now time.Time) map[time.Time]time.Duration {
 	first := map[time.Time]time.Duration{}
 	today := dayOfFeed(now, zone)
 	for _, at := range wrote {
@@ -62,15 +76,19 @@ func UsualStart(wrote []time.Time, zone *time.Location, now time.Time) time.Dura
 			first[day] = clock
 		}
 	}
-	if len(first) < leastDays {
-		return usualElse
+	return first
+}
+
+// firstOne says whether a feed that is on by itself may make its one round:
+// nobody opened it yet, so it is made once, whatever comes of it, for somebody
+// who writes to their agent, so that there is something to go by. The next
+// waits until they looked (state.Unopened). One is made ahead at all because
+// the first cards take a minute and a half.
+func (s state) firstOne(days int) bool {
+	if s.Tried == nil {
+		return days >= leastDays
 	}
-	var starts []time.Duration
-	for _, start := range first {
-		starts = append(starts, start)
-	}
-	slices.Sort(starts)
-	return starts[len(starts)/earlyOf]
+	return len(s.Rounds) > 0 && s.Rounds[len(s.Rounds)-1].Open
 }
 
 // due says whether a round is to be made now, and whether it is a small one:
@@ -219,6 +237,14 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		return
 	}
 	now := m.now()
+	if kept.Unopened {
+		if !kept.firstOne(len(firstOfDays(wrote(), zone, now))) {
+			return
+		}
+		if m.Ready != nil && m.Ready() != nil {
+			return // the try is kept for when it can be made
+		}
+	}
 	yes, small := kept.due(now, zone, func() time.Duration { return UsualStart(wrote(), zone, now) })
 	if !yes {
 		return

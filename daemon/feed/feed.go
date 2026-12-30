@@ -1,5 +1,5 @@
 // Package feed makes a stream of things out in the world that matter to the
-// person (Settings, Labs, Feed; off by default).
+// person (Settings, General, Feed; on unless they turned it off).
 //
 // It is made in rounds, as it is read: one ready when the person usually
 // starts, the next when they near the end of it or ask for one. The person's
@@ -191,8 +191,13 @@ type oldSaid struct {
 
 // state is what is kept, in one file.
 type state struct {
-	Enabled bool    `json:"enabled"`
-	Rounds  []Round `json:"rounds,omitempty"`
+	// Enabled is the switch: on when nobody touched it. No file was written
+	// before somebody did, so one that says off is their own choice.
+	Enabled bool `json:"enabled"`
+	// Unopened: it is on by itself, and the person neither looked at it, asked for
+	// a round nor touched the switch (firstOne).
+	Unopened bool    `json:"unopened,omitempty"`
+	Rounds   []Round `json:"rounds,omitempty"`
 	// Said and TakenBack are from before there was a feed.md (MoveSaid); with a
 	// Why it is what Brain had learned.
 	Said      []oldSaid `json:"said,omitempty"`
@@ -253,7 +258,7 @@ func (s *Store) read() (state, error) {
 	var kept state
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
-		kept.Reads = true
+		kept.Enabled, kept.Unopened, kept.Reads = true, true, true
 		return kept, nil
 	}
 	if err != nil {
@@ -301,23 +306,23 @@ func (s *Store) now() (state, error) {
 	return s.read()
 }
 
-// Enabled is the Labs switch; off when nobody touched it.
+// Enabled is the switch in Settings; on when nobody touched it.
 func (s *Store) Enabled() bool {
 	kept, err := s.now()
 	return err == nil && kept.Enabled
 }
 
-// SetEnabled turns the feed on or off. On for the first time, a round is made at once.
+// SetEnabled turns the feed on or off, as the person says. On without a round, one is made at once.
 func (s *Store) SetEnabled(on bool) error {
 	return s.change(func(kept *state) error {
-		if on && !kept.Enabled {
+		if on && (!kept.Enabled || kept.Unopened) {
 			kept.FailedAt, kept.Failures, kept.Trouble = nil, 0, ""
 			if len(kept.Rounds) == 0 {
 				kept.Asked = true
 			}
 			kept.Alone = false
 		}
-		kept.Enabled = on
+		kept.Enabled, kept.Unopened = on, false
 		return nil
 	})
 }
@@ -331,7 +336,7 @@ func (p Plain) Error() string { return string(p) }
 const troubleElse = Plain("The last round could not be finished.")
 
 // ErrOff: nothing is made while the feed is off.
-var ErrOff = errors.New("The feed is off (Settings, Labs).")
+var ErrOff = errors.New("The feed is off (Settings, General).")
 
 // ErrNotFound: the card is no longer kept.
 var ErrNotFound = errors.New("This card is no longer on this computer.")
@@ -400,6 +405,7 @@ func (s *Store) Did(id, what string, at time.Time) error {
 // Seen notes that the person looked at a round.
 func (s *Store) Seen(id string, at time.Time) error {
 	return s.change(func(kept *state) error {
+		kept.Unopened = false
 		for r := range kept.Rounds {
 			if kept.Rounds[r].ID == id && kept.Rounds[r].SeenAt == nil {
 				kept.Rounds[r].SeenAt = &at
@@ -426,7 +432,7 @@ func (s *Store) Read(ids []string, at time.Time) error {
 // Ask has the next look make a round on top, seen or not.
 func (s *Store) Ask() error {
 	return s.change(func(kept *state) error {
-		kept.Asked, kept.FailedAt, kept.Failures, kept.Alone = true, nil, 0, false
+		kept.Asked, kept.Unopened, kept.FailedAt, kept.Failures, kept.Alone = true, false, nil, 0, false
 		return nil
 	})
 }

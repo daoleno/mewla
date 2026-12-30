@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,126 @@ func TestAMonthAwayCostsAtMostOneRound(t *testing.T) {
 				t.Error("nothing is made when they are back")
 			}
 		})
+	}
+}
+
+// The feed is on by itself. Who never opens it pays for one round at most, however
+// much they do with their agent; a computer nobody writes on pays for none.
+func TestAnInstallLeftAloneForAMonth(t *testing.T) {
+	daily := func(now time.Time) []time.Time {
+		var wrote []time.Time
+		for day := noon.AddDate(0, 0, -5); !day.After(now); day = day.AddDate(0, 0, 1) {
+			wrote = append(wrote, day.Add(-3*time.Hour))
+		}
+		return wrote
+	}
+	for name, c := range map[string]struct {
+		wrote  func(time.Time) []time.Time
+		change func(*rig)
+		// most is how many questions are asked, 5 being a round.
+		most, rounds int
+	}{
+		"nobody writes":        {wrote: func(time.Time) []time.Time { return nil }},
+		"tried once and left":  {wrote: func(time.Time) []time.Time { return []time.Time{noon.AddDate(0, 0, -1), noon.Add(-time.Hour)} }},
+		"writes every day":     {wrote: daily, most: 5, rounds: 1},
+		"no agent that can":    {wrote: daily, change: func(r *rig) { r.Ready = func() error { return Plain("no web") } }},
+		"the round fails":      {wrote: daily, most: 5, change: func(r *rig) { r.write.err = errors.New("no") }},
+		"nothing is found":     {wrote: daily, most: 5, rounds: 1, change: func(r *rig) { r.write.answer = `{"cards":[]}` }},
+		"the agent is offline": {wrote: daily, most: 5, change: func(r *rig) { r.read.err = errors.New("no network") }},
+		"the daemon stops in the middle": {wrote: daily, most: 5, change: func(r *rig) {
+			r.Find = func(context.Context, string, string, string) (json.RawMessage, watch.Usage, error) {
+				r.find.calls++
+				return nil, watch.Usage{}, context.Canceled
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			now := noon
+			r.Now = func() time.Time { return now }
+			wrote := func() []time.Time { return c.wrote(now) }
+			calls := func() int { return r.read.calls + r.hold.calls + r.find.calls + r.check.calls + r.write.calls }
+			// A task of theirs that brings its result to the feed every day has it in the chat.
+			told := map[string]bool{}
+			r.Results = func(time.Time) []Result {
+				var out []Result
+				for day := noon.Add(-2 * time.Hour); day.Before(now); day = day.AddDate(0, 0, 1) {
+					if run := fmt.Sprint(day.Unix()); !told[run] {
+						out = append(out, Result{From: From{Item: "digest", Run: run, Title: "Digest"}, Text: "Kettle 4 is out", At: day})
+					}
+				}
+				return out
+			}
+			r.ToChat = func(from From) error { told[from.Run] = true; return nil }
+			if c.change != nil {
+				c.change(r)
+			}
+			if !r.Store.Enabled() {
+				t.Fatal("it is off when nobody touched it")
+			}
+			for ; now.Before(noon.AddDate(0, 0, 31)); now = now.Add(20 * time.Minute) {
+				if now.Hour() == 3 && now.Minute() == 0 {
+					again := *r
+					again.Maker = &Maker{Store: r.Store, Read: r.Read, Hold: r.Hold, Find: r.Find, Check: r.Check, Write: r.Write, Names: r.Names, Open: r.Open, Input: r.Input, Ready: r.Ready, Results: r.Results, ToChat: r.ToChat, Now: r.Now}
+					r = &again
+				}
+				if c.most > 0 && now.Hour() == 9 {
+					r.Here() // they use the app, and not the feed
+				}
+				r.Maker.look(t.Context(), wrote, time.UTC)
+			}
+			kept, _ := r.Store.now()
+			if calls() > c.most || len(kept.Rounds) != c.rounds {
+				t.Errorf("a month cost %d questions and brought %d rounds, not %d and %d", calls(), len(kept.Rounds), c.most, c.rounds)
+			}
+
+			if len(told) != 32 {
+				t.Errorf("%d of 32 results are in the chat", len(told))
+			}
+
+			// Opened, it is theirs: the next comes as for anybody.
+			r.Results = nil
+			r.Ready = nil
+			for _, a := range []*agent{r.read, r.write} {
+				a.err = nil
+			}
+			before := calls()
+			if c.rounds > 0 {
+				_ = r.Seen(kept.Rounds[0].ID)
+			} else {
+				_ = r.Again()
+			}
+			r.Here()
+			now = now.Add(24 * time.Hour)
+			r.Maker.look(t.Context(), wrote, time.UTC)
+			if calls() == before {
+				t.Error("nothing is made once they opened it")
+			}
+		})
+	}
+}
+
+// Who turned it off keeps it off, also from before it was on by itself.
+func TestTheSwitchIsTheirs(t *testing.T) {
+	r := newRig(t)
+	if err := r.Set(false); err != nil || r.Store.Enabled() {
+		t.Fatal("turned off, it is on", err)
+	}
+	for name, c := range map[string]struct {
+		file string
+		on   bool
+	}{
+		"turned off before":            {`{"enabled":false}`, false},
+		"turned off, with rounds":      {`{"enabled":false,"reads":true,"rounds":[{"id":"a","made_at":"2030-03-05T07:30:00Z","cards":[]}]}`, false},
+		"turned on before":             {`{"enabled":true,"reads":true}`, true},
+		"on by itself, somebody there": {`{"enabled":true,"unopened":true,"reads":true,"here":"2030-03-05T07:30:00Z"}`, true},
+	} {
+		if err := os.WriteFile(r.Store.path(), []byte(c.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if r.Store.Enabled() != c.on {
+			t.Errorf("%s: enabled is %v", name, !c.on)
+		}
 	}
 }
 

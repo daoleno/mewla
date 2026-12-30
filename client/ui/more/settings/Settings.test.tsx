@@ -611,7 +611,7 @@ describe("Groups and Phone use", () => {
     await app.waitUntil(() => !app.shows("text:Connect Onlora in Extensions"));
   });
 
-  test("Labs › Feed turns the computer's feed on, and says why its last round failed", async () => {
+  test("the Feed's switch turns the computer's feed on, and says why its last round failed", async () => {
     let state: Record<string, unknown> = { enabled: false, rounds: [] };
     const posted: unknown[] = [];
     const c = computer({ name: "settings" }, () => null, {
@@ -626,21 +626,21 @@ describe("Groups and Phone use", () => {
       },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:labs-feed");
-    await pressWhenEnabled(app, "id:labs-feed");
+    await app.waitFor("id:settings-feed");
+    await pressWhenEnabled(app, "id:settings-feed");
     await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
     expect(posted).toEqual([{ action: "set", enabled: true }]);
     // What it would spend is there before it is on.
     await app.waitFor("text:On your own AI account: about $0.70 each morning, $0.40 each before 12:00 and 18:00. Rests while you are away.");
-    expect(app.shows("id:labs-feed-spent")).toBe(false);
+    expect(app.shows("id:settings-feed-spent")).toBe(false);
   });
 
-  test("Labs › Feed says what the last round and the last days cost", async () => {
+  test("the Feed’s row says what the last round and the last days cost", async () => {
     const c = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 } }) },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:labs-feed-spent");
+    await app.waitFor("id:settings-feed-spent");
     await app.waitFor("text:Last $0.47 · Week $6.10 · Month $12.30");
   });
 

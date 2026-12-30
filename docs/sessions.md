@@ -249,12 +249,20 @@ and a half, and draws itself in the chat.
   suggests one.
 - In a browser, held text shows the browser's own menu, so ask Brain instead.
 
-### Feed (Labs)
+### Feed
 
-With **Settings → Labs → Feed** on, your own agent looks for things in the world
-that are worth your time and puts them in a stream, newest on top. Brain's cat then lies on the message box instead of in the header, and
-**a tap on it opens the Feed**, whatever it is doing. On a keyboard, Ctrl J
-(⌘J on a Mac) opens the Feed and goes back.
+Your own agent looks for things in the world that are worth your time and puts
+them in a stream, newest on top. Brain's cat lies on the message box, and
+**a tap on it opens the Feed**, whatever it is doing. In a wide window the Feed
+also has a button in the bar at the lower left, with a dot while something is
+unread; on a keyboard, Ctrl J (⌘J on a Mac) opens it and goes back.
+
+It is on unless you turn it off in **Settings → General → Feed**; off, the cat is
+in the header again. **Until you have opened it, it makes one round at most**,
+and only once you have written to Brain on three days, so that there is something
+to go by. The next waits until you have looked, and a Calendar task that brings its results
+here puts them in the chat until then. To have one before that, open it and
+press **Look now**: the first cards take about a minute and a half.
 
 - While something new is unread, the cat has fetched a newspaper and reads it,
   also while Brain works or you write. When Brain asks you something it pats the
@@ -263,11 +271,11 @@ that are worth your time and puts them in a stream, newest on top. Brain's cat t
 - Cards stand in two columns on a phone, more on a wider window, one with very
   large text. The newest are on top, each day under its name: from top to bottom
   is from new to old, whatever you have read.
-- A card shows a picture of its page, its headline and the start of what it means
-  for you, then where it is from, and whether you saved it or talked about it. One
-  whose page has nothing good to see shows its headline large.
+- A card shows a picture of its page, its headline, and a small mark once you
+  saved it or talked about it; what it means for you is on its own page. One whose page has
+  nothing good to see shows its headline large.
 - **Tap a card** and its picture grows into its own page: up to four pictures to
-  swipe, all of its words, when it came, and of a page more than a week older than
+  swipe, its words, the site it is from, when it came, and of a page more than a week older than
   that its own day. Tap a picture there to see it large, the site's name to open
   the page it came from. Save it, share its headline and link, or ask for less
   like it at the top. Back, the Feed is where you left it.
@@ -297,7 +305,7 @@ that are worth your time and puts them in a stream, newest on top. Brain's cat t
 - A task in your Calendar that gathers news for you again and again counts as an
   interest. It can also bring its own results here: open it in Calendar and set
   **Results** to **Feed**, or tell Brain. Each thing it found becomes a card
-  under the task's name, checked against its page like the others, instead of a
+  with the task's name on its page, checked against its page like the others, instead of a
   message in the chat and a notification. A last line says how many things have
   no card and opens the whole result. The next one waits until you have looked
   at the last, and have been there since. This is for what is made of public pages: a failure, something
@@ -338,7 +346,7 @@ that are worth your time and puts them in a stream, newest on top. Brain's cat t
   **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and
   **Feed writing**.
 - While the switch is off nothing runs, and Brain isn't told that the feed
-  exists. [What leaves your computer](security-and-privacy.md#feed-labs).
+  exists. [What leaves your computer](security-and-privacy.md#feed).
 
 While the cat is on the message box, the computer page (computers, Screen,
 Extensions, Settings) is a swipe to the right on Brain's chat, **Brain** in the

@@ -247,7 +247,7 @@ print(f"the daemon lists the old device {device_id} and the new app's own: {[i f
 PY
   sleep 3
   shot 3-new-paired
-  tap "home-cat" 30 || fail "the new app's home has no cat to open the computer page"
+  tap "re:home-cat|home-brain" 30 || fail "the new app's home has no cat to open the computer page"
   shows "re:^Connected" 30 || { shot 3-computer; fail "the new app's computer page does not say Connected"; }
   shot 3-computer
   log "the new app's computer page says Connected"
@@ -295,7 +295,7 @@ else
   sleep 10
   shot 3-opened
   shows "Pair a computer" && fail "this release asks to pair again"
-  tap "home-cat" 30 || fail "home has no cat to open the computer page"
+  tap "re:home-cat|home-brain" 30 || fail "home has no cat to open the computer page"
   shows "re:^Connected" 30 || { shot 3-computer; fail "the computer page does not say Connected"; }
   shot 3-computer
   log "the computer page says Connected"
@@ -331,7 +331,7 @@ fi
 # scanner, answer the camera prompt, and the app must stay up with the camera looking for a code.
 log "4. the scanner runs in this release build"
 adb logcat -c
-tap "home-cat" 20 || fail "home has no cat to open the computer page"
+tap "re:home-cat|home-brain" 20 || fail "home has no cat to open the computer page"
 tap "Pair a computer" 20 || fail "the computer page has no Pair a computer"
 tap "While using the app" 20 || fail "the scanner did not ask for the camera"
 shows "qr-camera" 20 || true

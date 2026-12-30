@@ -1,17 +1,20 @@
 import { computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
+import { feedNew } from "../../core/feed/feed";
 import { screenRoute } from "../../core/screen/float";
+import { feed, feedOn } from "../feed/state";
 import { Icon, type IconName } from "../kit/Icon";
 import { macLightsRow } from "../mac/local";
 import { MaterialTint } from "../mac/materials";
 import { brainTurn, tray } from "../tray/state";
+import { personHere } from "../person";
 import { brain } from "../session";
 import { MAC_RAIL_WIDTH } from "./layout";
 import { isMacApp } from "../mac/app";
 import { closeBeside, goHome, openPage, shown } from "./nav";
 
 /**
- * Mewla for Mac's places (owner 12-16, the Mac redesign's option 1): Brain, All Sessions, Calendar, Screen and Settings
+ * Mewla for Mac's places (owner 12-16, the Mac redesign's option 1): Brain, the Feed while it is on (owner 12-30), All Sessions, Calendar, Screen and Settings
  * have one home each, the dock under the left pane and the foot of the rail when the pane is folded, never behind the
  * cat. Settings is the computer page, the cat's (owner 12-17: the button a desktop person sees goes where the cat
  * does, the page with Computers, whichever computer is in use); its Settings row opens the one Settings, where ⌘, goes too. A place's
@@ -19,14 +22,19 @@ import { closeBeside, goHome, openPage, shown } from "./nav";
  */
 type Place = { key: string; icon: IconName; label: string; open: () => void };
 
-const PLACES: readonly Place[] = [
+const ALL: readonly Place[] = [
   // On the Mac the inspector stays beside the thread; a browser's preview beside Brain closes, as the Brain row did (it returns the right pane to Brain).
   { key: "brain", icon: "brain", label: "Brain", open: () => { if (!isMacApp()) closeBeside(); goHome(); } },
+  { key: "feed", icon: "reader", label: "Feed", open: () => { personHere(); openPage({ name: "feed" }); } },
   { key: "all", icon: "sessions", label: "All Sessions", open: () => openPage({ name: "allSessions" }) },
   { key: "calendar", icon: "calendar", label: "Calendar", open: () => openPage({ name: "calendar" }) },
   { key: "screen", icon: "desktop", label: "Screen", open: () => openPage(screenRoute(null)) },
   { key: "settings", icon: "settings", label: "Settings", open: () => openPage({ name: "computer" }) },
 ];
+/** The Feed has its place while it is on. */
+const places = () => ALL.filter((place) => place.key !== "feed" || feedOn());
+/** Brain works, or something in the Feed is unread. */
+const dotOf = (key: string) => (key === "brain" ? brainTurn : key === "feed" ? () => Boolean(feedNew(feed())) : undefined);
 
 function TipText(props: { text: string }) {
   return <Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{props.text}</Text></Tooltip>;
@@ -61,7 +69,7 @@ function onPlace(key: string, selected: string | null): boolean {
 export function MacDock(props: { selected: () => string | null }) {
   return (
     <View testID="mac-dock" class="flex-row items-center justify-between border-t-[0.5px] border-border px-3" style={{ height: 44 }}>
-      {PLACES.map((place) => <PlaceButton place={place} on={() => onPlace(place.key, props.selected())} dot={place.key === "brain" ? brainTurn : undefined} />)}
+      <Each of={places()} key={(place) => place.key}>{(place) => <PlaceButton place={untracked(place)} on={() => onPlace(place().key, props.selected())} dot={dotOf(untracked(place).key)} />}</Each>
     </View>
   );
 }
@@ -112,7 +120,7 @@ export function MacRail() {
   const selected = () => {
     const page = shown()[1] as { name?: string } | undefined;
     if (!page) return "brain";
-    return page.name === "allSessions" ? "all" : page.name === "calendar" ? "calendar" : page.name === "screen" ? "screen" : page.name === "computer" ? "settings" : null;
+    return page.name === "allSessions" ? "all" : page.name === "calendar" ? "calendar" : page.name === "screen" ? "screen" : page.name === "computer" ? "settings" : page.name === "feed" || page.name === "feedCard" ? "feed" : null;
   };
   return (
     <View testID="mac-rail" role="navigation" accessibilityLabel="Places" class="h-full items-center border-r-[0.5px] border-border"
@@ -125,7 +133,7 @@ export function MacRail() {
       </View>
       <View class="flex-1" />
       <View class="items-center gap-1.5">
-        {PLACES.map((place) => <PlaceButton place={place} on={() => selected() === place.key} dot={place.key === "brain" ? brainTurn : undefined} />)}
+        <Each of={places()} key={(place) => place.key}>{(place) => <PlaceButton place={untracked(place)} on={() => selected() === place().key} dot={dotOf(untracked(place).key)} />}</Each>
       </View>
     </View>
   );

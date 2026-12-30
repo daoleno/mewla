@@ -187,7 +187,7 @@ mewla trigger get|check|pause|resume|delete -id <trigger-id>
 ```
 
 - A Mewla action (`scheduled_action`) needs `-source-thread`, the Brain thread
-  that gets its result. With [the Feed](sessions.md#feed-labs) on,
+  that gets its result. With [the Feed](sessions.md#feed) on,
   `-results feed` puts what is only to be read there as cards instead, and a
   repeating action waits until you have looked at the last; `-results chat` puts
   it back. `-summary` is the line Calendar shows; `-instruction`

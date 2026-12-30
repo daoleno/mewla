@@ -2,7 +2,7 @@ import type { PetState } from "../settings/petPreview";
 import drawn from "./lying.json";
 
 /**
- * The cat on the edge of Brain's message box (ui/home/BoxCat.tsx; Labs, Feed): what it does there, and by which drawn way
+ * The cat on the edge of Brain's message box (ui/home/BoxCat.tsx): what it does there, and by which drawn way
  * it gets from one pose to the next. Every picture is a whole drawing with the box's edge in it, on one canvas and at one
  * scale for all pets (`lying.json`, in the drawings' points), so nothing is moved, cut or laid over it here.
  */

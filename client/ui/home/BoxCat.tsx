@@ -13,7 +13,7 @@ import { catOpen, homeShown, trayOpen } from "../shell/nav";
 import { catNow } from "./Cat";
 
 /**
- * Brain's cat lying on the edge of the message box (Labs, Feed; client/DESIGN.md "The cat on the box"). It is the header's
+ * Brain's cat lying on the edge of the message box (client/DESIGN.md "The cat on the box"). It is the header's
  * cat, which is not there then. It stands in a row of its own height at the top of the dock, so the thread ends above it and
  * it goes up with whatever is on the box. Nothing stands behind it: only its drawing covers what is read. A tap opens the Feed, whatever it does; something new there it has fetched itself.
  */

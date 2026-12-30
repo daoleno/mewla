@@ -338,9 +338,10 @@ func TestUsualStart(t *testing.T) {
 
 func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	r := newRig(t)
-	if r.Store.Enabled() {
-		t.Fatal("on by default")
+	if !r.Store.Enabled() {
+		t.Fatal("off by default")
 	}
+	_ = r.Set(false)
 	r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
 	if r.read.calls != 0 {
 		t.Fatal("something ran with the switch off")

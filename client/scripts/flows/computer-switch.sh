@@ -45,7 +45,7 @@ adb shell am start -n "$package/com.daoleno.mewla.MainActivity" -a android.inten
 "$PHONE" tap '^Pair and grant access$' > /dev/null
 need 'Connected to attic' 20
 "$PHONE" tap 'Open Brain' > /dev/null
-need 'home-cat' 10
+need 'home-cat|home-brain' 10
 shot 1-paired
 
 # Where a control is: the middle of its bounds, in pixels.

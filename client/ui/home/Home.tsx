@@ -503,7 +503,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
-      {/* While the cat lies on the message box (Labs, Feed) the title has its place here: the computer page, the list of
+      {/* While the cat lies on the message box (the Feed is on) the title has its place here: the computer page, the list of
           computers when held, and its dot. With the side rail up there is no title, and the computer's own mark stands. */}
       <If when={feedOn()} else={<>
         <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} laptop />
@@ -706,7 +706,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
           const item = lastEditablePrompt(untracked(items), { connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
           if (item) editor.open(item);
         }}>
-        {/* The cat lies on whatever is on top here, so it comes first (Labs, Feed). */}
+        {/* The cat lies on whatever is on top here, so it comes first (the Feed is on). */}
         <If when={cat()}><BoxCat asks={() => requestsHere().length > 0} typing={() => Boolean(props.text.text()) || keyboardFrame().height > 0} reading={props.away} /></If>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
         <If when={props.perch}><GlanceChipRow /></If>

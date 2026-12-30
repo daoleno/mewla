@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "0.5.48",
+      "date": "2026-12-30",
+      "highlights": [
+        {
+          "id": "0.5.48-feed-on",
+          "title": "The Feed is on by default",
+          "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
+          "media": {
+            "scene": "feed-cards"
+          }
+        }
+      ],
+      "fixes": [
+        "In a wide window the Feed has its own button at the lower left."
+      ]
+    },
+    {
       "version": "0.5.47",
       "date": "2026-12-30",
       "highlights": [
@@ -35,7 +52,7 @@
         {
           "id": "0.5.45-feed-pictures",
           "title": "Your Feed, in pictures",
-          "line": "Labs, Feed: two columns, more on a wide window. Tap a card to open it, hold it for more.",
+          "line": "Two columns, more on a wide window. Tap a card to open it, hold it for more.",
           "media": {
             "scene": "feed-cards"
           }

@@ -579,10 +579,12 @@ when you ask for one.
 - **Off means off:** what is being made stops, and nothing goes on later by
   itself. An order Onlora already took can't be called back.
 
-## Feed (Labs)
+## Feed
 
-Off until you turn it on in **Settings → Labs → Feed**. A round has five steps,
-and only one of them can use the web.
+On unless you turn it off in **Settings → General → Feed**. Until you have opened
+it, it makes one round at most, and none before you have written to Brain on three
+days; after each round the next waits until you have been there. A round has five
+steps, and only one of them can use the web.
 
 - **What is read at home:** Brain's notes, what you wrote to Brain lately, your
   calendar and open Works, the cards you had and what you did with them, and `feed.md`, which says what

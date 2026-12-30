@@ -16,7 +16,7 @@ import (
 func resultRig(t *testing.T) (*rig, *[]From) {
 	t.Helper()
 	r := newRig(t)
-	_ = r.Store.change(func(kept *state) error { kept.Enabled = true; return nil })
+	_ = r.Store.change(func(kept *state) error { kept.Enabled, kept.Unopened = true, false; return nil })
 	r.write.answer = `{"nothing_new":false,"language":"en","things":[` +
 		`{"headline":"Kettle 4 is out","facts":"Boils twice as fast.","personal":false,"url":"https://kettles.example/4","talk":"","published":""},` +
 		`{"headline":"Made up","facts":"Nowhere.","personal":false,"url":"https://made.example/up","talk":"","published":""},` +

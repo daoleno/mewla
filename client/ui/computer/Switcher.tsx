@@ -156,7 +156,7 @@ function NameMenu() {
  * is when it takes its room from the name. Under a
  * finger it is held as the cat is (`HoldToSwitch`), and a tap opens the same menu. With one computer, its name.
  *
- * `onOpen`: no cat stands beside it (it lies on the message box: Labs, Feed), so the name opens the computer page, with the
+ * `onOpen`: no cat stands beside it (it lies on the message box, the Feed being on), so the name opens the computer page, with the
  * cat's dot after it, and the chevron opens the menu.
  */
 export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean; onBlack?: boolean; onOpen?: () => void; mark?: JSX.Element }) {
