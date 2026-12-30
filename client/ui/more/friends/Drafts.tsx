@@ -191,7 +191,7 @@ function DraftCard(props: { id: string; nav: PageNav; edits: Edits; onFocus: (in
       <View class="flex-row items-center gap-2">
         <Icon name={problem() ? "alert-circle" : "shield-check"} size={20} tone={problem() ? "failed" : "ready"} />
         <Text testID={`draft-check-${props.id}`} class={problem() ? "flex-1 text-sub text-destructive" : "flex-1 text-sub text-muted-foreground"}>
-          {problem() ?? "Checked: no private names or keys"}
+          {problem() ?? "No private names or keys"}
         </Text>
         <Text class={length() > FRIENDS_POST_LIMIT ? "text-sub text-destructive" : "text-sub text-muted-foreground"} style={{ fontVariant: ["tabular-nums"] }}>
           {`${length()}/${FRIENDS_POST_LIMIT}`}
@@ -208,7 +208,7 @@ function DraftCard(props: { id: string; nav: PageNav; edits: Edits; onFocus: (in
           class="h-[52px] flex-[2] flex-row items-center justify-center gap-2 rounded-2xl bg-seal active:opacity-70 disabled:opacity-40"
         >
           <If when={busy()}><Spinner size={16} tone="canvas" /></If>
-          <Text class="text-body font-semibold text-seal-foreground">Post</Text>
+          <Text class="text-body font-semibold text-seal-foreground">Post to everyone</Text>
         </Button>
       </View>
     </View>
@@ -261,7 +261,7 @@ export function Drafts(props: { nav: PageNav; top: () => boolean }) {
         >
           {((key) =>
             untracked(() =>
-              <If when={key} else={<EmptyState icon="edit" title="No drafts waiting" detail="When Brain writes something for Friends, it waits here for you to check." />}>{(key) => <View>
+              <If when={key} else={<EmptyState icon="edit" title="No drafts waiting" />}>{(key) => <View>
                   {key().split("\n").map((id) => (
                     <DraftCard
                       id={id}
@@ -273,7 +273,6 @@ export function Drafts(props: { nav: PageNav; top: () => boolean }) {
                       }}
                     />
                   ))}
-                  <Text class="mt-3 text-center text-caption text-muted-foreground">Visible to everyone on Friends once posted.</Text>
                 </View>}</If>,
             ))(ids())}
         </Scroll>

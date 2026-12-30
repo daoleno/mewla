@@ -77,7 +77,7 @@ function ToolsView(props: { account: PluginAccount; nav: PageNav }) {
       </Section>
       <Section title="Tools">
         <If when={tools.length} else={<Row title="No tools reported" />}>{(length) => <View>
-            <SwitchRow testID="all-tools" title="All tools" subtitle={`${allowed} of ${length()} allowed`} checked={all.on} disabled={locked() || all.tap === "none"} onChange={() => flip(all)} />
+            <SwitchRow testID="all-tools" title={`All tools · ${allowed}/${length()}`} accessibilityLabel={`All tools, ${allowed} of ${length()} allowed`} checked={all.on} disabled={locked() || all.tap === "none"} onChange={() => flip(all)} />
             {sections.flatMap((section) => {
               const state = toolsSwitch(a, section.tools, section.consent);
               const rows = section.tools.map((tool) => <ToolRow tool={tool} locked={locked()} onToggle={(on) => plugins()?.setTools(a, [tool.name], on)} />);

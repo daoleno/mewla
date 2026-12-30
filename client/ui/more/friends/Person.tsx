@@ -123,7 +123,6 @@ export function Person(props: { id: string; nav: PageNav; top: () => boolean }) 
           top={props.top}
           header={header()}
           emptyTitle="No posts yet"
-          emptyDetail={person()?.mine ? "What Brain posts for you shows up here." : undefined}
         /></If>
     </FriendsPageFrame>
   );
@@ -172,7 +171,7 @@ export function Blocked(props: { top: () => boolean }) {
               />
             ))}
           </Section>
-        </View>}><EmptyState icon="person-remove" title="No one blocked" detail="People you block, and who block you, are hidden from each other." /></If>}><EmptyState busy /></If>
+        </View>}><EmptyState icon="person-remove" title="No one blocked" /></If>}><EmptyState busy /></If>
     </FriendsPageFrame>
   );
 }

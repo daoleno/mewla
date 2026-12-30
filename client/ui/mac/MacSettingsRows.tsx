@@ -133,7 +133,7 @@ export function MacConnectionsSection() {
         <Row testID="mac-settings-remote" lead={tile("cloud")} title="Anywhere" value={host(anywhereAddress(pairing())) || "Off"} />
         <Row testID="mac-settings-wifi" lead={tile("radio")} title="This Wi‑Fi" value={host(pairing()?.wifi_address) || noWifiWords(pairing())} />
         <If when={pairing()?.mac_lan}>
-          <Row lead={tile("lock-open")} title="Trusted LAN access" trailing={<RowButton testID="mac-lan-off" label={changing() ? "Turning off…" : "Turn off LAN"} onPress={() => void turnOffLAN()} />} />
+          <Row lead={tile("lock-open")} title="Trusted LAN access" trailing={<RowButton testID="mac-lan-off" label="Turn off LAN" busy={changing()} onPress={() => void turnOffLAN()} />} />
         </If>
         <If when={error()}>{(message) => <View class="px-4 py-2"><Text class="text-sub">{message()}</Text></View>}</If>
       </Section>

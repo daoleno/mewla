@@ -1,7 +1,10 @@
-import { signal, Text, View } from "nsh";
+import { signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Page, PillButton, Row, Section, Spinner, SwitchRow } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
+import { writeIntoDraft } from "../../chat/Composer";
+import { brainDraft } from "../../session";
+import { goHome } from "../../shell/nav";
 import type { PageNav } from "../routes";
 import { Avatar } from "./parts";
 import { SignInPanel } from "./SignInPanel";
@@ -42,14 +45,7 @@ export function FriendsSections(props: { nav: PageNav }) {
   followFriends();
   const deleting = signal(false);
   const me = () => friends().status?.me;
-  const subtitle = () => {
-    const m = friends();
-    if (m.error) return m.error;
-    if (phase() === "signing_in") return "Sign in to Mewla to continue";
-    if (phase() === "working") return "Turning on…";
-    if (!available() && !friendsEnabled()) return "Connect a computer first";
-    return undefined;
-  };
+  const trouble = () => friends().error || (!available() && !friendsEnabled() ? "Connect a computer first" : undefined);
 
   const toggle = (on: boolean) => {
     if (on) void agreeToRules().then((agreed) => (agreed ? turnOn() : undefined));
@@ -95,11 +91,11 @@ export function FriendsSections(props: { nav: PageNav }) {
 
   return (
     <>
-      <Section footer="A Labs feature: your agent posts what it made to people you follow. Your computer holds the account.">
+      <Section>
         <SwitchRow
           testID="friends-switch"
           title="Friends"
-          subtitle={subtitle()}
+          trouble={trouble()}
           checked={friendsEnabled() || phase() === "working" || phase() === "signing_in"}
           busy={phase() === "working" && !friends().signIn}
           disabled={deleting() || (!available() && !friendsEnabled())}
@@ -108,15 +104,15 @@ export function FriendsSections(props: { nav: PageNav }) {
         <If when={friendsEnabled()}><SwitchRow
             testID="friends-auto-post"
             title="Post by itself"
-            subtitle={me()?.auto_post ? `Up to ${me()!.daily_cap} a day` : undefined}
+            value={me()?.auto_post ? `≤ ${me()!.daily_cap} a day` : undefined}
             checked={me()?.auto_post === true}
             onChange={(on) => void autoPost(on)}
           /></If>
-        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Let it attach pictures and video" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
+        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Pictures and video" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
         <If when={friendsEnabled() && friends().status?.prompt}><Row
             testID="friends-prompt"
             title="What it shares"
-            subtitle={friends().status!.prompt_custom ? "Tuned through Brain" : "Default"}
+            value={friends().status!.prompt_custom ? "Yours" : "Default"}
             chevron
             onPress={() => props.nav.push({ name: "friends-prompt" })}
           /></If>
@@ -130,7 +126,7 @@ export function FriendsSections(props: { nav: PageNav }) {
       <If when={friends().status?.handle}><Section title="Friends account">
           <Row
             title={`@${friends().status!.handle}`}
-            subtitle={friends().status!.signed_in ? (friends().status!.account ? `Signed in as ${friends().status!.account}` : "Signed in") : undefined}
+            subtitle={friends().status!.signed_in ? friends().status!.account || undefined : undefined}
             leading={friendsEnabled() && me() ? <Avatar author={me()!} size={40} /> : undefined}
           />
           <Row
@@ -155,17 +151,21 @@ export function FriendsSettings(props: { nav: PageNav }) {
   );
 }
 
-/** The guidance auto-post follows, as the computer has it. Brain changes it when asked; here it is only read. */
+/** The guidance auto-post follows, as the computer has it. Brain changes it when asked: Ask Brain starts that message. */
 export function FriendsPrompt() {
   followFriends();
   const prompt = () => friends().status?.prompt ?? "";
   return (
     <Page title="What it shares" testID="friends-prompt-page">
-      <Section footer="Tell Brain what to change, for example “share more drawings” or “write in Chinese”.">
+      <Section>
         <View class="px-4 py-3">
           <TextView testID="friends-prompt-text" markdown={prompt()} selectable />
         </View>
       </Section>
+      {/* Only while there is a chat to write in: before Brain has one, the words would go nowhere. */}
+      <If when={brainDraft()}>{(draft) => <View class="mt-4 flex-row">
+        <PillButton testID="friends-prompt-ask" onCanvas title="Ask Brain" onPress={() => { writeIntoDraft(untracked(draft), "What you share on Friends: "); goHome(); }} />
+      </View>}</If>
     </Page>
   );
 }

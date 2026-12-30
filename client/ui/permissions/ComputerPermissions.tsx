@@ -304,7 +304,7 @@ export function ComputerPermissions(props: { server: StoredServer; item?: Permis
           <Each of={workers()} key={(row: WorkerSwitch) => row.daemonId}>{(row: () => WorkerSwitch) => (
             <View class={props.item === `computer:${row().daemonId}` ? "bg-accent" : ""}>
               <SwitchRow testID={`permissions-computer-${row().daemonId.slice(0, 12)}`} lead={tile("desktop")} title={row().name} checked={row().allowed}
-                subtitle={row().allowed && sessionLabel(row().allowedBy) ? `Allowed by ${sessionLabel(row().allowedBy)}${row().allowedAt ? ` ${formatFullDateTime(row().allowedAt!)}` : ""}` : undefined}
+                fact={row().allowed && sessionLabel(row().allowedBy) ? `Allowed by ${sessionLabel(row().allowedBy)}${row().allowedAt ? ` ${formatFullDateTime(row().allowedAt!)}` : ""}` : undefined}
                 accessibilityLabel={`${row().name} runs Workers on ${server.name || "this computer"}`}
                 disabled={Boolean(busy())} busy={busy() === `computer:${row().daemonId}`} onChange={(on) => void turnWorker(row(), on)} />
               {rowNote(`computer:${row().daemonId}`)}

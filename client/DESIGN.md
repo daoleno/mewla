@@ -235,7 +235,12 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   server"), never for how something works, what it costs, where it is kept or which build runs. An amount is a figure at the
   right, or a figure with a picture on the row's own page; a time or a choice is a thing one touches; a control that
   cannot be used is not shown. What only support needs is copied from the thing itself (held down, right click). Words are
-  deleted, not moved into a tooltip; an accessibility label may say more than the eye sees.
+  deleted, not moved into a tooltip; an accessibility label may say more than the eye sees. The parts hold it: a
+  `SwitchRow` has no second line for what it does, only `value`, `fact` and `trouble`; an empty page is its glyph and its
+  title, with a button or a command to copy where there is a way on; a rename field's placeholder says what empty gives; a
+  stored key shows in its own field; a figure that is not of now carries its time. A fixed text as a `Section`'s `footer`,
+  a `Row`'s `subtitle` or an `EmptyState`'s `detail` fails `core/sentences.test.ts`. What stays in words: what the person
+  must know before they let someone or something in, delete, or make public, and what went wrong.
 - Settings (owner 12-17) is four groups a person can name, the most used
   first, none of one row where it can be helped: **Agents** (Permissions,
   Model Providers: the computer's), **General** (Appearance, Pet, Strong

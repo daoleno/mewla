@@ -374,7 +374,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     const failed = problem();
     if (failed) return <EmptyState testID="file-problem" icon="alert-circle" title={failed.title} detail={failed.detail || undefined} action="Refresh" onAction={() => void load()} />;
     const found = metadata();
-    if (!found) return <EmptyState title="Could not open file" detail="The file is unavailable." />;
+    if (!found) return <EmptyState title="Could not open file" />;
     const renderer = classifySessionFileRenderer(found.kind);
     if (outside()) return <EmptyState testID="file-page-outside" icon="open-external" title="Opened in browser" action="Open again" onAction={() => void onOpenInBrowser()} />;
     const read = text();

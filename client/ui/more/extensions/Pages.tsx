@@ -80,7 +80,7 @@ export function PluginsFrame(props: { title: string; nav: PageNav; testID?: stri
       <If when={deferredFor()}><Notice testID="authorization-saved" icon="swap-horizontal" title={`Authorization saved for ${deferredFor()}`} detail="Switch to that server in Settings to finish." action="Settings" onAction={() => props.nav.push({ name: "settings" })} /></If>
       <If when={flowState().error && flowState().catalog.length}><Notice tone="failed" testID="plugins-error" title="That didn't go through" detail={flowState().error} /></If>
       <If when={daemon() && cardHere()}><ConnectCard nav={props.nav} /></If>
-      <If when={!daemon()} else={<>{props.children}</>}><EmptyState icon="server" title="No current server" detail="Choose one in Settings." action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} /></If>
+      <If when={!daemon()} else={<>{props.children}</>}><EmptyState icon="server" title="No current server" action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} /></If>
     </Page>
   );
 }

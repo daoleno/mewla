@@ -27,7 +27,7 @@ export function FeedSettings() {
   return (
     <Page display title="Feed" testID="feed-settings">
       <Section>
-        <SwitchRow testID="feed-switch" title="Feed" subtitle={feedSwitch().error || feed()?.trouble || feed()?.needs || undefined} checked={feedOn() || Boolean(feed()?.needs)} busy={feedSwitch().busy} onChange={chooseFeed} />
+        <SwitchRow testID="feed-switch" title="Feed" trouble={feedSwitch().error || feed()?.trouble || feed()?.needs || undefined} checked={feedOn() || Boolean(feed()?.needs)} busy={feedSwitch().busy} onChange={chooseFeed} />
       </Section>
       <Section testID="feed-spend">
         <If when={spent()} else={<View class="gap-0.5 px-4 pb-4 pt-3.5"><Caption text="A day" /><Figure testID="feed-a-day" text={feedADay(hours())} /></View>}>

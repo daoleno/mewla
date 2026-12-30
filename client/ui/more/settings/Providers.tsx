@@ -169,7 +169,7 @@ export function Providers(props: { nav: PageNav }) {
     <Page display full={listDetail()} list={split() ? SPLIT_LIST : undefined} aside={aside} title="Model Providers" testID="providers" refreshing={pulled() && providers().loading && Boolean(snapshot())} onRefresh={() => { pulled.set(true); refreshProviders(); if (!untracked(providers).loading) pulled.set(false); }}>
       <>
         <If when={!daemon()} else={<If when={!connected() && !snapshot()} else={<If when={!snapshot() && providers().error} else={<If when={!snapshot()} else={<View>
-            <If when={locked()}><Notice testID="providers-locked" title="Refresh required" detail="Changes are paused until this list is refreshed." action="Refresh" onAction={refreshProviders} /></If>
+            <If when={locked()}><Notice testID="providers-locked" title="Refresh required" action="Refresh" onAction={refreshProviders} /></If>
             <If when={warning()}><Notice testID="providers-warning" title="Saved with a warning" detail={warning()} /></If>
             <If when={providers().error}><Notice tone="failed" title={presentProviderError(providers().error).title === "Providers" ? "Refresh required" : presentProviderError(providers().error).title} detail={failureWords(providers().error)} action="Refresh" onAction={refreshProviders} /></If>
             <Agents nav={props.nav} />
@@ -181,7 +181,7 @@ export function Providers(props: { nav: PageNav }) {
               detail={failureWords(providers().error)}
               action="Refresh"
               onAction={refreshProviders}
-            />}><EmptyState icon="key" title="Unavailable" detail="Model connections are not available on this daemon." /></If></If>}><EmptyState icon="key" title="Server offline" detail="Providers are managed on the connected computer." /></If>}><EmptyState testID="providers-no-server" icon="key" title="No current server" detail="Providers are managed on the connected computer." action="Open Settings" onAction={() => props.nav.pop()} /></If>
+            />}><EmptyState icon="key" title="No model connections here" /></If></If>}><EmptyState icon="key" title="Computer offline" /></If>}><EmptyState testID="providers-no-server" icon="key" title="No current server" action="Open Settings" onAction={() => props.nav.pop()} /></If>
       </>
     </Page>
   );
@@ -490,7 +490,7 @@ function ProviderPanel(props: { connectionId: string; nav: PageNav; onDeleted?: 
           />
         </Section></If>
         <ProviderUsage connectionId={props.connectionId} />
-        <Section testID="provider-models" title={`Models · ${on().length} of ${all().length}`} footer={changing().startsWith("model:") ? "Saving…" : undefined}>
+        <Section testID="provider-models" title={`Models · ${on().length} of ${all().length}`}>
           <>
             <If when={all().length > PROVIDER_SEARCH_THRESHOLD * 2}><Field testID="model-search" accessibilityLabel="Search models" value={search()} placeholder="Search models" onChange={(v) => search.set(v)} /></If>
             <If when={models().length === 0} else={<>{models().map((m) => (
@@ -498,7 +498,7 @@ function ProviderPanel(props: { connectionId: string; nav: PageNav; onDeleted?: 
                   testID={`model-${m.id}`}
                   title={m.display_name || m.id}
                   accessibilityLabel={`${m.display_name || m.id} access`}
-                  subtitle={m.display_name && m.display_name !== m.id ? m.id : undefined}
+                  fact={m.display_name && m.display_name !== m.id ? m.id : undefined}
                   checked={on().includes(m.id)}
                   busy={changing() === `model:${m.id}`}
                   disabled={Boolean(changing()) && changing() !== `model:${m.id}`}
@@ -542,6 +542,8 @@ export function ProviderEditor(props: { client: ProviderClient; connectionId?: s
   const requiresBaseUrl = () => providerEditorRequiresBaseUrl(editor());
   const takesKey = () => providerEditorTakesKey(editor(), snapshot()?.presets ?? []);
   const custom = () => !existing() && (!picked()?.preset || picked()!.preset!.id === "custom");
+  /** The key it has now, in the empty field: what stays unless another is pasted. */
+  const keptKey = () => existing()?.credential_hint || (existing()?.credential_ready ? "••••••••" : undefined);
   const nameIssue = () => providerNameIssue({ name: name(), snapshot: snapshot(), exceptConnectionId: existing()?.id });
   const canSave = () =>
     providerEditorCanSave({
@@ -653,16 +655,15 @@ export function ProviderEditor(props: { client: ProviderClient; connectionId?: s
     <Page display title={existing() ? "Edit Provider" : picked()?.preset && picked()!.preset!.id !== "custom" ? `Add ${picked()!.preset!.label}` : "Add Provider"} testID="provider-editor">
       <If when={props.retry}><Notice testID="provider-retry" tone="failed" title="The API key was not saved. Check it and try again." /></If>
       <If when={choosing()} else={<>
-        <Section footer={nameIssue() ?? undefined}>
+        <Section footer={((existing() || name().trim()) && nameIssue()) || undefined}>
           <Field testID="provider-name" label="Provider name" value={name()} placeholder="e.g. Work gateway" onChange={(v) => edit(name, v)} />
           <If when={requiresBaseUrl()}><Field testID="provider-url" label={custom() ? "Base URL" : "Address"} mono keyboardType="url" value={baseUrl()} placeholder={custom() ? "https://api.example.com/v1" : "http://localhost:8000"} onChange={(v) => edit(baseUrl, v)} /></If>
-          <If when={takesKey()}><Field testID="provider-key" label="API Key" masked value={apiKey()} placeholder="Paste API key" onChange={(v) => edit(apiKey, v)} /></If>
+          <If when={takesKey()}><Field testID="provider-key" label="API Key" masked value={apiKey()} placeholder={keptKey() ?? "Paste API key"} onChange={(v) => edit(apiKey, v)} /></If>
         </Section>
-        <If when={takesKey()}><If when={existing()?.credential_hint} else={<If when={existing()?.credential_ready}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-caption text-muted-foreground">Leave empty to keep the current key.</Text></View></If>}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-caption text-muted-foreground line-clamp-1">{`Stored key · ${existing()!.credential_hint} — leave empty to keep it`}</Text></View></If></If>
         <If when={failure()}><Notice testID="provider-failure" tone="failed" title={failure()!.title} detail={failure()!.detail} /></If>
         <If when={testLine()}><View class="mt-3 px-4"><Text testID="provider-test-line" class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{testLine()}</Text></View></If>
         <View class="mt-4 flex-row gap-3">
-          <PillButton testID="provider-save" filled title={changing() === "save" ? "Saving…" : existing() ? "Save changes" : "Add Provider"} busy={changing() === "save"} disabled={!canSave()} onPress={() => void save()} />
+          <PillButton testID="provider-save" filled title={existing() ? "Save changes" : "Add Provider"} busy={changing() === "save"} disabled={!canSave()} onPress={() => void save()} />
           <If when={existing() ? takesKey() : custom()}><PillButton testID="provider-test" title="Test connection" disabled={!(baseUrl().trim() || existing()) || (!existing() && !apiKey().trim())} onPress={() => void test()} /></If>
         </View>
       </>}>

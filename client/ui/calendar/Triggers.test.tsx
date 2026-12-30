@@ -65,7 +65,7 @@ describe("Triggers in Calendar", () => {
     await app.waitFor("id:trigger-page", SLOW);
     expect(app.texts()).toContain("Checks every 10 min");
     expect(app.texts()).toContain("Review each new PR head.");
-    expect(app.texts()).toContain("1 more change waits for Brain to handle the last one.");
+    expect(app.texts()).toContain("1 more waiting");
     const firings = app.texts().filter((text) => / changes? · /.test(text));
     expect(firings).toEqual(["2 changes · With Brain", "1 change · Brain handled it"]);
     // The command is under How it checks, not on the page.

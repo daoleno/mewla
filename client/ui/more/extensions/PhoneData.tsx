@@ -173,7 +173,7 @@ function Elsewhere() {
   if (platform.os === "ios") return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Not on iPhone yet" />;
   // Android: a build without it does not offer the page (phoneDataOffered).
   if (platform.os === "android") return null;
-  return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Connect it on your phone" detail="Open Mewla on your Android phone, then Extensions, Phone." />;
+  return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Connect it in Mewla on your Android phone" />;
 }
 
 /** What gets a kind that is not connected going; null when nothing here does. */
@@ -215,6 +215,7 @@ function WantedSheet(props: { kind: PhoneKind; acting: Acting }) {
       <Section flush sheet footer={troubleOf(props.kind) ?? words().note}>
         <If when={!words().onlyActs}><Row title="Agents may read" value={`Your ${words().name}`} /></If>
         <If when={words().acts}>{(acts) => <Row title={acts()} value="Asks first" />}</If>
+        <If when={words().phoneKeeps}>{(time) => <Row title="Kept on this phone" value={time()} />}</If>
         <If when={saysFirst()}>
           <If when={!words().onlyActs}><Row title="With Mewla closed" value={props.kind.onlyOpen ? "No" : "Yes"} /></If>
           <If when={props.kind.state === "assistant" ? takesPlace(phoneAssistant()) : undefined}>{(holder) => <Row title="Takes the place of" value={holder()} />}</If>
@@ -285,6 +286,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
           <Row testID={`phone-${id}-allowed`} title={words.onlyActs ? "Allowed" : "Mewla may read"} value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
           <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron={!props.kind.onlyOpen} onPress={props.kind.onlyOpen ? undefined : () => act(() => openPhoneData(id, "background"))} /></If>
           <If when={words.acts}>{(acts) => <Row testID={`phone-${id}-acts`} title={acts()} value="Asks first" />}</If>
+          <If when={words.phoneKeeps}>{(time) => <Row title="Kept on this phone" value={time()} />}</If>
         </Section>
       </If>
       <If when={on() && words.shared}><SharedBy kind={id} onOpen={(app) => act(() => openPhoneData(id, "share", app))} /></If>
@@ -310,7 +312,7 @@ function SharedBy(props: { kind: string; onOpen: (app: string) => void }) {
       <If when={look()}>
         <Section sheet title="Shared by">
           <Each of={sharing()} key={(s) => s.package}>{(s) => <Row testID={`shared-${s().package}`} title={s().app} titleOneLine subtitle={s().what} value={s().newest} />}</Each>
-          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" subtitle={could().length ? undefined : "If an app of yours offers Health Connect, turn it on there."} /></If>
+          <If when={!sharing().length}><Row testID="shared-none" title="No app yet" /></If>
         </Section>
         <If when={could().length}>
           <Section sheet title="Nothing shared yet">

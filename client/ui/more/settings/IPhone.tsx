@@ -59,16 +59,17 @@ export function IPhone() {
   });
   cleanup(() => timer && clearInterval(timer));
 
-  const line = () => {
+  /** Why it does not work now, in the computer's words; a grant it lacks has its own row. Ready says nothing: its switch is on. */
+  const trouble = () => {
     const s = status();
-    if (s) return s.summary;
-    return error() ? `This computer doesn't offer iPhone use (${error()}).` : "Reading this computer…";
+    if (s) return s.state === "ready" || s.state === "off" || s.permission ? undefined : s.summary;
+    return error() ? `This computer doesn't offer iPhone use (${error()}).` : undefined;
   };
   const agent = () => status()?.active;
   return (
     <Page display title="iPhone use" testID="iphone-page">
-      <Section footer={line()}>
-        <SwitchRow testID="iphone-switch" title="iPhone use" checked={status()?.enabled === true} busy={busy()} disabled={!status() || status()!.state === "unsupported"} onChange={(on) => change({ enabled: on })} />
+      <Section>
+        <SwitchRow testID="iphone-switch" title="iPhone use" trouble={trouble()} checked={status()?.enabled === true} busy={busy()} disabled={!status() || status()!.state === "unsupported"} onChange={(on) => change({ enabled: on })} />
       </Section>
       {/* A grant the Mac lacks for it: one line and Open, which is Settings › Permissions at that grant. */}
       <If when={status()?.state === "blocked" ? status()?.permission : undefined}>{(permission) => <Section>

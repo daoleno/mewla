@@ -476,21 +476,27 @@ export function Row(props: RowProps) {
   );
 }
 
-/** A setting that takes effect at once. `busy` while the computer has not answered yet. */
-export function SwitchRow(props: { title: string; subtitle?: string; lead?: Lead; checked: boolean; busy?: boolean; disabled?: boolean; testID?: string; accessibilityLabel?: string; onChange: (checked: boolean) => void }) {
+/**
+ * A setting that takes effect at once. `busy` while the computer has not answered yet. It has no line to say what it
+ * does (client/DESIGN.md, "Design says it, not a sentence"): `value` is a short figure beside it ("3 a day"), `fact`
+ * something known about it (who turned it on, a model's id), `trouble` why it does not work or what it still needs.
+ */
+export function SwitchRow(props: { title: string; value?: string; fact?: string; trouble?: string; lead?: Lead; checked: boolean; busy?: boolean; disabled?: boolean; testID?: string; accessibilityLabel?: string; onChange: (checked: boolean) => void }) {
   // Mewla for Mac: 36 × 22, a 16 thumb 3 in; on ink, off the track (RESULT-DESIGN-PAIRS #8).
   const toggle = dense({
-    phone: { track: "h-[30px] w-[50px] rounded-full bg-track checked:bg-primary", thumb: "m-[2px] size-[26px] rounded-full bg-card checked:translate-x-[20px]" },
-    window: { track: "h-[22px] w-[36px] rounded-full bg-track checked:bg-primary", thumb: "m-[3px] size-4 rounded-full bg-card checked:translate-x-[14px]" },
+    phone: { track: "h-[30px] w-[50px] rounded-full bg-track checked:bg-primary", thumb: "m-[2px] size-[26px] rounded-full bg-card checked:translate-x-[20px]", value: "text-body" },
+    window: { track: "h-[22px] w-[36px] rounded-full bg-track checked:bg-primary", thumb: "m-[3px] size-4 rounded-full bg-card checked:translate-x-[14px]", value: "text-mac-body" },
   });
   return (
     <Row
       title={props.title}
       lead={props.lead}
-      subtitle={props.subtitle}
+      subtitle={props.trouble || props.fact}
+      subtitleTone={props.trouble ? "warn" : undefined}
       disabled={props.disabled}
       trailing={
         <View class="flex-row items-center gap-2">
+          <If when={props.value}>{(value) => <Text class={`mr-1 ${toggle.value} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>
           <If when={props.busy}><Spinner size={16} /></If>
           <Switch
             testID={props.testID}
