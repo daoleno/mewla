@@ -544,6 +544,9 @@ func (s *Store) picture(card *Card, find Find) {
 			card.More = append(card.More, picture)
 		}
 	}
+	if len(find.Shows) > 0 && len(prints) == 0 {
+		logger.Warn("none of the pictures chosen for a card came or could be shown", "card", card.ID, "chosen", len(find.Shows))
+	}
 }
 
 // pictures has the pages of the cards opened again whose pictures were lost

@@ -6,6 +6,7 @@ import type { Route } from "./routes";
 const PLACE_OF_ROUTE: Partial<Record<Route["name"], Exclude<WebPlace["key"], "session" | "work">>> = {
   allSessions: "sessions",
   feed: "feed",
+  feedCard: "feed",
   calendar: "calendar",
   item: "calendar",
   run: "calendar",

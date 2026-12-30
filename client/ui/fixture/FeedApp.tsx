@@ -4,6 +4,7 @@
 // App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host } from "nsh";
+import { setLocale } from "nsh/i18n";
 import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
@@ -125,6 +126,18 @@ host.on<string>("feed.refuse", (words) => void (refuse = words));
 /** Rounds of several days, read and unread among one another. */
 host.on("feed.days", () => {
   feed = { ...feed, rounds: DAYS };
+  daemon.push({ type: "feed_changed" });
+});
+/** The app in a language read from the right, or from the left again. */
+host.on<string>("feed.language", (tag) => setLocale(tag));
+/** A stream as long as a month's, in the shapes pages give: `count` cards, one in five without a picture. */
+host.on<number>("feed.long", (count) => {
+  const shapes = [[1200, 630], [1000, 562], [800, 800], [600, 1100], [1280, 380], [900, 1200]] as const;
+  const cards = Array.from({ length: count }, (_, i) => ({
+    ...card(`fc-l${i}`, ["A kettle that rests at any degree you set", "The night train to the coast runs again", "Three ways to keep basil through a long winter", "A loaf that rises while you sleep"][i % 4]!, "The maker gives a price for the first time, and shows the whole of it.", "kitchen.example.com", day(1),
+      i % 5 === 4 ? [] : [{ path: ["/state/feed/1.jpg", "/state/feed/2.jpg", "/state/feed/3.jpg"][i % 3], width: shapes[(i * 5) % 6]![0], height: shapes[(i * 5) % 6]![1] }]),
+  }));
+  feed = { ...feed, rounds: Array.from({ length: Math.ceil(count / 30) }, (_, r) => ({ id: `l${r}`, made_at: at(60 * 24 * r + 5), seen: true, cards: cards.slice(r * 30, r * 30 + 30) })) };
   daemon.push({ type: "feed_changed" });
 });
 /** The computer made another day's cards, or changed them. */

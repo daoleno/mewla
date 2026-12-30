@@ -17,12 +17,19 @@ const openFeed = async (app: Scene) => {
   await app.waitFor("id:feed-list", { timeout: 5_000 });
   await app.wait(500);
 };
+/** A card's own page, out of the stream. */
+const openCard = async (app: Scene, id = "fc-1") => {
+  await app.press(`id:feed-card-${id}`);
+  await app.waitFor("id:feed-card-page", { timeout: 5_000 });
+  await app.wait(500);
+};
+const place = (app: Scene, id: string) => { const at = app.layout(`id:feed-card-${id}`); return at && [at.x, at.y, at.width, at.height].map(Math.round); };
 /** The stream pulled down at its start. */
 const pull = (app: Scene) => app.drag("id:feed-list", { y: 320 });
 
 describe("the cat on the message box", () => {
   test("a tap opens the Feed; what is new the cat has fetched and reads, seen once", async () => {
-    const app = await scene();
+    const app = await scene({ high: 480 });
     expect([app.shows("id:box-cat"), fetched(app), app.shows("id:home-cat")]).toEqual([true, true, false]);
     await openFeed(app);
     expect(app.shows("Kettle 4 rests at any degree you set")).toBe(true);
@@ -34,9 +41,9 @@ describe("the cat on the message box", () => {
     const read = () => asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
     expect([app.shows("id:feed-list"), app.shows("id:box-cat"), fetched(app), read().includes("fc-1"), read().includes("fc-5")]).toEqual([false, true, true, true, false]);
     await openFeed(app);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       await app.wait(1_200);
-      await app.scroll("id:feed-list", 350);
+      await app.scroll("id:feed-list", 300);
     }
     await app.wait(1_500);
     expect([...read()].sort()).toEqual(["fc-1", "fc-2", "fc-3", "fc-4", "fc-5"]);
@@ -191,24 +198,28 @@ describe("the cat on the message box", () => {
 });
 
 describe("the Feed", () => {
-  test("Discuss asks Brain about a card in its place, and the words and the answer stand under it", async () => {
+  test("a card's page asks Brain about it, and the words and the answer stand there; a mark on the card says so", async () => {
     const app = await scene();
     await openFeed(app);
-    await app.press("id:feed-discuss-fc-1");
-    await app.waitFor("id:about-work-chip", { timeout: 5_000 });
+    await openCard(app);
     await app.type("id:composer", "Is it sold here?");
     await app.press("id:send");
-    await app.waitFor("id:feed-talk-fc-1", { timeout: 5_000 });
-    expect(app.shows("id:about-work-chip")).toBe(false);
+    await app.waitFor("id:feed-talk", { timeout: 5_000 });
     await app.waitFor("It is sold here from March.", { timeout: 5_000 });
-    // The card over the message in the chat leads back to it.
+    await app.press("id:page-back");
+    await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
+    expect(app.accessibility("id:feed-card-fc-1")!.label).toMatch(/Talked about$/);
+    // The card over the message in the chat leads to its page, and back to the chat.
     await app.press("id:page-back");
     await app.waitFor("id:user-message-work", { timeout: 5_000 });
     await app.press("id:user-message-work");
-    await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
+    await app.waitFor("id:feed-card-page", { timeout: 5_000 });
+    await app.press("id:page-back");
+    await app.wait(400);
+    expect([app.shows("id:feed-card-page"), app.shows("id:feed-list"), app.shows("id:user-message-work")]).toEqual([false, false, true]);
   });
 
-  test("a question takes a file, and the card, then the words and the answer, stand clear of the box and the page's foot", async () => {
+  test("a question takes a file, and the answer stands clear of the page's foot", async () => {
     const app = await scene({ high: 600 }, [], {}, 390, {
       "files.pick": () => [{ uri: "content://picker/plan.pdf", name: "plan.pdf", mimeType: "application/pdf", size: 2048 }],
       "files.upload": () => ({ status: 200, body: JSON.stringify({ path: "/state/uploads/plan.pdf", name: "plan.pdf" }) }),
@@ -216,9 +227,7 @@ describe("the Feed", () => {
     });
     await openFeed(app);
     const end = (target: string) => { const at = app.layout(target)!; return at.y + at.height; };
-    await app.press("id:feed-discuss-fc-1");
-    await app.waitFor("id:composer-plus", { timeout: 5_000 });
-    await app.waitUntil(() => end("id:feed-card-fc-1") <= app.layout("id:about-work-chip")!.y, { timeout: 3_000 });
+    await openCard(app);
     await app.press("id:composer-plus");
     await app.waitFor("id:attach-files");
     await app.wait(300);
@@ -231,70 +240,126 @@ describe("the Feed", () => {
     await app.waitUntil(() => end("id:feed-talk-answer") <= 600, { timeout: 3_000 });
   });
 
-  test("a read card stays whole and where it is, its words quiet; one read on the open page turns quiet when the page is opened again", async () => {
+  test("two columns, each day under its name, from top to bottom from new to old; a read card is where it is, only calmer", async () => {
     const app = await scene();
     await app.host.send("feed.days");
     await app.wait(300);
-    const order = async () => {
-      const at = new Map<string, number>();
-      for (let i = 0; i < 12; i++) {
-        for (const id of ["1", "2", "3", "4", "5", "10", "11", "12", "13", "14", "0"]) if (!at.has(id) && app.shows(`id:feed-card-fc-${id}`)) at.set(id, at.size);
-        await app.scroll("id:feed-list", 260);
-        await app.wait(60);
-      }
-      return [...at.keys()];
-    };
     await openFeed(app);
-    const shape = () => ["fc-1", "fc-2"].map((id) => [app.layout(`id:feed-card-${id}`)!.y, app.layout(`id:feed-card-${id}`)!.height]);
+    await app.setViewport(390, 2600);
+    await app.wait(500);
+    const ids = ["fc-1", "fc-2", "fc-3", "fc-4", "fc-5", "fc-10", "fc-11", "fc-12", "fc-13", "fc-14", "fc-0"];
+    const at = ids.map((id) => place(app, id)!);
+    expect(new Set(at.map(([x]) => x)).size).toBe(2);
+    at.reduce((before, one) => { expect(one[1]!).toBeGreaterThanOrEqual(before[1]!); return one; });
+    expect(app.texts("id:feed-day").length).toBeGreaterThanOrEqual(2);
+    expect(app.texts("id:feed-day")[0]).toMatch(/Today|Yesterday/);
     const colour = (words: string) => app.spanStyle(`text:${words}`).color;
     const [unread, was] = ["Kettle 4 rests at any degree you set", "The night train to the coast runs again in spring"];
-    const before = shape();
-    const [ink, quiet] = [colour(unread), colour(was)];
-    expect([ink === quiet, app.shows("For the trip you are planning in April: seats open on 12 January, and the old route by the lake is back."), app.shows("id:feed-save-fc-2")]).toEqual([false, true, true]);
+    const ink = colour(unread);
+    expect(ink === colour(was)).toBe(false);
     await app.wait(1_500);
     expect([colour(unread), asked(app).some((one) => one.action === "read")]).toEqual([ink, true]);
-    expect(await order()).toEqual(["1", "2", "3", "4", "5", "10", "11", "12", "13", "14", "0"]);
-    expect(["New", "Earlier", "Today", "Yesterday"].filter((label) => app.texts().includes(label))).toEqual([]);
-    // Opened again it stands at its start, every card as high as it was.
+    // Opened again: quiet, and nothing has moved.
     await app.press("id:page-back");
     await app.wait(400);
     await openFeed(app);
-    expect([shape(), colour(unread)]).toEqual([before, quiet]);
+    await app.wait(300);
+    expect([ids.map((id) => place(app, id)!), colour(unread)]).toEqual([at, colour(was)]);
   });
 
-  test("a card says when it came, and of an old page its day", async () => {
+  test("nothing moves while the pictures come, and the words have the room they were given", async () => {
+    const app = await open("./FeedApp.tsx", { platform: "android", width: 390, height: 2000, host: { ...phoneHost({}, { "app.feedAsked": () => null }), params: {} } });
+    await app.waitFor("id:box-cat", { timeout: 10_000 });
+    await app.press("id:box-cat");
+    await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
+    const all = () => ["fc-1", "fc-2", "fc-3", "fc-4", "fc-5", "fc-0"].map((id) => place(app, id));
+    const first = all();
+    await app.wait(1_500);
+    expect(all()).toEqual(first);
+    expect(first.every(Boolean)).toBe(true);
+  });
+
+  test("back from a card, and after a turn, the stream is where it was; far down only what is near the screen is drawn", async () => {
+    const app = await scene();
+    await app.host.send("feed.long", 300);
+    await app.wait(300);
+    await openFeed(app);
+    for (let i = 0; i < 4; i++) await app.scroll("id:feed-list", 1_500);
+    await app.wait(300);
+    const drawn = () => Array.from({ length: 300 }, (_, i) => `fc-l${i}`).filter((id) => app.layout(`id:feed-card-${id}`));
+    const seen = () => drawn().map((id) => [id, place(app, id)]);
+    expect(drawn().length).toBeLessThan(40);
+    const before = seen();
+    const middle = drawn().find((id) => { const at = app.layout(`id:feed-card-${id}`)!; return at.y > 200 && at.y < 500; })!;
+    await openCard(app, middle);
+    await app.press("id:page-back");
+    await app.wait(500);
+    expect(seen()).toEqual(before);
+    const top = drawn().find((id) => { const at = app.layout(`id:feed-card-${id}`)!; return at.y + at.height > 60; })!;
+    await app.setViewport(700, 390);
+    await app.wait(400);
+    const now = app.layout(`id:feed-card-${top}`)!;
+    expect(now.y < 390 && now.y + now.height > 0).toBe(true);
+  });
+
+  test("more columns on a wider window, one for very large text, and from the right in a language that is read so", async () => {
+    const columns = async (width: number, more: object = {}, language = "") => {
+      const app = await open("./FeedApp.tsx", { platform: "android", width, height: 1200, host: { ...phoneHost({}, { "app.feedAsked": () => null }), params: {} }, ...more });
+      await app.waitFor("id:box-cat", { timeout: 10_000 });
+      if (language) await app.host.send("feed.language", language);
+      await app.press("id:box-cat");
+      await app.waitFor("id:feed-card-fc-1", { timeout: 5_000 });
+      await app.wait(300);
+      return ["fc-1", "fc-2", "fc-3", "fc-4"].map((id) => place(app, id)).filter(Boolean).map((at) => at![0]!);
+    };
+    const [phone, tablet, large, mirrored] = await Promise.all([columns(390), columns(820), columns(390, { fontScale: 1.6 }), columns(390, {}, "ar")]);
+    expect([new Set(phone).size, new Set(tablet).size, new Set(large).size]).toEqual([2, 4, 1]);
+    expect([phone[0]! < phone[1]!, mirrored[0]! > mirrored[1]!]).toEqual([true, true]);
+  });
+
+  test("a card's page says when it came, and of an old page its day; a press there opens it", async () => {
     const app = await scene();
     await app.host.send("feed.days");
     await app.wait(300);
     await openFeed(app);
-    expect(app.texts()).toContain(" · 1h");
-    for (let i = 0; i < 8 && !app.shows("id:feed-when-fc-10"); i++) await app.scroll("id:feed-list", 300);
-    expect(app.texts().some((text) => /^ · 7h · page from [A-Z][a-z]{2} \d+(, \d{4})?$/.test(text))).toBe(true);
+    await app.setViewport(390, 2600);
+    await app.wait(300);
+    await openCard(app, "fc-10");
+    expect(app.texts().some((text) => /^7h · page from [A-Z][a-z]{2} \d+(, \d{4})?$/.test(text))).toBe(true);
+    await app.press("id:feed-source");
+    await app.wait(300);
+    expect(asked(app).at(-1)).toEqual({ action: "card", card: "fc-10", did: "open" });
   });
 
   test("a card that flew past is unread still, one the page came to rest on was read", async () => {
     const app = await scene();
+    await app.host.send("feed.long", 60);
     await app.press("id:box-cat");
-    await app.waitFor("id:feed-list", { timeout: 5_000 });
-    for (let i = 0; i < 3; i++) await app.scroll("id:feed-list", 350);
-    await app.wait(2_000);
+    await app.waitFor("id:feed-stream", { timeout: 5_000 });
+    for (let i = 0; i < 4; i++) await app.scroll("id:feed-list", 700);
+    await app.wait(1_800);
     const read = asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
-    expect([read.includes("fc-1"), read.includes("fc-2"), read.includes("fc-5")]).toEqual([false, false, true]);
+    const [near] = Array.from({ length: 60 }, (_, i) => `fc-l${i}`).filter((id) => { const at = app.layout(`id:feed-card-${id}`); return at && at.y > 80 && at.y + at.height < 844; });
+    expect([read.includes("fc-l0"), read.includes("fc-l4"), read.includes(near!)]).toEqual([false, false, true]);
   });
 
-  test("a tap on a picture opens it large among its card's own, and one on a video plays it there, with sound, then large", async () => {
-    const opened: string[] = [];
-    const app = await scene({}, [], {}, 390, { "links.openUrl": (data: unknown) => { opened.push(JSON.stringify(data)); return null; } });
+  test("on a card's page a picture opens large among its own, and a video plays there, with sound, then large", async () => {
+    const app = await scene();
     await openFeed(app);
+    await openCard(app);
+    expect(app.shows("1 / 3")).toBe(true);
     await app.press("label:Picture 1 of 3");
     await app.waitFor("id:picture-viewer", { timeout: 5_000 });
-    expect(opened).toEqual([]);
     await app.press("label:Close");
-    await app.wait(500);
-    expect(app.shows("id:feed-film-player")).toBe(false);
+    await app.wait(400);
+    await app.press("id:page-back");
+    await app.wait(400);
+    // In the stream it is a still: nothing plays there.
+    expect([app.shows("1:23"), app.shows("id:feed-film-player")]).toEqual([true, false]);
+    await openCard(app, "fc-2");
     await app.press("label:Play the video, 1:23");
     await app.waitFor("id:feed-film-player", { timeout: 5_000 });
-    expect(asked(app).at(-1)).toEqual({ action: "card", card: "fc-2", did: "open" });
+    expect(asked(app)).toContainEqual({ action: "card", card: "fc-2", did: "open" });
     await app.press("id:feed-film-large");
     await app.waitFor("id:feed-film-close", { timeout: 5_000 });
     await app.press("id:feed-film-close");
@@ -304,25 +369,43 @@ describe("the Feed", () => {
     expect([app.shows("id:feed-film-player"), app.shows("label:Play the video, 1:23")]).toEqual([false, true]);
   });
 
-  test("a card is kept, shared as its headline and link alone, and one wanted less folds in place and comes back", async () => {
+  test("a card is kept and shared as its headline and link alone; one wanted less keeps its place, moves nothing, and comes back", async () => {
     const shared: string[] = [];
     const app = await scene({}, shared);
     await openFeed(app);
-    await app.press("id:feed-save-fc-1");
-    await app.press("id:feed-share-fc-1");
+    await openCard(app);
+    await app.press("id:feed-save");
+    await app.press("id:feed-share");
     await app.wait(300);
     expect(shared).toEqual(["Kettle 4 rests at any degree you set\nhttps://example.com/fc-1"]);
+    await app.press("id:page-back");
+    await app.wait(300);
     await app.press("id:feed-saved");
     await app.wait(300);
     expect([app.shows("id:feed-card-fc-1"), app.shows("id:feed-card-fc-2")]).toEqual([true, false]);
     await app.press("id:feed-saved");
     await app.wait(300);
-    await app.press("id:feed-less-fc-1");
+    const at = () => ["fc-1", "fc-2", "fc-3", "fc-4"].map((id) => place(app, id));
+    const before = at();
+    await openCard(app);
+    await app.press("id:feed-less");
     await app.waitFor("id:feed-undo-fc-1", { timeout: 5_000 });
-    expect(app.shows("Kettle 4 rests at any degree you set")).toBe(false);
+    await app.wait(400);
+    expect([app.shows("id:feed-card-page"), app.shows("Kettle 4 rests at any degree you set"), at()]).toEqual([false, false, before]);
     await app.press("id:feed-undo-fc-1");
     await app.waitFor("Kettle 4 rests at any degree you set", { timeout: 5_000 });
     expect(asked(app).filter((one) => one.action === "card").map((one) => one.did)).toEqual(["save", "less", "more"]);
+  });
+
+  test("a long press on a card offers its few actions, and opens nothing", async () => {
+    const app = await scene();
+    await openFeed(app);
+    let offered: string[] = [];
+    app.onDialog((dialog) => { offered = dialog.buttons; return "Save"; });
+    await app.longPress("id:feed-card-fc-1");
+    await app.wait(500);
+    expect(offered).toEqual(["Save", "Share", "Open its page", "Less like this", "Cancel"]);
+    expect([app.shows("id:feed-card-page"), asked(app).at(-1)]).toEqual([false, { action: "card", card: "fc-1", did: "save" }]);
   });
 
   test("a wish said another way takes the place of the one before", async () => {
@@ -382,7 +465,7 @@ describe("the Feed", () => {
   test("what a scheduled action brings is in the Feed under its name, and its page in Calendar leads there and says where results are read", async () => {
     const app = await scene({ digest: true });
     await openFeed(app);
-    expect(app.texts().some((text) => text.startsWith("Makers’ digest · clock.example.com"))).toBe(true);
+    expect(app.texts()).toContain("Makers’ digest · clock.example.com");
     // What has no card is said, and is there in the whole result.
     await app.press("text:4 more in Makers’ digest");
     await app.waitFor("id:calendar-run-page", { timeout: 5_000 });
@@ -424,15 +507,17 @@ describe("the Feed", () => {
     expect(app.shows("Less about kettles")).toBe(false);
     await app.press("id:feed-steer-close");
     await app.host.send("feed.refuse", "The feed is off.");
-    await app.press("id:feed-save-fc-1");
+    await openCard(app);
+    await app.press("id:feed-save");
     await app.waitFor("id:feed-toast", { timeout: 5_000 });
-    expect(app.shows("label:Saved")).toBe(true);
+    await app.wait(300);
+    expect([app.shows("The feed is off."), app.shows("label:Save")]).toEqual([true, true]);
   });
 
   test("the end of the stream is quiet: nothing is asked of the computer there", async () => {
     const app = await scene();
     await openFeed(app);
-    for (let i = 0; i < 3; i++) await app.scroll("id:feed-list", 350);
+    await app.scroll("id:feed-list", 200);
     await app.wait(500);
     expect(app.shows("Three ways to keep basil through winter")).toBe(true);
     expect(asked(app).filter((one) => one.action !== "read")).toEqual([{ action: "seen", round: "r2" }]);
@@ -477,6 +562,22 @@ describe("the Feed", () => {
     expect([app.shows("id:feed-new"), app.shows("A lamp that follows the moon"), asked(app).some((one) => one.round === "r3")]).toEqual([false, true, true]);
     // All the way up: the first card stands where the first one stood.
     expect(Math.abs(app.layout("id:feed-card-fc-9")!.y - start)).toBeLessThan(1);
+  });
+
+  test("cards the computer brought by itself wait behind New, also at the start: nothing moves under the person", async () => {
+    const app = await scene({ takes: 400 });
+    await openFeed(app);
+    const at = () => ["fc-1", "fc-2", "fc-3"].map((id) => place(app, id));
+    const before = at();
+    await app.host.send("feed.look", 400);
+    await app.waitFor("id:feed-new", { timeout: 5_000 });
+    await app.wait(900);
+    expect([at(), app.shows("id:feed-line")]).toEqual([before, false]);
+    await app.press("id:feed-new");
+    await app.waitFor("A pocket star map", { timeout: 5_000 });
+    await app.wait(300);
+    // They stand over the others, which are in the columns they were in.
+    expect(at().map((one) => one![0])).toEqual(before.map((one) => one![0]));
   });
 
   test("left while it looks, it goes on, and the cat has it afterwards", async () => {

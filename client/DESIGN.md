@@ -465,16 +465,23 @@ screen at rest, no setting and no words that explain.
   computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
   computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
   Off, all of it is as it was.
-- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, `EmptyState`, the chat's
-  message box for Discuss and More or less of. One plain timeline (owner 12-30: "one after another, like Twitter"): every card is a
-  post of its own on the card surface from edge to edge, a hairline under it, strictly by when it came and never by what was read, no
-  headings between (`ui/feed/Cards.tsx`). A post: where it is from and when it came ("2h", then the day; a page clearly older says its
-  own day after that), its headline, its description, what there is to see, and four quiet keys across, without words. Headline and
-  description are always whole, never an ellipsis; they are kept short in the writing. A card read before the page was opened has its
-  words in the muted ink and nothing else about it changes: not its place, its height nor its pictures. What is read while the page is
-  open turns quiet at the next opening, and the page always opens at its start. Pictures stand under the words, never at the
-  right: one row at one height (`feedStrip`), each in its own shape, the next one's edge in sight, a video first. One without a
-  good picture has none: no logo, no drawn stand-in. What it cost is a row under its switch in Labs.
+- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule and `EmptyState`. Pictures in
+  columns (owner 12-30): two on a phone, more by the room (`feedColumns`: a card of about 232, never under 138 at the default text
+  size, so very large text has one), 6 between them and at the sides. A day's cards stand under its name, across all columns, and
+  every card in the column that is shortest there, so no card begins above a newer one. `core/feed/columns.ts` gives each its exact
+  place before anything is drawn: the picture's size comes with the card, the words are counted into lines. Nothing moves while
+  pictures load, a turned phone finds the card that was on top, and what comes meanwhile waits behind New; a round that came while
+  the page is open stands in a block of its own, so the others keep their columns. Only the cards near the screen are drawn. (NSH's
+  `List` measures its rows as they come in: two side by side stood 425 pt apart after a turn.)
+  A card (`ui/feed/Tile.tsx`): its picture to its edges, in its own shape between 3:4 and 2:1, only a taller or a wider one trimmed;
+  the headline in at most three lines, the description in two, then its site, and small marks for saved and talked about. No keys. A
+  video is a still with a play mark: nothing plays in the stream. Without a good picture the headline is the cover, large on the tile
+  ground: no logo, no drawn stand-in. Read before the page was opened, its words are in the muted ink and nothing else changes. Asked
+  for less like, it keeps its place and size, with Undo.
+  **A press opens the card's page** (`ui/feed/CardPage.tsx`): the picture grows out of its place in the stream and goes back into it
+  (`sharedElement`), all of them to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
+  Less in the header, what was said about it, and Brain's box at the foot. **A long press** (a right click) offers Save, Share, Open its
+  page, Less. What it cost is a row under its switch in Labs.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip

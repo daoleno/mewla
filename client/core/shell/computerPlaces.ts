@@ -24,7 +24,7 @@ export interface Place<R extends PlaceRoute> {
 const KINDS: Record<string, PlaceKind> = {
   home: "home",
   session: "sessions", allSessions: "sessions", "files-preview": "sessions",
-  feed: "feed",
+  feed: "feed", feedCard: "feed",
   workDetail: "work", workFile: "work",
   calendar: "calendar", item: "calendar", run: "calendar", triggers: "calendar", trigger: "calendar", triggerCheck: "calendar",
   "files-workspace": "files",
