@@ -376,6 +376,8 @@ the last picture stays. No picture is kept of a page left for you.
   it set itself stays.
 - **Press it** and the picture grows into the full view. Tap, scroll and type there as on any page while the
   agent keeps working. Its own pointer shows where it moves and presses. Tap a text field and the keyboard comes up.
+  If the live picture takes more than three seconds, the header says **Connecting** and the picture keeps up with the
+  page, slower, until it is there. An agent that finishes while you look on leaves its last picture there, **Done**.
   **⋯** has **Stop**, **Resume** and the keyboard.
 - **Close** with Back or by pulling the header down: you are back in the chat
   where you were. The page keeps the phone's shape for five

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jezek/xgb/xproto"
 )
 
 func TestReflowSize(t *testing.T) {
@@ -406,4 +408,81 @@ func TestAViewGoneAwayKeepsTheLayoutForTheViewThatComesBack(t *testing.T) {
 	if restored() != 2 {
 		t.Fatalf("a view that ended without away: put back %d times, want 2", restored())
 	}
+}
+
+// 12-30: a tap on a page laid out for the phone left the screen's own arrow standing on it, beside the agent's
+// pointer. A view with the page laid out for it shows none; the arrow is back in the picture as that view closes.
+func TestAPageLaidOutForTheViewHasNoArrowOnIt(t *testing.T) {
+	s := newService(t)
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	s.SetReflower(&fakeReflower{})
+	s.Windows("w1", 1)
+	w, err := s.get(context.Background(), "w1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := w.screen.client
+	// The empty screen has no arrow of its own: the font's.
+	x := w.screen.mover.conn
+	font, _ := xproto.NewFontId(x)
+	cursor, _ := xproto.NewCursorId(x)
+	xproto.OpenFont(x, font, uint16(len("cursor")), "cursor")
+	xproto.CreateGlyphCursor(x, cursor, font, font, 68, 69, 0xffff, 0xffff, 0xffff, 0, 0, 0)
+	if err := xproto.ChangeWindowAttributesChecked(x, xproto.Setup(x).DefaultScreen(x).Root, xproto.CwCursor, []uint32{uint32(cursor)}).Check(); err != nil {
+		t.Fatal(err)
+	}
+	// The arrow's own pixels are the only ones that are not the empty screen's.
+	arrow := func(want bool, when string) {
+		t.Helper()
+		var there bool
+		held := 0 // a picture is a moment behind the pointer: it has to stay so
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			// The pointer, moved again: a layout moves the monitors under it.
+			w.mu.Lock()
+			at := w.rect.Min.Add(image.Pt(200, 200))
+			w.mu.Unlock()
+			if err := client.Pointer(at.X, at.Y, 0); err != nil {
+				t.Fatal(err)
+			}
+			around := image.Rectangle{Min: at.Sub(image.Pt(20, 20)), Max: at.Add(image.Pt(40, 40))}
+			pix := client.Crop(around)
+			there = false
+			for i := 4; i < len(pix); i++ {
+				if i%4 != 3 && pix[i] != pix[i%4] {
+					there = true
+				}
+			}
+			if there != want {
+				held = 0
+			} else if held++; held == 8 {
+				return
+			}
+		}
+		t.Fatalf("%s: arrow in the picture = %v, want %v", when, there, want)
+	}
+	arrow(true, "before the view")
+	v, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	for range 2 { // asked twice (the phone turned): still one arrow taken away
+		if r := v.Fit(412, 760, 2.625); !r.On {
+			t.Fatal("not laid out")
+		}
+	}
+	arrow(false, "laid out for the view")
+	v.Away()
+	v.Close()
+	arrow(false, "still laid out, for its card")
+	s.Forget("w1")
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if w, err = s.get(context.Background(), "w1", false); err != nil {
+		t.Fatal(err)
+	}
+	arrow(true, "a new window, not laid out")
 }

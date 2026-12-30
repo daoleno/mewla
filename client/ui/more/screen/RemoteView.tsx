@@ -183,7 +183,7 @@ export class RemoteSession {
       shape?: () => { width: number; height: number } | null;
       worker?: string;
       route?: ScreenRoute;
-      align: "top" | "center";
+      align: "top" | "center" | "across";
       /** The computer ended the socket; true when the page takes it from here (the watched agent finished) instead of showing it lost. */
       onSocketClosed?: (reason: string | null) => boolean;
       /** An agent display: its display takes this view's shape while the view lasts. */
@@ -199,7 +199,7 @@ export class RemoteSession {
     this.align = options.align;
   }
 
-  private align: "top" | "center";
+  private align: "top" | "center" | "across";
 
   attach(web: WebViewRef): void {
     this.web = web;
@@ -560,7 +560,7 @@ export class RemoteSession {
   }
 
   /** A short picture sits at the top, or in the middle (sideways, where it owns the display). */
-  setAlign(align: "top" | "center"): void {
+  setAlign(align: "top" | "center" | "across"): void {
     if (align === this.align) return;
     this.align = align;
     this.post([{ type: "align", align }]);

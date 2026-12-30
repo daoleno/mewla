@@ -941,7 +941,8 @@ export function mountScreenViewer(container, post) {
         picturesSoon();
         break;
       case "align":
-        control.align = message.align === "top" ? "top" : "center";
+        control.align = message.align === "top" || message.align === "across" ? message.align : "center";
+        if (control.fitted()) control.fitView();
         control.clamp();
         applyView();
         break;

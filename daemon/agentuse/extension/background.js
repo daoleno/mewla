@@ -499,7 +499,16 @@ class AgentWindow {
     startCreating();
     let window;
     try {
-      window = await chrome.windows.create(options);
+      // The agent's own monitor is made as it starts, and a Chrome just up may not know it yet: it refuses a place
+      // it takes for off the screen. Asked again until it knows; the agent waited half a minute for nothing (12-30).
+      for (const until = Date.now() + 5000; !window;) {
+        window = await chrome.windows.create(options).catch(error => {
+          if (this.closed || Date.now() > until || !/visible screen/.test(error?.message))
+            throw error;
+        });
+        if (!window)
+          await new Promise(resolve => setTimeout(resolve, 100));
+      }
       // The daemon let go of this agent while Chrome made its window (a disconnect that came meanwhile found
       // no window to close): it goes at once, and nothing of the agent is left (12-01).
       if (this.closed) {

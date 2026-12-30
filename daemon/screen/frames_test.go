@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -242,7 +243,11 @@ func TestAReadOfElementsLeavesNoPictureToCheck(t *testing.T) {
 	}
 }
 
-func TestAStopWhileAClickSettlesIsTold(t *testing.T) {
+// On the test's own clock (synctest: time passes only once everything waits), so the Stop comes while the answer
+// waits however slow the machine is. 12-30: a slow runner answered first, and the Stop was the next action's to tell.
+func TestAStopWhileAClickSettlesIsTold(t *testing.T) { synctest.Test(t, stopWhileAClickSettles) }
+
+func stopWhileAClickSettles(t *testing.T) {
 	realSettle(t)
 	s, backend, _ := newAgentService(t)
 	act(t, s, "%1", AgentAction{Action: "screenshot"})
@@ -251,14 +256,19 @@ func TestAStopWhileAClickSettlesIsTold(t *testing.T) {
 	// runner, and then the click rightly did not run).
 	stopDone := make(chan struct{})
 	var stopOnce, paintOnce sync.Once
+	var painting sync.WaitGroup
 	backend.AfterPointer = func(n int) {
 		paintOnce.Do(func() {
-			go func() {
-				for i := 0; i < 20; i++ {
+			painting.Go(func() {
+				for i := 0; ; i++ {
 					backend.Paint(image.Rect(0, 0, 50, 50), color.RGBA{R: uint8(i * 10), A: 255})
-					time.Sleep(10 * time.Millisecond)
+					select {
+					case <-stopDone:
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
 				}
-			}()
+			})
 		})
 		pointers, _ := backend.Snapshot()
 		pressed := false
@@ -277,10 +287,14 @@ func TestAStopWhileAClickSettlesIsTold(t *testing.T) {
 	}
 	_, err := s.Act(context.Background(), "%1", AgentAction{Action: "left_click", Coordinate: []int{640, 400}})
 	<-stopDone
+	painting.Wait()
 	backend.AfterPointer = nil
 	if !errors.Is(err, ErrStoppedByPerson) || !strings.Contains(err.Error(), "It was done, but the screen was stopped") {
 		t.Fatalf("the click's answer did not say it was done and then stopped: %v", err)
 	}
+	// Told once: the next action runs. (A Stop after the answer is the next action's to tell:
+	// TestAStopWithNothingUnderWayIsToldOnceOnTheNextCall.)
+	act(t, s, "%1", AgentAction{Action: "screenshot"})
 }
 
 // The pointer is drawn where the click took it at once, the page under it later (the agent screen's
