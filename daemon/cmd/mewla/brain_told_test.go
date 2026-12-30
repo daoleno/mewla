@@ -82,10 +82,7 @@ func TestBrainHearsOfComicsOnlyWhileTheyAreOn(t *testing.T) {
 // A Codex host is sent the whole set with every message: the line while they
 // are on, an empty set, which takes it back, while they are off.
 func TestACodexBrainIsSentTheLineOnlyWhileComicsAreOn(t *testing.T) {
-	stateDir := t.TempDir()
-	if err := feed.NewStore(stateDir).SetEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	stateDir := withoutFeed(t)
 	for _, on := range []bool{false, true, false} {
 		switchComics(t, stateDir, on)
 		notes := codexTurnContext(stateDir, "", "")
@@ -102,6 +99,16 @@ func TestACodexBrainIsToldHowItAsksEveryTime(t *testing.T) {
 	}
 }
 
+// withoutFeed is the state directory of a person who turned the feed off.
+func withoutFeed(t *testing.T) string {
+	t.Helper()
+	stateDir := t.TempDir()
+	if err := feed.NewStore(stateDir).SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	return stateDir
+}
+
 // runHook runs Brain's hook on one payload, with no daemon to ask.
 func runHook(t *testing.T, stateDir, payload string) string {
 	t.Helper()
@@ -114,7 +121,7 @@ func runHook(t *testing.T, stateDir, payload string) string {
 func TestAMessageCarriesTheOpenAsks(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	const prompt = `{"hook_event_name":"UserPromptSubmit","prompt":"ok"}`
-	if got := runHook(t, t.TempDir(), prompt); got != "" {
+	if got := runHook(t, withoutFeed(t), prompt); got != "" {
 		t.Fatalf("nothing is open: %q", got)
 	}
 	root, err := brain.DefaultRoot()
@@ -239,7 +246,7 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 	if got := answer(`{"message":"k1"}`); got != "" {
 		t.Fatalf("nothing is near: %q", got)
 	}
-	if got := codexTurnContext(t.TempDir(), "", ""); len(got) != 1 {
+	if got := codexTurnContext(withoutFeed(t), "", ""); len(got) != 1 {
 		t.Fatalf("Codex: %v", got)
 	}
 	if got := codexTurnContext(t.TempDir(), "", "In passing: x")["mewla.passing"]; got != "In passing: x" {
