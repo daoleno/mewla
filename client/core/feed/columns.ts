@@ -102,7 +102,8 @@ export type FeedTile = {
   cover: CoverFit | null;
 };
 export type FeedHeading = { id: string; y: number; text: string };
-export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; height: number; columns: number };
+/** `width` is the page's it was made for. */
+export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; width: number; height: number; columns: number };
 /** Cards that stand together: a day's, under its name. */
 export type FeedBlock = { id: string; heading: string; rows: FeedRow[] };
 
@@ -309,7 +310,7 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
     const old = was.get(next.id);
     return old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.title === next.title && old.cover === next.cover && sameRow(old.row, next.row) ? old : next;
   });
-  return { tiles: kept, headings, height: top, columns };
+  return { tiles: kept, headings, width, height: top, columns };
 }
 
 /** The cards between two heights of the page. */
