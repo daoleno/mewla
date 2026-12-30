@@ -14,21 +14,28 @@ const PLAN = [
 ].join("\n\n");
 
 describe("Select text on a held piece", () => {
-  // The words NSH's own selection holds after it.
-  async function selected(markdown: string, held: string): Promise<string> {
+  async function select(markdown: string, held: string) {
     const app = await open("../testing/SelectTextApp.tsx", { platform: "android", width: 390, height: 844, host: { params: { markdown } } });
     await app.longPress(`text:${held}`);
     await app.waitFor("id:hold-select");
     await app.press("id:hold-select");
     await beat();
-    // The rest of the piece has come back to be selectable (Holdable's mark for NSH's Android), its ends drawn into it.
-    expect(app.texts()).toContain("..");
+    return app;
+  }
+  // The words NSH's own selection holds after it.
+  async function selected(markdown: string, held: string): Promise<string> {
+    const app = await select(markdown, held);
     await app.press("id:read");
     return app.texts("id:read-words").join("");
   }
 
   test("a list line alone, with its bullet as NSH copies a whole line", async () => {
     expect(await selected(PLAN, "buy pears")).toBe("• buy pears");
+  });
+
+  test("then the rest of the piece comes back, for the ends to be drawn into", async () => {
+    // Holdable's mark for NSH's Android, which lists a selection's texts again when one's words change.
+    expect((await select(PLAN, "buy pears")).texts()).toContain("..");
   });
 
   test("a paragraph alone", async () => {
