@@ -2,5 +2,8 @@
   "version": "0.5.51",
   "date": "2026-12-31",
   "highlights": [],
-  "fixes": ["Brain is no longer called to an agent that is only waiting, after Mewla updates its computer."]
+  "fixes": [
+    "Brain is no longer called to an agent that is only waiting, after Mewla updates its computer.",
+    "After an update, agents keep their state and next check-in instead of showing as unknown."
+  ]
 }
