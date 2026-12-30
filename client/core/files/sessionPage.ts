@@ -55,6 +55,39 @@ export function sessionPageOrigin(url: string): string | null {
   }
 }
 
+/**
+ * Run in the page when Back is pressed on a phone or in the full-screen view: one step back in the page's own history,
+ * answered true, or false when it had none to take. No page can ask whether it can go back (a sandboxed one has no
+ * Navigation API), so it goes back and listens for having moved: a step within the document fires at once, one to
+ * another document first fires `beforeunload`.
+ */
+export const SESSION_PAGE_BACK_SCRIPT = `new Promise(function (answer) {
+  if (history.length < 2) return answer(false);
+  var moves = ["popstate", "hashchange", "beforeunload", "pagehide"];
+  var timer = setTimeout(done, 400, false);
+  function done(moved) {
+    clearTimeout(timer);
+    moves.forEach(function (name) { removeEventListener(name, yes, true); });
+    answer(moved);
+  }
+  function yes() { done(true); }
+  moves.forEach(function (name) { addEventListener(name, yes, true); });
+  history.back();
+})`;
+
+/**
+ * Takes Back's step in the page `web` shows. False: there was none (or the page cannot answer), and Back goes on to
+ * close the file.
+ */
+export async function sessionPageStepsBack(web: { evaluate: (script: string, options?: { timeout?: number }) => Promise<{ value: unknown }> }): Promise<boolean> {
+  try {
+    return (await web.evaluate(SESSION_PAGE_BACK_SCRIPT, { timeout: 2000 })).value === true;
+  } catch (error) {
+    // The document went away before it answered: it had somewhere to go back to.
+    return (error as { code?: unknown } | null)?.code === "ERR_NSH_WEBVIEW_ABORTED";
+  }
+}
+
 /** Asks the computer for the page's grant (device-signed) and returns its URL. */
 export async function grantSessionPage(server: StoredServer, request: SessionFileBinaryRequest): Promise<SessionPage> {
   const response = await signedFetch(server, "POST", "/session-page-grant", "mewla-session-file", {

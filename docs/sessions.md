@@ -384,6 +384,18 @@ The page itself, its scripts and stylesheets show up to 64 MB each. A page a
 Session on another computer wrote shows without the files beside it: name a
 film there by its path to watch or download it.
 
+What a page keeps in `localStorage` your computer keeps for that file: close
+it, restart the app or let the agent write a new version at the same path, and
+your place and marks are still there, in the app and through **Open in
+browser** on the same device. Each file has its own (pages it links to in its
+folder share it), up to the 5 MB a browser allows; one unused for six months
+is dropped, as are the longest unused once all of them pass 200 MB.
+`sessionStorage` and cookies last until the page is closed.
+
+Android's Back goes back inside the page first, then closes the file; on the
+iPhone and in Mewla for Mac swipe back does the same. The close button closes
+at once.
+
 **Open in browser** opens the page in your browser, for 30 minutes. On a
 phone that is your computer's own address, so it stays open and reloads
 whatever Mewla does: its `https://….m.mewla.ai` name when it is signed in

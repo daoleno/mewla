@@ -4,7 +4,10 @@
       "version": "0.5.45",
       "date": "2026-12-30",
       "highlights": [],
-      "fixes": []
+      "fixes": [
+        "An HTML page keeps your place and marks after you close it.",
+        "Android's Back goes back inside an HTML page before it closes the file."
+      ]
     },
     {
       "version": "0.5.44",

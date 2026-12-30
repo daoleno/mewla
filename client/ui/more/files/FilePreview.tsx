@@ -1,5 +1,5 @@
 import { cleanup, effect, Image, openUrl, platform, safeArea, Scroll, signal, Text, untracked, View, WebView } from "nsh";
-import type { JSX, ScrollRef } from "nsh";
+import type { JSX, ScrollRef, WebViewRef } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { NavPage, PageStack } from "../../shell/NavPage";
 import { GuardedDialog } from "../../shell/AppSheet";
@@ -17,7 +17,7 @@ import {
   SESSION_FILE_NO_IDENTITY,
 } from "../../../core/files/presentation";
 import { getSessionFileMetadata, getSessionFileText } from "../../../core/files/requests";
-import { grantSessionPage, grantSessionPageForBrowser, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
+import { grantSessionPage, grantSessionPageForBrowser, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepsBack, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
 import {
   bindSessionFileRequestToGeneration,
   buildSessionFileBinarySource,
@@ -63,6 +63,9 @@ import { writeClipboard } from "../../kit/clipboard";
 export const SESSION_FILE_STREAM_FAILED = "The file stream changed or could not be loaded. Refresh and try again.";
 
 type Problem = { title: string; detail: string };
+
+/** Back's step inside a shown page (core/files/sessionPage.ts); the tests' web view runs no page and puts its own here. */
+export const pageBack = { take: sessionPageStepsBack };
 
 /**
  * A file a Session showed, read from the current computer for that live Session:
@@ -225,6 +228,22 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     }
   };
 
+  // Back on Android (its button and gesture) goes back inside the page first; the app's own buttons close at once.
+  // The iPhone's and the Mac's swipes are the web view's own (`HtmlPage`), and a browser's Back walks its frame itself.
+  let pageView: WebViewRef | null = null;
+  let stepping = false;
+  const backIntoPage = () => platform.os === "android" && !!shownPage();
+  const onPageBack = (close: () => void) => {
+    if (stepping) return;
+    const mine = epoch;
+    if (!pageView) return close();
+    stepping = true;
+    void pageBack.take(pageView).then((moved) => {
+      stepping = false;
+      if (!moved && mine === epoch) close();
+    });
+  };
+
   // A switch to another computer closes the file: it was that computer's.
   effect(() => {
     const id = daemon()?.server.id ?? "";
@@ -315,6 +334,11 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
       headerRight={headerRight}
+      // Told natively before the press: while a page shows, Back comes here rather than closing the file.
+      popOnBack={!(backIntoPage() && !full())}
+      onBackPress={() => {
+        if (backIntoPage() && !full()) onPageBack(() => props.nav.pop());
+      }}
     >
       {/* An HTML page gets the whole width and height, as a browser shows it; the rest sits on a surface card. */}
       <If when={shownPage()} else={<View class="flex-1 bg-background">
@@ -326,14 +350,15 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
           <View class="mx-4 mb-4 flex-1 overflow-hidden rounded-(--radius-group) bg-card">{body()}</View>
         </View>}>
         <View class="flex-1 bg-white">
-          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} onSave={onPageSave} /></If>
+          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
           <If when={status()}><View class="bg-background px-5 py-1"><Text testID="file-download-status" android={{ accessibilityLiveRegion: "polite" }} class="text-caption">{status()!}</Text></View></If>
         </View>
       </If>
       <GuardedDialog testID="file-page-full" open={full() && !!shownPage()} onOpenChange={({ open }) => !open && full.set(false)}
-        presentation="fullScreen" animation="fade" accessibilityLabel={title()} class="flex-1 bg-white" statusBar={{ hidden: true }}>
+        presentation="fullScreen" animation="fade" accessibilityLabel={title()} class="flex-1 bg-white" statusBar={{ hidden: true }}
+        closeOnEscape={!backIntoPage()} onCancel={() => backIntoPage() && onPageBack(() => full.set(false))}>
         <View class="flex-1 bg-white">
-          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} onSave={onPageSave} /></If>
+          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} onSave={onPageSave} onView={(view) => (pageView = view)} /></If>
           <View class="absolute right-3 flex-row gap-2" style={{ top: safeArea().top + 8 }}>
             <FullScreenAction testID="file-full-open-browser" label="Open in browser" icon="open-external" busy={opening()} onPress={() => void onOpenInBrowser()} />
             <FullScreenAction testID="file-full-screen-close" label="Exit full screen" icon="close" onPress={() => full.set(false)} />
@@ -411,9 +436,10 @@ function MarkdownBody(props: { text: SessionFileTextPreview; onLink: (href: stri
 /**
  * An HTML page, loaded by URL from the computer (core/files/sessionPage.ts): its scripts, its CDN libraries and
  * the files beside it load as in a browser, in a sandbox of its own origin. A link out of the page opens in the
- * system browser; a browser's frame opens it in a tab itself.
+ * system browser; a browser's frame opens it in a tab itself. What the page keeps in localStorage the computer keeps
+ * for the file (daemon/server/session_page_store.go).
  */
-function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: SessionPageFile) => void }) {
+function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: SessionPageFile) => void; onView: (view: WebViewRef) => void }) {
   let lastOpen = 0;
   const openOutside = (url: string | null) => {
     const now = Date.now();
@@ -424,9 +450,13 @@ function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: Ses
   return (
     // A page without a background of its own is drawn on white, as a browser draws it, in the dark appearance too.
     <WebView
+      ref={(view: WebViewRef) => props.onView(view)}
       testID={props.testID}
       class="flex-1 bg-white"
       src={props.page.url}
+      // A swipe from the edge goes back in the page while it has somewhere to go, and leaves the file otherwise.
+      ios={{ allowsBackForwardNavigationGestures: true }}
+      desktop={{ allowsBackForwardNavigationGestures: true }}
       // The page's computer, wherever it is reached (its address, not only 127.0.0.1), and pinch zoom past the page's
       // own viewport (longbridge/nsh#3145, #3144).
       allowOrigin={sessionPageOrigin(props.page.url) ?? undefined}
