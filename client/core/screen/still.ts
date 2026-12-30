@@ -61,14 +61,14 @@ export function parseStill(body: string): Still | null {
   } catch {
     return null;
   }
-  const { seq, at, width, height, jpeg, edge } = raw ?? {};
-  if (typeof jpeg !== "string" || !jpeg || typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0) return null;
+  const { seq, at, width, height, webp, edge } = raw ?? {};
+  if (typeof webp !== "string" || !webp || typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0) return null;
   return {
     seq: typeof seq === "number" ? seq : 0,
     at: typeof at === "number" ? at : 0,
     width,
     height,
-    src: `data:image/jpeg;base64,${jpeg}`,
+    src: `data:image/webp;base64,${webp}`,
     edge: typeof edge === "string" && /^#[0-9a-f]{6}$/i.test(edge) ? edge : undefined,
   };
 }

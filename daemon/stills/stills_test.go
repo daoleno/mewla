@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"image/jpeg"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/vdisplay"
+	"github.com/gen2brain/webp"
 )
 
 // fakeScreens is one Worker's screen whose picture is a single colour.
@@ -96,11 +100,11 @@ func TestLivePicturesFollowTheScreenAndStopWhenNobodyLooks(t *testing.T) {
 	if err != nil || next.Seq <= first.Seq {
 		t.Fatalf("the next picture is %d after %d: %v", next.Seq, first.Seq, err)
 	}
-	img, err := jpeg.Decode(bytes.NewReader(next.JPEG))
+	img, err := webp.Decode(bytes.NewReader(next.WebP))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, _, blue, _ := img.At(300, 200).RGBA(); blue>>8 < 190 || r>>8 > 10 {
+	if r, _, blue, _ := (fullRange{img}).At(300, 200).RGBA(); blue>>8 < 190 || blue>>8 > 210 || r>>8 > 10 {
 		t.Fatalf("the picture's colour is r %d b %d, painted b 200", r>>8, blue>>8)
 	}
 	if next.Edge != "#0000c8" && next.Edge != "#0000c7" {
@@ -142,7 +146,7 @@ func TestAPictureIsKeptAfterToolCallsAndSurvivesARestart(t *testing.T) {
 	}
 	again := New(dir, screens)
 	still, err := again.Before("mh-1", time.Time{})
-	if err != nil || still.Width != 720 || len(still.JPEG) == 0 {
+	if err != nil || still.Width != 720 || len(still.WebP) == 0 {
 		t.Fatalf("after a restart: %dx%d %v", still.Width, still.Height, err)
 	}
 	if kept := again.Kept(); len(kept) != 1 || kept[0].Work != "w1" {
@@ -179,7 +183,7 @@ func TestOlderPicturesAreThinnedAndOldWorkersForgotten(t *testing.T) {
 	b.now = func() time.Time { return at }
 	for i := range 60 { // every 4 s for 4 minutes
 		at = start.Add(time.Duration(i) * 4 * time.Second)
-		if err := b.write("mh-1", Still{JPEG: []byte("x")}); err != nil {
+		if err := b.write("mh-1", Still{WebP: []byte("x")}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -197,14 +201,14 @@ func TestOlderPicturesAreThinnedAndOldWorkersForgotten(t *testing.T) {
 	// Used again after a rest: another start, and the last picture of the time before stays.
 	before := at.UnixMilli()
 	at = at.Add(5 * time.Minute)
-	if err := b.write("mh-1", Still{JPEG: []byte("x")}); err != nil {
+	if err := b.write("mh-1", Still{WebP: []byte("x")}); err != nil {
 		t.Fatal(err)
 	}
 	if kept := b.Kept(); len(kept[0].Starts) != 2 || kept[0].Starts[0] != start.UnixMilli() || kept[0].Starts[1] != at.UnixMilli() || !slices.Contains(b.kept["mh-1"], before) {
 		t.Fatalf("kept %+v", kept)
 	}
 	at = at.Add(maxAge + time.Hour)
-	if err := b.write("mh-2", Still{JPEG: []byte("x")}); err != nil {
+	if err := b.write("mh-2", Still{WebP: []byte("x")}); err != nil {
 		t.Fatal(err)
 	}
 	if kept := b.Kept(); len(kept) != 1 || kept[0].ID != "mh-2" {
@@ -221,6 +225,28 @@ func TestAWorkersNameIsNeverAPath(t *testing.T) {
 		b.Ended(name)
 		if _, err := b.Before(name, time.Time{}); !errors.Is(err, ErrNone) || len(b.due) != 0 {
 			t.Fatalf("%q was taken", name)
+		}
+	}
+}
+
+func TestAKeptPicturesEdgeIsThePagesColour(t *testing.T) {
+	for _, painted := range []color.RGBA{{255, 255, 255, 255}, {20, 20, 20, 255}, {246, 246, 239, 255}} {
+		page := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		draw.Draw(page, page.Bounds(), image.NewUniform(painted), image.Point{}, draw.Src)
+		var small bytes.Buffer
+		if err := webp.Encode(&small, page, webp.Options{Quality: quality, Method: 2}); err != nil {
+			t.Fatal(err)
+		}
+		img, err := webp.Decode(&small)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r, g, b int
+		_, _ = fmt.Sscanf(edge(fullRange{img}), "#%02x%02x%02x", &r, &g, &b)
+		for _, d := range []int{r - int(painted.R), g - int(painted.G), b - int(painted.B)} {
+			if d < -4 || d > 4 {
+				t.Errorf("painted %v, read %d %d %d", painted, r, g, b)
+			}
 		}
 	}
 }

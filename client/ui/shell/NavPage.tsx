@@ -240,7 +240,8 @@ export function NavPage(props: AppNavPageProps) {
   );
 }
 
-function PageHeader(props: {
+/** The bar of a page on the desktops and the web; the agent's full view, which is no page of a stack, wears it too (screenview/AgentView.tsx). */
+export function PageHeader(props: {
   title?: string;
   menu?: () => void;
   titleView?: JSX.Element;

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,7 +111,16 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "jpeg": still.JPEG, "edge": still.Edge})
+	w.Header().Set("Vary", "Accept-Encoding")
+	var body io.Writer = w
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// The picture is text in here, a third larger than it is: that third goes again.
+		w.Header().Set("Content-Encoding", "gzip")
+		packed, _ := gzip.NewWriterLevel(w, gzip.HuffmanOnly)
+		defer packed.Close()
+		body = packed
+	}
+	_ = json.NewEncoder(body).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "webp": still.WebP, "edge": still.Edge})
 }
 
 // handleDisplay lists the agents' displays (GET) and stops or resumes one, or

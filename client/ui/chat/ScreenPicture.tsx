@@ -8,7 +8,7 @@ import { current, workers } from "../session";
 import { Tap } from "./hold/Holdable";
 
 /** The least time between two pictures asked for: a chat's card shows what happens, the full view shows it all. */
-const GAP_MS = 350;
+const GAP_MS = 500;
 const RETRY_MS = 1_500;
 const RETRY_MAX_MS = 15_000;
 /** A picture that never says it is drawn does not hold up the next. */

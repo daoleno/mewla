@@ -1,30 +1,42 @@
 import { cleanup, computed, createAnimatedValue, effect, Image, PanResponder, platform, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
-import { Button, MenuItem } from "nsh/base";
+import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
+import { CAPSULE } from "../../core/shell/capsule";
+import { backMark } from "../../core/tray/model";
 import { motion } from "../../core/motion/tokens";
 import { screenActs, siteName, stepWords } from "../../core/screen/still";
 import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
 import { Icon } from "../kit/Icon";
+import { headerSize } from "../kit/density";
+import { createMenuAnchor, showMenu, type MenuItem } from "../kit/Menu";
 import { curve } from "../kit/moves";
-import { needsSoftKeyboard } from "../more/screen/RemoteView";
-import { createStage, StageBody, StageMenu, type Stage } from "../more/screen/Stage";
+import { isMacApp } from "../mac/app";
+import { canShowFullSize, needsSoftKeyboard } from "../more/screen/RemoteView";
+import { createStage, StageBody, type Stage } from "../more/screen/Stage";
 import { ZoomImage } from "../more/files/FilePreview";
 import { agentDisplays, displayOfWorker } from "../screenfloat/agentDisplays";
 import { current, workers } from "../session";
+import { Capsule } from "../shell/Capsule";
+import { MoreAction } from "../shell/HeaderAction";
+import { leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, paneWidth, wide } from "../shell/layout";
+import { CapsuleBack, PageHeader, PageStack } from "../shell/NavPage";
+import { tray } from "../tray/state";
 import { agentView, agentViewUp, type AgentViewRequest } from "./open";
 
-/** The bar: close, who and what, and ⋯. */
-const BAR = 56;
+/** Between a phone's capsule header and the picture under it. */
+const UNDER_CAPSULE = 6;
 /** From this width the still is shown whole rather than across: a phone's page across a desktop would be a poster. */
 const WIDE = 700;
 /** The card's picture is cut to this shape (chat/ScreenPicture.tsx). */
 const CARD_SHAPE = 16 / 10;
+/** Over the whole app on a phone; on wide over the pages and under the pane toggles (shell/PaneToggles.tsx, 20). */
+const OVER = 40;
+const UNDER_TOGGLES = 15;
 /** The live picture may be laid out for this view a moment after it comes: the still waits for that, this long at most. */
 const LAID_OUT_MS = 1_600;
 /** Pulled down this far, or flicked, it closes. */
 const PULL = 110;
 const FLICK = 0.6;
-const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent active:bg-accent focus:bg-accent disabled:opacity-40";
 
 /** The one full view over the app (Shell.tsx): the chat under it stays as it is, so closing is back in its place at once. */
 export function AgentViewHost() {
@@ -40,10 +52,15 @@ function AgentView(props: { request: AgentViewRequest }) {
   const open = createAnimatedValue(0);
   const pull = createAnimatedValue(0);
   const leaving = signal(false);
-  const top = () => safeArea().top + BAR;
+  // On wide it is a page of the right pane, as every other: the tray's pane and the toggles stay.
+  const before = () => (leftShown() ? paneWidth() : macRail() ? MAC_RAIL_WIDTH : 0);
+  const left = () => before() + safeArea().left;
+  const room = () => windowSize().width - left() - safeArea().right;
+  const bar = signal(0);
+  const top = () => (onPhoneLayout() ? safeArea().top + CAPSULE.top + CAPSULE.heightTwoLines + UNDER_CAPSULE : bar());
   /** The still's width here: the view's, and on a wide window no more than shows it whole. */
-  const width = () => (windowSize().width < WIDE || !still ? windowSize().width : Math.min(windowSize().width, (windowSize().height - top()) * (still.width / still.height)));
-  const side = () => (windowSize().width - width()) / 2;
+  const width = () => (room() < WIDE || !still ? room() : Math.min(room(), (windowSize().height - top()) * (still.width / still.height)));
+  const side = () => (room() - width()) / 2;
   const home = signal(from);
 
   /** The live picture is there, in this view's shape (or it will not be: what the stage says then is shown). */
@@ -106,7 +123,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   // The picture goes from the card's place to the top of the view, both as wide as they are: one scale, one move.
   const flat = computed(() => reduceMotion() || !home());
   const scale = () => (flat() ? 1 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.width / width(), 1] }));
-  const x = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.x - side() * (home()!.width / width()), 0] }));
+  const x = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.x - left() - side() * (home()!.width / width()), 0] }));
   const y = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.y - top(), 0] }));
   const early = open.interpolate({ inputRange: [0, 0.45], outputRange: [0, 1], extrapolate: "clamp" });
   const late = open.interpolate({ inputRange: [0.35, 1], outputRange: [0, 1], extrapolate: "clamp" });
@@ -114,9 +131,15 @@ function AgentView(props: { request: AgentViewRequest }) {
   const shows = () => (!drawn() ? 0 : flat() || leaving() ? open.interpolate({ inputRange: [0, leaving() && !flat() ? 0.25 : 1], outputRange: [0, 1], extrapolate: "clamp" }) : 1);
 
   return (
-    <View testID="agent-view" class="absolute inset-0" style={{ zIndex: 40, pointerEvents: leaving() ? "none" : "auto" }} role="dialog" accessibilityLabel={title}>
+    <View testID="agent-view" class="absolute bottom-0 right-0 top-0" style={{ left: before(), zIndex: before() || wide() ? UNDER_TOGGLES : OVER, pointerEvents: leaving() ? "none" : "auto" }} role="dialog" accessibilityLabel={title}>
       <View class="absolute inset-0 bg-background" style={{ opacity: early }} onPress={() => {}} accessibilityElementsHidden />
-      <View class="absolute bottom-0 left-0 right-0 overflow-hidden" style={{ top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
+      {/* The app's own header (a Session's), drawn before the picture: its fade is for a page that scrolls under it, and this one does not. */}
+      <View class="absolute bottom-0 top-0" style={{ left: safeArea().left, width: room(), opacity: late, transform: [{ translateY: pull }], pointerEvents: "box-none" }}>
+        <View style={{ height: top() || undefined }} {...drag.panHandlers}>
+          <Header stage={stage} title={title} live={live} worker={worker} onClose={() => void close()} onHeight={(height) => bar.set(height)} />
+        </View>
+      </View>
+      <View class="absolute bottom-0 overflow-hidden" style={{ left: safeArea().left, width: room(), top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
         <View class="absolute inset-0" style={{ opacity: early, backgroundColor: still?.edge ?? undefined }} />
         <If when={live}>
           <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() ? 1 : 0 }}>
@@ -124,9 +147,6 @@ function AgentView(props: { request: AgentViewRequest }) {
           </View>
         </If>
         <If when={still}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live && ready()} zoom={!live} rest={early} onDrawn={() => drawn.set(true)} />}</If>
-      </View>
-      <View class="absolute left-0 right-0 top-0" style={{ opacity: late, transform: [{ translateY: pull }] }} {...drag.panHandlers}>
-        <Bar stage={stage} title={title} live={live} worker={worker} onClose={() => void close()} />
       </View>
     </View>
   );
@@ -156,7 +176,11 @@ function Cover(props: { src: string; shape: number; width: () => number; side: (
   );
 }
 
-function Bar(props: { stage: Stage; title: string; live: boolean; worker: string; onClose: () => void }) {
+/**
+ * The app's header on it: a phone's capsule as a Session's (Back, the name, what it does and where under it, ⋯), else the
+ * bar every page has. Back goes to the chat, where the picture came from.
+ */
+function Header(props: { stage: Stage; title: string; live: boolean; worker: string; onClose: () => void; onHeight: (height: number) => void }) {
   const stage = props.stage;
   const agent = () => stage.current();
   const display = () => displayOfWorker(agentDisplays(), agent()?.id ?? props.worker);
@@ -171,28 +195,71 @@ function Bar(props: { stage: Stage; title: string; live: boolean; worker: string
     const words = acts ? stepWords(display()?.step, name()) : "";
     return [words, words.includes(site()) ? "" : site()].filter(Boolean).join(" · ") || "Its screen";
   };
-  const round = "size-11 items-center justify-center rounded-full bg-card shadow-[0_1px_3px_rgb(19_20_22_/_0.1)] active:opacity-70";
   const several = () => stage.agents().length > 1;
-  return (
-    <View class="flex-row items-center justify-between gap-2 px-3" style={{ paddingTop: safeArea().top, height: safeArea().top + BAR }}>
-      <Button testID="agent-view-close" accessibilityLabel="Close" onPress={props.onClose} class={round}><Icon name="close" size={20} tone="ink" /></Button>
-      <View class="min-w-0 shrink flex-row">
-        <Button testID="agent-view-title" accessibilityLabel={`${name()}, ${said()}${several() ? ", switch agent" : ""}`} disabled={!several()} onPress={() => stage.setSwitcher(true)}
-          class="h-11 min-w-0 shrink items-center justify-center rounded-full bg-card px-5 shadow-[0_1px_3px_rgb(19_20_22_/_0.1)] active:opacity-70 disabled:opacity-100">
-          <Text class="text-sub font-semibold leading-tight text-foreground line-clamp-1">{name()}</Text>
-          <Text testID="agent-view-says" class="text-caption leading-tight text-muted-foreground line-clamp-1">{said()}</Text>
-        </Button>
-      </View>
-      <If when={props.live && agent()} else={<View class="size-11" />}>
-        <StageMenu stage={stage} serverName={current()?.name} hasMenuItems={() => true} trigger={<View testID="agent-view-more" role="button" accessibilityLabel="More" class={round}><Icon name="more-horizontal" size={20} tone="ink" /></View>}
-          menuItems={<>
-            <If when={agent()?.handoff} else={<If when={agent()?.stopped} else={<MenuItem testID="agent-view-stop" disabled={stage.busy()} onSelect={stage.stop} class={ITEM}><Text class="text-body text-seal">{`Stop ${agent()?.name ?? ""}`}</Text></MenuItem>}>
-              <MenuItem testID="agent-view-resume" disabled={stage.busy()} onSelect={stage.resume} class={ITEM}><Text class="text-body">{`Resume ${agent()?.name ?? ""}`}</Text></MenuItem></If>}>
-              <MenuItem testID="agent-view-done" disabled={stage.busy()} onSelect={stage.close} class={ITEM}><Text class="text-body">Close this page</Text></MenuItem>
-            </If>
-            <If when={needsSoftKeyboard()}><MenuItem testID="agent-view-keyboard" disabled={!stage.live()} onSelect={() => stage.setTyping(true)} class={ITEM}><Text class="text-body">Keyboard</Text></MenuItem></If>
-          </>} />
+  const size = headerSize();
+  const phone = onPhoneLayout();
+  const anchor = createMenuAnchor();
+  const held = signal(false);
+  const items = (): MenuItem[] => {
+    const a = agent();
+    if (!props.live || !a) return [];
+    return [
+      ...(stage.canFront() && !a.front ? [{ id: "front", label: `Show on ${current()?.name ?? "this computer"}`, disabled: stage.busy() }] : []),
+      ...(needsSoftKeyboard() ? [{ id: "keyboard", label: "Keyboard", disabled: !stage.live() }] : []),
+      ...(stage.live() && canShowFullSize() ? [{ id: "full", label: "Full size" }] : []),
+      ...(stage.session()?.phase() === "lost" ? [{ id: "reconnect", label: "Reconnect" }] : []),
+      a.handoff ? { id: "done", label: "Close this page", disabled: stage.busy() }
+        : a.stopped ? { id: "resume", label: "Resume", disabled: stage.busy() } : { id: "stop", label: "Stop", destructive: true, disabled: stage.busy() },
+    ];
+  };
+  const menu = async () => {
+    held.set(true);
+    const picked = await showMenu({ title: name(), items: untracked(items), anchor: anchor.node(), testID: "agent-view-menu" }).finally(() => held.set(false));
+    // The keyboard is the picture's again, with no click on it first.
+    untracked(stage.session)?.takeKeys();
+    if (picked === "front") void stage.front();
+    else if (picked === "keyboard") stage.setTyping(true);
+    else if (picked === "full") void untracked(stage.session)?.fullSize(`Display of ${untracked(agent)?.name ?? ""}`);
+    else if (picked === "reconnect") untracked(stage.session)?.connect();
+    else if (picked === "done") void stage.close();
+    else if (picked === "resume") void stage.resume();
+    else if (picked === "stop") void stage.stop();
+  };
+  const box = phone || !size.action ? CAPSULE.action.size : size.action;
+  const more = () => (
+    <If when={items().length > 0}>
+      <If when={isMacApp()} else={
+        <Button ref={anchor.ref} testID="agent-view-more" accessibilityLabel="More" onPress={() => void menu()} hitSlop={CAPSULE.action.slop} style={{ width: box, height: box, marginRight: phone ? CAPSULE.action.end : 0 }}
+          class="shrink-0 items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+          <Icon name="more-horizontal" size={size.actionIcon} tone="ink" />
+        </Button>}>
+        <MoreAction ref={anchor.ref} testID="agent-view-more" label="More" held={held()} onPress={() => void menu()} />
       </If>
-    </View>
+    </If>
+  );
+  const words = () => (
+    <Button testID="agent-view-title" accessibilityLabel={`${name()}, ${said()}${several() ? ", switch agent" : ""}`} disabled={!several()} onPress={() => stage.setSwitcher(true)}
+      class={`min-w-0 flex-1 flex-row items-center gap-1 disabled:opacity-100 ${phone ? "rounded-full active:bg-accent" : "rounded-lg hover:bg-accent disabled:hover:bg-transparent"}`} style={phone ? { height: CAPSULE.control, paddingLeft: CAPSULE.padding, paddingRight: 6 } : undefined}>
+      <View class={size.oneLine ? "min-w-0 shrink flex-row items-baseline gap-1.5" : "min-w-0 shrink"}>
+        <Text role="header" class={phone ? "font-semibold text-foreground line-clamp-1" : `min-w-0 ${size.name} text-foreground line-clamp-1`} style={phone ? { fontSize: CAPSULE.name.size, lineHeight: CAPSULE.name.line } : undefined}>{name()}</Text>
+        <Text testID="agent-view-says" class={`${phone ? "text-caption" : size.sub} text-muted-foreground line-clamp-1`}>{said()}</Text>
+      </View>
+      <If when={several()}><Icon name="chevron-down" size={14} tone="faint" /></If>
+    </Button>
+  );
+  const mark = () => backMark(tray().state.kind);
+  return (
+    <If when={phone} else={
+      <View style={{ paddingTop: safeArea().top }} onLayout={({ bounds }) => props.onHeight(bounds.size.height)}>
+        <PageHeader titleView={words()} right={more()} width={() => null} canGoBack={() => true} back={props.onClose} close={() => null} enlarge={() => null} restore={() => null} mark={mark} edge="main" />
+      </View>}>
+      <PageStack.Provider value={{ canGoBack: () => true, back: props.onClose }}>
+        <Capsule testID="agent-view-header" collapsed={() => false} twoLines={() => true}>
+          <CapsuleBack testID="agent-view-back" />
+          {words()}
+          {more()}
+        </Capsule>
+      </PageStack.Provider>
+    </If>
   );
 }

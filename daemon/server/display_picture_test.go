@@ -69,9 +69,9 @@ func TestDisplayPictureForTheChat(t *testing.T) {
 		Seq           int64
 		At            int64
 		Width, Height int
-		JPEG          []byte
+		WebP          []byte
 	}
-	if code := get("/display/picture?worker=mh-1", true, &picture); code != http.StatusOK || picture.Width != 64 || picture.Height != 40 || picture.Seq == 0 || len(picture.JPEG) == 0 {
+	if code := get("/display/picture?worker=mh-1", true, &picture); code != http.StatusOK || picture.Width != 64 || picture.Height != 40 || picture.Seq == 0 || len(picture.WebP) == 0 {
 		t.Fatalf("%d %+v", code, picture)
 	}
 	for path, want := range map[string]int{

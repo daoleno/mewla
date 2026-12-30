@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
+	"image/color"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -26,15 +26,17 @@ import (
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/vdisplay"
+	"github.com/gen2brain/webp"
 	"golang.org/x/image/draw"
 )
 
 const (
 	// maxWidth and maxHeight bound a picture: a phone's card at its own pixels.
 	maxWidth, maxHeight = 720, 1600
-	quality             = 72
-	// between is the least time between two live pictures: about three a second.
-	between = 330 * time.Millisecond
+	quality             = 60
+	// between is the least time between two live pictures. A page scrolling all
+	// the while is then some 100 KB a second on the phone's line, a still one none.
+	between = 500 * time.Millisecond
 	// linger keeps a Worker's pictures coming between two asks for them.
 	linger = 5 * time.Second
 	// settle is how long after a tool call its picture is taken: the page has
@@ -61,14 +63,14 @@ type Screens interface {
 	List() []vdisplay.Info
 }
 
-// Still is one small picture (JPEG) of a Worker's screen.
+// Still is one small picture (WebP) of a Worker's screen.
 type Still struct {
 	// Seq numbers live pictures: a later one's is higher, after a restart of
 	// the daemon too. A kept picture has none.
 	Seq           uint64
 	At            time.Time
 	Width, Height int
-	JPEG          []byte
+	WebP          []byte
 	// Edge is the colour along the picture's foot ("#rrggbb"): what the page is
 	// under it, for a view that is taller than the picture.
 	Edge string
@@ -263,7 +265,7 @@ func (b *Book) write(worker string, still Still) error {
 		return err
 	}
 	at := b.now().UnixMilli()
-	if err := os.WriteFile(b.path(worker, at), still.JPEG, 0o600); err != nil {
+	if err := os.WriteFile(b.path(worker, at), still.WebP, 0o600); err != nil {
 		return err
 	}
 	if work := b.Work(worker); work != "" {
@@ -294,7 +296,7 @@ func (b *Book) write(worker string, still Still) error {
 }
 
 func (b *Book) path(worker string, at int64) string {
-	return filepath.Join(b.dir, worker, strconv.FormatInt(at, 10)+".jpg")
+	return filepath.Join(b.dir, worker, strconv.FormatInt(at, 10)+".webp")
 }
 
 // workFile, beside a Worker's pictures, names its Work.
@@ -313,7 +315,7 @@ func (b *Book) load() {
 		files, _ := os.ReadDir(filepath.Join(b.dir, w.Name()))
 		var times []int64
 		for _, f := range files {
-			if at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".jpg"), 10, 64); err == nil {
+			if at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".webp"), 10, 64); err == nil {
 				times = append(times, at)
 			}
 		}
@@ -392,11 +394,11 @@ func (b *Book) Before(worker string, before time.Time) (Still, error) {
 	if err != nil {
 		return Still{}, ErrNone
 	}
-	picture, err := jpeg.Decode(bytes.NewReader(raw))
+	picture, err := webp.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return Still{}, ErrNone
 	}
-	return Still{At: time.UnixMilli(at), Width: picture.Bounds().Dx(), Height: picture.Bounds().Dy(), JPEG: raw, Edge: edge(picture)}, nil
+	return Still{At: time.UnixMilli(at), Width: picture.Bounds().Dx(), Height: picture.Bounds().Dy(), WebP: raw, Edge: edge(fullRange{picture})}, nil
 }
 
 // Live is the Worker's newest picture after the one numbered after, waiting
@@ -536,14 +538,24 @@ func encode(p vdisplay.Picture) (Still, error) {
 		draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: quality}); err != nil {
+	if err := webp.Encode(&buf, out, webp.Options{Quality: quality, Method: 2}); err != nil {
 		return Still{}, err
 	}
-	return Still{Width: w, Height: h, JPEG: buf.Bytes(), Edge: edge(out)}, nil
+	return Still{Width: w, Height: h, WebP: buf.Bytes(), Edge: edge(out)}, nil
 }
 
-// edge is the colour most of a picture's last row but one has, as close as a
-// JPEG keeps it.
+// fullRange is a decoded WebP in the colours it was made from: a WebP's black
+// is 16 and its white 235, which the decoders leave so.
+type fullRange struct{ image.Image }
+
+func (f fullRange) At(x, y int) color.Color {
+	r, g, b, _ := f.Image.At(x, y).RGBA()
+	full := func(v uint32) uint8 { return uint8(min(255, max(0, (int(v>>8)-16)*255/219))) }
+	return color.RGBA{R: full(r), G: full(g), B: full(b), A: 255}
+}
+
+// edge is the colour most of a picture's last row but one has, as close as the
+// small picture keeps it.
 func edge(img image.Image) string {
 	box := img.Bounds()
 	y := max(box.Min.Y, box.Max.Y-2)

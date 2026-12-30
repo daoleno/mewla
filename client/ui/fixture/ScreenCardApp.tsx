@@ -37,7 +37,7 @@ installPlatform({
   fetch: async (input, init) => {
     const url = String(input);
     if (/\/display\/picture\?/.test(url)) {
-      return /[?&]after=/.test(url) ? new Response(null, { status: 204 }) : json({ seq: done ? 0 : 1, at: now, width: PAGE.width, height: PAGE.height, jpeg: PAGE.data, edge: "#ffffff" });
+      return /[?&]after=/.test(url) ? new Response(null, { status: 204 }) : json({ seq: done ? 0 : 1, at: now, width: PAGE.width, height: PAGE.height, webp: PAGE.data, edge: "#ffffff" });
     }
     if (/\/display(\?|$)/.test(url) && (init?.method ?? "GET") === "GET") {
       return json({ available: true, video: "webrtc", pictures: true, kept: [{ id: "lake", work: WORK, first: now - 30_000, last: now, starts: [now - 30_000] }],

@@ -6,9 +6,9 @@ import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 const APP = "../screenfloat/testing/FloatViewerApp.tsx";
 const BASE = "http://127.0.0.1:1";
 const VIEWER = "ws://127.0.0.1:1/display/viewer";
-const JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+const WEBP = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAoBCJaQAA3AA/vj0QAA=";
 const json = (body: unknown): StubResponse => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const picture = (seq: number) => json({ seq, at: Date.now(), width: 390, height: 760, jpeg: JPEG, edge: "#fafafa" });
+const picture = (seq: number) => json({ seq, at: Date.now(), width: 390, height: 760, webp: WEBP, edge: "#fafafa" });
 const linux = { supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" };
 const sockets = { "app.socketOpened": () => null, "app.socketClosed": () => null, "app.socketSent": () => null };
 const ago = (seconds: number) => Date.now() - seconds * 1000;
@@ -75,7 +75,7 @@ describe("an agent's screen in Brain's chat", () => {
     await app.waitUntil(() => viewers(app, "app.socketOpened") === 1, { timeout: 10_000 });
     // The view covers the chat, which stays as it is under it.
     expect(app.shows("id:composer")).toBe(true);
-    await app.press("id:agent-view-close");
+    await app.press("id:agent-view-back");
     await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
     await app.waitUntil(() => viewers(app, "app.socketClosed") === 1, { timeout: 5_000 });
     // The page keeps the phone's shape a while: the next opening finds it laid out.

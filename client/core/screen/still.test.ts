@@ -29,11 +29,11 @@ describe("what the agent does, in words", () => {
 
 describe("a picture from the computer", () => {
   test("is read, and anything else is none", () => {
-    const body = JSON.stringify({ seq: 7, at: 5, width: 720, height: 450, jpeg: "AAAA", edge: "#f6f6ef" });
-    expect(parseStill(body)).toEqual({ seq: 7, at: 5, width: 720, height: 450, src: "data:image/jpeg;base64,AAAA", edge: "#f6f6ef" });
+    const body = JSON.stringify({ seq: 7, at: 5, width: 720, height: 450, webp: "AAAA", edge: "#f6f6ef" });
+    expect(parseStill(body)).toEqual({ seq: 7, at: 5, width: 720, height: 450, src: "data:image/webp;base64,AAAA", edge: "#f6f6ef" });
     expect(parseStill("<html>")).toBeNull();
     expect(parseStill(JSON.stringify({ width: 1, height: 1 }))).toBeNull();
-    expect(parseStill(JSON.stringify({ width: 1, height: 1, jpeg: "A", edge: "red;" }))?.edge).toBeUndefined();
+    expect(parseStill(JSON.stringify({ width: 1, height: 1, webp: "A", edge: "red;" }))?.edge).toBeUndefined();
     expect(parseKept([{ id: "a", first: 1, last: 2 }, { id: 3 }, null])).toEqual([{ id: "a", first: 1, last: 2 }]);
     expect(parseKept(undefined)).toEqual([]);
   });
