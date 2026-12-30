@@ -271,10 +271,9 @@ press **Look now**: the first cards take about a minute and a half.
 - Cards stand in two columns on a phone, more on a wider window, one with very
   large text. The newest are on top, each day under its name: from top to bottom
   is from new to old, whatever you have read.
-- A card shows a picture of its page, cut around what matters in it, and its
-  whole title. One whose page has nothing good to see shows a few large
-  words instead, with a small drawing. All of its words and the whole
-  picture are on its own page. A small mark says that it has a video, or that you saved
+- A card shows a picture of its page, whole, and its whole title. Now and then
+  a good wide picture stands across two columns. One whose page has nothing good to see shows a few large
+  words instead, with a small drawing. All of its words are on its own page. A small mark says that it has a video, or that you saved
   it or talked about it.
 - **Tap a card** and its picture grows into its own page: up to four pictures to
   swipe, its words, the site it is from, when it came, and of a page more than a week older than

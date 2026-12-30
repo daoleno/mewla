@@ -17,8 +17,12 @@ import (
 type Look struct {
 	// Kind is "" for a picture that may be cut, "whole" for a drawing or a chart
 	// on a plain ground, which is shown whole on that ground, and "words" for a
-	// page of text or a bare mark, which is no cover.
+	// page of text or a bare mark, which is no cover, or for what another card
+	// of the day shows (Store.apart).
 	Kind string `json:"kind,omitempty"`
+	// Plain is true for a drawing, a chart or a logo on one colour: large, it
+	// has little more to show.
+	Plain bool `json:"plain,omitempty"`
 	// X and Y are where what matters in it is, from 0 to 1.
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
@@ -158,7 +162,7 @@ const (
 func lookAt(picture image.Image) Look {
 	s, small, ground := signsOf(picture)
 	own := float64(picture.Bounds().Dx()) / float64(max(1, picture.Bounds().Dy()))
-	look := Look{Ground: fmt.Sprintf("#%02x%02x%02x", int(ground[0]), int(ground[1]), int(ground[2])), Shape: max(shapeTall, own)}
+	look := Look{Ground: fmt.Sprintf("#%02x%02x%02x", int(ground[0]), int(ground[1]), int(ground[2])), Shape: max(shapeTall, own), Plain: s.Edge > .85 || s.Plain > .9 && s.Edge > .6}
 	var held float64
 	if look.X, look.Y, held = middleOf(small, ground, s, look.Shape); own > 1 {
 		// As upright as leaves in it most of what there is to see.
@@ -174,7 +178,7 @@ func lookAt(picture image.Image) Look {
 		look.Kind = "words" // a mark
 	case s.Plain > .77 && s.Edge > .6 && s.Lines > .1 && s.Ink < .3:
 		look.Kind = "words"
-	case (s.Edge > .85 || s.Plain > .9 && s.Edge > .6) && held < .85:
+	case look.Plain && held < .85:
 		look.Kind, look.Shape = "whole", min(max(look.Shape, own*.7), shapeWide)
 	}
 	look.Shape = math.Round(look.Shape*1000) / 1000
@@ -286,8 +290,22 @@ func (s *Store) lookAgain(ctx context.Context) {
 					return
 				}
 				defer raw.Close()
-				if look := lookIn(raw); look != nil {
-					seen[file] = look
+				if found := lookIn(raw); found != nil {
+					*look, seen[file] = found, found
+				}
+			})
+		}
+	}
+	for i := range kept.Rounds {
+		var cards []*Card
+		for j := range kept.Rounds[i].Cards {
+			cards = append(cards, &kept.Rounds[i].Cards[j])
+		}
+		s.apart(cards, ofTheDay(kept.Rounds[:i], kept.Rounds[i].MadeAt))
+		for _, card := range cards {
+			card.everyPicture(func(file string, look **Look) {
+				if seen[file] != nil {
+					seen[file] = *look
 				}
 			})
 		}

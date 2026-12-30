@@ -32,9 +32,10 @@ export type FeedCover = { lines: string[]; stress: string; emoji: string; subjec
 export type FeedPicture = { path: string; width: number; height: number; look: FeedLook | null };
 /**
  * What the computer saw in a picture (daemon/feed/look.go). `kind`: "cut" to `shape` (width by height) around `x`, `y` (0 to 1), "whole" on
- * its own `ground`, or "words", a page of text or a bare mark, which is no cover.
+ * its own `ground`, or "words", a page of text, a bare mark or what another card of the day shows, which is no cover. `plain`: a drawing,
+ * a chart or a logo on one colour.
  */
-export type FeedLook = { kind: "cut" | "whole" | "words"; x: number; y: number; shape: number; ground: string };
+export type FeedLook = { kind: "cut" | "whole" | "words"; x: number; y: number; shape: number; ground: string; plain?: boolean };
 /** `file` plays where it stands; the others open at `url`, on the site they are of. `seconds` is 0 when the page does not say. */
 export type FeedFilm = { kind: "file" | "youtube" | "bilibili"; url: string; seconds: number; still: FeedPicture };
 
@@ -111,7 +112,7 @@ function readLook(value: unknown): FeedLook | null {
   const look = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   if (!look || !size(look.shape)) return null;
   const part = (at: unknown) => Math.min(1, size(at));
-  return { kind: look.kind === "whole" || look.kind === "words" ? look.kind : "cut", x: part(look.x), y: part(look.y), shape: size(look.shape), ground: /^#[0-9a-f]{6}$/i.test(str(look.ground)) ? str(look.ground) : "" };
+  return { kind: look.kind === "whole" || look.kind === "words" ? look.kind : "cut", x: part(look.x), y: part(look.y), shape: size(look.shape), ground: /^#[0-9a-f]{6}$/i.test(str(look.ground)) ? str(look.ground) : "", ...(look.plain === true || look.kind === "whole" ? { plain: true } : {}) };
 }
 function readCover(value: unknown): FeedCover | null {
   const cover = value && typeof value === "object" ? (value as Record<string, unknown>) : null;

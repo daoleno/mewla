@@ -224,14 +224,12 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     look();
   };
   // A turn or a wider window makes other columns: the card that was on top still is. Saved and back: where it stood.
-  let shaped = 0;
   let last = untracked(layout);
   effect(() => {
     const next = layout();
-    const width = wide();
     untracked(() => {
-      const anchor = shaped && width && shaped !== width ? feedAnchor(last, y - over()) : null;
-      if (width) shaped = width;
+      // By the width each layout was made for: the page's own may change before the cards have theirs.
+      const anchor = last.width !== next.width ? feedAnchor(last, y - over()) : null;
       last = next;
       const to = anchor && anchorTop(next, anchor);
       if (to !== null) setTimeout(() => page?.scrollTo({ y: to + untracked(over), animated: false }), 0);

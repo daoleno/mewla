@@ -4,7 +4,7 @@
   "highlights": [],
   "fixes": [
     "On an agent's page, its pointer shows what it presses, and its last picture stays when it ends.",
-    "Titles in the Feed stand there whole, on every card and at every text size.",
+    "Pictures and titles in the Feed stand there whole; nothing of them is cut away.",
     "Select words in a message on your phone: Reply comes first in the menu, then Copy."
   ]
 }
