@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/statedir"
 )
 
 var sessionPageKeptPattern = regexp.MustCompile(`\}\)\s*\((null|\{"items":.*?\})\);</script>`)
@@ -149,6 +151,18 @@ func TestSessionPageStorageWrites(t *testing.T) {
 		t.Fatalf("kept %q", got)
 	}
 
+	// One store is bounded on disk too: characters that take six bytes each there.
+	// Two writes, each within the bound of one, that together pass it.
+	heavy := func(key string) [2]any { return [2]any{key, strings.Repeat("\x01", 3<<19)} }
+	f.keep(t, page, "heavy", 1, heavy("a"))
+	body, _ := json.Marshal(map[string]any{"writer": "heavy", "n": 2, "changes": [][2]any{heavy("b")}})
+	if response := f.post(page, string(body)); response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over the bound on disk: status=%d", response.Code)
+	}
+	if response := f.post(page, `{"writer":"heavy","n":3,"changes":[["a",null]]}`); response.Code != http.StatusNoContent {
+		t.Fatalf("after it: status=%d", response.Code)
+	}
+
 	// Reading a page lapses with the grant; a page left open still writes for a week.
 	at := func(age time.Duration) {
 		f.server.sessionFileCapabilityClock = func() time.Time { return time.Now().Add(sessionPageGrantTTL + age) }
@@ -157,7 +171,7 @@ func TestSessionPageStorageWrites(t *testing.T) {
 	if response := f.get(page); response.Code != http.StatusUnauthorized {
 		t.Fatalf("an expired page was served: status=%d", response.Code)
 	}
-	if response := f.post(page, `{"writer":"w","n":4,"changes":[["k","later"]]}`); response.Code != http.StatusNoContent {
+	if response := f.post(page, `{"writer":"w","n":5,"changes":[["k","later"]]}`); response.Code != http.StatusNoContent {
 		t.Fatalf("a write an hour on: status=%d", response.Code)
 	}
 	at(sessionPageStoreWriteGrace + time.Hour)
@@ -236,6 +250,24 @@ func TestSessionPageOwnPolicyStillReachesItsStore(t *testing.T) {
 	} {
 		if got := string(allowSessionPageStore([]byte(c.page), store)); got != c.served {
 			t.Fatalf("%q\nserved as %q\nwant      %q", c.page, got, c.served)
+		}
+	}
+}
+
+// A daemon started with its own state directory keeps its pages out of it as out of the state root.
+func TestSessionPageServesNoFolderOfTheDaemonsState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	base := statedir.Canonical(t.TempDir())
+	state := filepath.Join(base, "state")
+	for root, serves := range map[string]bool{
+		base:                               false,
+		state:                              false,
+		filepath.Join(state, "page-store"): false,
+		filepath.Join(state, "brain", "workspace", "a"): true,
+		filepath.Join(base, "work"):                     true,
+	} {
+		if got := sessionPageServesFolder(root, state); got != serves {
+			t.Fatalf("%s: serves %v, want %v", root, got, serves)
 		}
 	}
 }

@@ -133,7 +133,7 @@ func (s *Server) handleSessionPageGrant(w http.ResponseWriter, r *http.Request) 
 		DeviceID:    device.ID,
 		Root:        root,
 		Entry:       filepath.Base(entry),
-		Siblings:    !copied && sessionPageServesFolder(root),
+		Siblings:    !copied && sessionPageServesFolder(root, s.auth.StorageDir()),
 		Copied:      copied,
 		Store:       store,
 		ExpiresAtMS: s.sessionFileCapabilityNow().Add(sessionPageGrantTTL).UnixMilli(),
@@ -159,7 +159,8 @@ func isSessionPageFile(resolved *resolvedSessionFile) bool {
 // the folder downward is the account's or the daemon's private ground: the filesystem root, the
 // home folder or a folder holding it, the state root or a folder holding it, and the state root's
 // own files (identity, paired devices, credentials) but for the folders agents write pages in.
-func sessionPageServesFolder(root string) bool {
+// stateDirs are the ones this daemon uses besides the state root (`-state-dir`).
+func sessionPageServesFolder(root string, stateDirs ...string) bool {
 	root = filepath.Clean(root)
 	if filepath.Dir(root) == root {
 		return false
@@ -169,13 +170,20 @@ func sessionPageServesFolder(root string) bool {
 		return false
 	}
 	home = statedir.Canonical(home)
-	state := statedir.Canonical(statedir.Default(home))
-	if pathWithin(home, root) || pathWithin(state, root) {
+	if pathWithin(home, root) {
 		return false
 	}
-	if !pathWithin(root, state) {
-		return true
+	for _, state := range append(stateDirs, statedir.Default(home)) {
+		state = statedir.Canonical(state)
+		if pathWithin(state, root) || (pathWithin(root, state) && !sessionPageFolderOfAgents(root, state)) {
+			return false
+		}
 	}
+	return true
+}
+
+// sessionPageFolderOfAgents: root is in one of the folders of a state directory that agents write pages in.
+func sessionPageFolderOfAgents(root, state string) bool {
 	for _, open := range []string{filepath.Join("brain", "workspace"), "worktrees", "t"} {
 		if pathWithin(root, filepath.Join(state, open)) {
 			return true

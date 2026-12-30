@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,8 +31,11 @@ const (
 	sessionPageStorePath = ".mewla-store"
 	// A browser's own bound on one origin's localStorage: keys and values in UTF-16 units.
 	maxSessionPageStoreUnits = 5 << 20
-	// The bound of one write as sent: a full store with every unit escaped.
-	maxSessionPageStoreBody = 32 << 20
+	// The bounds of one write as sent, and of one store as kept: a full store of three-byte characters. A write is
+	// read and decoded one at a time, so what a page posts costs the daemon that much at most.
+	maxSessionPageStoreBody      = 16 << 20
+	maxSessionPageStoreFileBytes = 16 << 20
+	sessionPageStoreReadWithin   = 30 * time.Second
 	// All stores together, and how long one is kept after its page was last opened or wrote to it.
 	maxSessionPageStoresBytes = 200 << 20
 	sessionPageStoreAge       = 180 * 24 * time.Hour
@@ -44,7 +48,9 @@ var errSessionPageStoreFull = errors.New("the page's storage is full")
 
 // sessionPageStores is the stores on disk, one JSON file each under the state directory.
 type sessionPageStores struct {
-	mu sync.Mutex
+	// Held while a write is read, decoded and applied; a page being served never waits for a body on its way.
+	writing sync.Mutex
+	mu      sync.Mutex
 	// The newest write applied per store and writer (one load of a page): each write carries everything not yet
 	// acknowledged, so one that arrives after a newer one is dropped.
 	applied map[string]uint64
@@ -154,8 +160,17 @@ func (s *Server) handleSessionPageStore(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "This page link expired. Open the file again in Mewla.", http.StatusUnauthorized)
 		return
 	}
+	// A sender that trickles its body does not hold the others back for long.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(sessionPageStoreReadWithin))
+	s.pageStores.writing.Lock()
+	defer s.pageStores.writing.Unlock()
 	var write sessionPageStoreWrite
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSessionPageStoreBody)).Decode(&write); err != nil || write.Writer == "" || len(write.Writer) > 64 {
+	err = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSessionPageStoreBody)).Decode(&write)
+	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+		http.Error(w, errSessionPageStoreFull.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err != nil || write.Writer == "" || len(write.Writer) > 64 {
 		http.Error(w, "invalid page storage write", http.StatusBadRequest)
 		return
 	}
@@ -207,9 +222,16 @@ func (s *Server) applySessionPageStore(grant sessionPageGrant, write sessionPage
 			return err
 		}
 	} else {
-		data, err := json.Marshal(sessionPageStoreFile{Items: items})
-		if err != nil {
+		// "<" stays one byte on disk: this file is never put into a page as it is.
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(sessionPageStoreFile{Items: items}); err != nil {
 			return err
+		}
+		data := encoded.Bytes()
+		if len(data) > maxSessionPageStoreFileBytes {
+			return errSessionPageStoreFull
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
