@@ -60,6 +60,7 @@ var ErrNone = errors.New("no picture of this agent's screen")
 // Screens are the agents' screens pictures are made from.
 type Screens interface {
 	Glance(worker string) (*vdisplay.Viewer, error)
+	View(worker string) (*vdisplay.Viewer, error)
 	List() []vdisplay.Info
 }
 
@@ -118,6 +119,8 @@ type Book struct {
 	// kept are the times (Unix milliseconds) of each Worker's kept pictures, oldest first.
 	kept map[string][]int64
 	due  map[string]*time.Timer
+	// laid is when each Worker's page was last laid out for a chat (Lay), or was asked to be.
+	laid map[string]time.Time
 	// workOf names the Work of a Worker (SetWorks); works is what it said, for a
 	// while, and what is written beside the kept pictures.
 	workOf func(worker string) string
@@ -143,7 +146,7 @@ type live struct {
 
 // New opens the book kept under dir, for the agents' screens.
 func New(dir string, screens Screens) *Book {
-	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, works: map[string]workName{}}
+	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, laid: map[string]time.Time{}, works: map[string]workName{}}
 	b.seq = uint64(b.now().UnixMilli())
 	b.load()
 	return b
@@ -444,6 +447,55 @@ func (b *Book) Live(ctx context.Context, worker string, after uint64) (Still, er
 		if ctx.Err() != nil && l.still.Seq <= after {
 			return Still{}, ctx.Err()
 		}
+	}
+}
+
+// Shape is a phone's full view of a screen, Width x Height points at DPR pixels a point.
+type Shape struct {
+	Width, Height int
+	DPR           float64
+}
+
+// The layout made for a chat stays vdisplay.AwayKeep: it is asked for again
+// before that while the chat still shows it. One that could not be made (a page
+// its agent gave a size, no browser window yet) is tried again after layRetry.
+const (
+	layAgain = vdisplay.AwayKeep - time.Minute
+	layRetry = 15 * time.Second
+)
+
+// Lay lays a Worker's page out as the full view on the phone that shows its
+// small picture will have it, so the picture can be read and the view opens on
+// the page as it is. A view somebody has open keeps its own shape.
+func (b *Book) Lay(worker string, shape Shape) {
+	var info vdisplay.Info
+	for _, i := range b.screens.List() {
+		if i.ID == worker {
+			info = i
+		}
+	}
+	if info.Browser == 0 || info.Viewers > 0 || info.Front || info.Left || info.Handoff || info.Stopped {
+		return
+	}
+	now := b.now()
+	b.mu.Lock()
+	since := now.Sub(b.laid[worker])
+	if since < layRetry || (info.Laid && since < layAgain) {
+		b.mu.Unlock()
+		return
+	}
+	if len(b.laid) > 4*maxWorkers {
+		clear(b.laid)
+	}
+	b.laid[worker] = now
+	b.mu.Unlock()
+	view, err := b.screens.View(worker)
+	if err != nil {
+		return
+	}
+	defer view.Close()
+	if view.Fit != nil && view.Away != nil && view.Fit(shape.Width, shape.Height, shape.DPR).On {
+		view.Away()
 	}
 }
 

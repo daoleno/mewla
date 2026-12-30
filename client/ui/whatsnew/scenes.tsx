@@ -432,9 +432,12 @@ function ScreenCard() {
       </View>
       <View class="absolute inset-0 bg-background" style={view}>
         <View class="h-[24px] flex-row items-center justify-between px-2 pt-1">
-          <View class="size-[10px] rounded-full bg-card" />
-          <View class="h-[10px] w-[52px] rounded-full bg-card" />
-          <View class="size-[10px] rounded-full bg-card" />
+          <View class="h-[15px] flex-1 flex-row items-center gap-1.5 rounded-full bg-card px-1.5">
+            <Icon name="chevron-left" size={8} tone="ink" />
+            <View class="h-[4px] w-[44px] rounded-full bg-foreground opacity-80" />
+            <View class="flex-1" />
+            <Icon name="more-horizontal" size={8} tone="ink" />
+          </View>
         </View>
         <View class="flex-1 gap-2 bg-white px-2 pt-2">
           {page()}

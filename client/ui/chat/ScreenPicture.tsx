@@ -4,6 +4,7 @@ import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresent
 import { inFront } from "../kit/inFront";
 import { agentDisplays, displayOfWorker, keptPictures, noteStill, picturesGiven, seenStill } from "../screenfloat/agentDisplays";
 import { agentViewUp, openAgentView } from "../screenview/open";
+import { phoneViewShape } from "../screenview/room";
 import { current, workers } from "../session";
 import { Tap } from "./hold/Holdable";
 
@@ -120,7 +121,7 @@ function Drawn(props: { screen: () => CardScreen | null; title: () => string; wo
       while (!stopped) {
         const started = Date.now();
         try {
-          const got = await requestStill(server, s.worker, s.live ? { after } : { before: s.before });
+          const got = await requestStill(server, s.worker, s.live ? { after, fit: untracked(phoneViewShape) } : { before: s.before });
           if (stopped) return;
           failures = 0;
           if (got && got !== "same") {

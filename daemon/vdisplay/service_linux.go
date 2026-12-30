@@ -1274,7 +1274,8 @@ func (s *Service) List() []Info {
 			continue
 		}
 		w.mu.Lock()
-		info := Info{ID: w.worker, Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page}
+		info := Info{ID: w.worker, Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page,
+			Viewers: w.viewers, Laid: !w.reflowed.Empty()}
 		if w.acting == 0 {
 			info.IdleS = int(time.Since(w.used).Seconds())
 		}

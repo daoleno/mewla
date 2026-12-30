@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -28,6 +29,10 @@ func (o *oneScreen) List() []vdisplay.Info {
 	}
 	return []vdisplay.Info{{ID: "mh-1", Browser: 1, Width: 64, Height: 40}}
 }
+func (o *oneScreen) View(string) (*vdisplay.Viewer, error) {
+	return nil, errors.New("no view of it")
+}
+
 func (o *oneScreen) Glance(string) (*vdisplay.Viewer, error) {
 	return &vdisplay.Viewer{
 		Next:  vdisplay.Pictures(func([]byte) ([]byte, int, int) { return make([]byte, 64*40*4), 64, 40 }, make(chan struct{})),
@@ -75,10 +80,11 @@ func TestDisplayPictureForTheChat(t *testing.T) {
 		t.Fatalf("%d %+v", code, picture)
 	}
 	for path, want := range map[string]int{
-		"/display/picture":                         http.StatusBadRequest,
-		"/display/picture?worker=mh-1&after=x":     http.StatusBadRequest,
-		"/display/picture?worker=mh-2":             http.StatusNotFound,
-		"/display/picture?worker=mh-1&before=1000": http.StatusNotFound,
+		"/display/picture?worker=mh-1&fit=390x760@3": http.StatusOK,
+		"/display/picture":                           http.StatusBadRequest,
+		"/display/picture?worker=mh-1&after=x":       http.StatusBadRequest,
+		"/display/picture?worker=mh-2":               http.StatusNotFound,
+		"/display/picture?worker=mh-1&before=1000":   http.StatusNotFound,
 	} {
 		if code := get(path, true, nil); code != want {
 			t.Errorf("%s answered %d, want %d", path, code, want)

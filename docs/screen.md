@@ -371,11 +371,13 @@ now ("Opening github.com", "Typing in “Search”") and its picture moves with
 the page. There is one card for each screen and turn. When the agent is done,
 the last picture stays. No picture is kept of a page left for you.
 
-- **Press it** and the picture grows into the full view, with the page laid
-  out for your phone. Tap, scroll and type there as on any page while the
+- **On a phone** the page is laid out for the phone's width while its card is
+  on screen, so you can read it in the chat; the agent is told, and a page size
+  it set itself stays.
+- **Press it** and the picture grows into the full view. Tap, scroll and type there as on any page while the
   agent keeps working. **⋯** has **Stop**, **Resume** and the keyboard.
-- **Close** with ✕, by pulling the bar down, or with Android's Back: you are
-  back in the chat where you were. The page keeps the phone's shape for five
+- **Close** with Back or by pulling the header down: you are back in the chat
+  where you were. The page keeps the phone's shape for five
   minutes, so opening it again is immediate.
 
 Pictures of an agent's screen are kept on its computer (`screen-pictures` in

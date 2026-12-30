@@ -86,6 +86,10 @@ type Info struct {
 	Step *agentstep.Step `json:"step,omitempty"`
 	// Work is the Work its agent does, "" for none.
 	Work string `json:"work,omitempty"`
+	// Viewers is how many views of it are open now; Laid says its window is laid
+	// out for one, or still is after it (AwayKeep). Both for the daemon itself.
+	Viewers int  `json:"-"`
+	Laid    bool `json:"-"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:

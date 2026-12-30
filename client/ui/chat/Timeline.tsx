@@ -571,7 +571,7 @@ function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | 
 function AgentScreen(props: { item: () => AgentScreenTimelineItem; handlers: MessageHandlers }) {
   return (
     <If when={props.item().work} else={<SessionScreen item={props.item} handlers={props.handlers} />}>
-      <View class="px-4"><WorkHeader id={props.item().work!} label="" screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} message={() => props.item().id} /></View>
+      <View class="px-4"><WorkHeader id={props.item().work!} label="An agent's screen" screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} message={() => props.item().id} /></View>
     </If>
   );
 }

@@ -22,9 +22,8 @@ import { leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, paneWidth, wide } fr
 import { CapsuleBack, PageHeader, PageStack } from "../shell/NavPage";
 import { tray } from "../tray/state";
 import { agentView, agentViewUp, type AgentViewRequest } from "./open";
+import { phoneViewTop } from "./room";
 
-/** Between a phone's capsule header and the picture under it. */
-const UNDER_CAPSULE = 6;
 /** From this width the still is shown whole rather than across: a phone's page across a desktop would be a poster. */
 const WIDE = 700;
 /** The card's picture is cut to this shape (chat/ScreenPicture.tsx). */
@@ -57,7 +56,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   const left = () => before() + safeArea().left;
   const room = () => windowSize().width - left() - safeArea().right;
   const bar = signal(0);
-  const top = () => (onPhoneLayout() ? safeArea().top + CAPSULE.top + CAPSULE.heightTwoLines + UNDER_CAPSULE : bar());
+  const top = () => (onPhoneLayout() ? phoneViewTop() : bar());
   /** The still's width here: the view's, and on a wide window no more than shows it whole. */
   const width = () => (room() < WIDE || !still ? room() : Math.min(room(), (windowSize().height - top()) * (still.width / still.height)));
   const side = () => (room() - width()) / 2;

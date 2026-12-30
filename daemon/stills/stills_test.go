@@ -27,6 +27,10 @@ type fakeScreens struct {
 	colour  byte
 	changed chan struct{}
 	open    int
+	// What the page was asked to be laid out as, and how often that was kept; pinned: the page keeps its size.
+	fits   []Shape
+	away   int
+	pinned bool
 }
 
 func newFakeScreens() *fakeScreens {
@@ -75,6 +79,58 @@ func (f *fakeScreens) Glance(worker string) (*vdisplay.Viewer, error) {
 		}, f.changed),
 		Close: func() { once.Do(func() { f.mu.Lock(); f.open--; f.mu.Unlock() }) },
 	}, nil
+}
+
+func (f *fakeScreens) View(string) (*vdisplay.Viewer, error) {
+	return &vdisplay.Viewer{
+		Fit: func(width, height int, dpr float64) vdisplay.Reflow {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.fits = append(f.fits, Shape{width, height, dpr})
+			if !f.pinned {
+				f.info[0].Laid = true
+			}
+			return vdisplay.Reflow{On: !f.pinned}
+		},
+		Away:  func() { f.mu.Lock(); f.away++; f.mu.Unlock() },
+		Close: func() {},
+	}, nil
+}
+
+func TestAChatsPageIsLaidOutForItsPhoneAndKeptSo(t *testing.T) {
+	screens := newFakeScreens()
+	b := New(t.TempDir(), screens)
+	now := time.Now()
+	b.now = func() time.Time { return now }
+	phone := Shape{390, 760, 3}
+	b.Lay("mh-1", phone)
+	b.Lay("mh-1", phone)
+	if len(screens.fits) != 1 || screens.fits[0] != phone || screens.away != 1 {
+		t.Fatalf("laid out %v, kept %d times", screens.fits, screens.away)
+	}
+	now = now.Add(vdisplay.AwayKeep - 30*time.Second)
+	b.Lay("mh-1", phone)
+	if len(screens.fits) != 2 || screens.away != 2 {
+		t.Fatalf("a chat still open let the layout run out: %v", screens.fits)
+	}
+	now = now.Add(time.Hour)
+	for name, info := range map[string]vdisplay.Info{
+		"somebody's open view":       {ID: "mh-1", Browser: 1, Viewers: 1},
+		"a page left for the person": {ID: "mh-1", Browser: 1, Left: true},
+		"no browser window":          {ID: "mh-1", Apps: 1},
+	} {
+		screens.set(info)
+		if b.Lay("mh-1", phone); len(screens.fits) != 2 {
+			t.Errorf("%s was laid out for a chat", name)
+		}
+	}
+	screens.set(vdisplay.Info{ID: "mh-1", Browser: 1})
+	screens.pinned = true
+	b.Lay("mh-1", phone)
+	b.Lay("mh-1", phone)
+	if len(screens.fits) != 3 || screens.away != 2 {
+		t.Fatalf("a pinned page was asked %d times, kept %d", len(screens.fits)-2, screens.away-2)
+	}
 }
 
 func TestLivePicturesFollowTheScreenAndStopWhenNobodyLooks(t *testing.T) {

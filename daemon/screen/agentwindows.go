@@ -980,7 +980,8 @@ func (a *AgentWindows) List() []vdisplay.Info {
 		}
 		rect := list[0].rect
 		info := vdisplay.Info{ID: worker, Stopped: a.halted[worker], Width: rect.Dx(), Height: rect.Dy(), Browser: len(list),
-			Left: owner.left, Handoff: owner.handoff, Page: owner.page, Front: owner.front}
+			Left: owner.left, Handoff: owner.handoff, Page: owner.page, Front: owner.front,
+			Viewers: owner.viewers, Laid: owner.reflowState().On}
 		if owner.handoff {
 			info.Name, info.Stopped = vdisplay.HandoffName(owner.leftWhat, owner.page), false
 		} else if a.names != nil {

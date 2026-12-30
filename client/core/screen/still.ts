@@ -41,12 +41,14 @@ const PICTURE_TIMEOUT_MS = 20_000;
 
 /**
  * One picture of a Worker's screen: the live one after the one numbered `after` (it waits for a change: "same" when
- * none came), else the last kept one; or the last kept one from before a time. Null when there is none.
+ * none came), else the last kept one; or the last kept one from before a time. Null when there is none. `fit`: the shape
+ * the page is laid out in for this phone while it asks.
  */
-export async function requestStill(server: StoredServer, worker: string, which: { after?: number; before?: number } = {}): Promise<Still | "same" | null> {
+export async function requestStill(server: StoredServer, worker: string, which: { after?: number; before?: number; fit?: string } = {}): Promise<Still | "same" | null> {
   const query: Record<string, string> = { worker };
   if (which.after) query.after = String(which.after);
   if (which.before) query.before = String(which.before);
+  if (which.fit) query.fit = which.fit;
   const response = await signedFetch(server, "GET", "/display/picture", "mewla-display", { query, timeoutMs: PICTURE_TIMEOUT_MS });
   if (response.status === 204) return "same";
   if (response.status === 404) return null;

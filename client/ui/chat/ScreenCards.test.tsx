@@ -9,6 +9,8 @@ const VIEWER = "ws://127.0.0.1:1/display/viewer";
 const WEBP = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAoBCJaQAA3AA/vj0QAA=";
 const json = (body: unknown): StubResponse => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const picture = (seq: number) => json({ seq, at: Date.now(), width: 390, height: 760, webp: WEBP, edge: "#fafafa" });
+/** The full view's shape on this phone (screenview/room.ts), which the page is laid out in while its card shows. */
+const FIT = "390x776%401";
 const linux = { supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" };
 const sockets = { "app.socketOpened": () => null, "app.socketClosed": () => null, "app.socketSent": () => null };
 const ago = (seconds: number) => Date.now() - seconds * 1000;
@@ -32,9 +34,10 @@ async function brainWith(shape: Shape = {}) {
       ...expoTokenService,
       [`GET ${BASE}/display`]: json({ displays: shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
-      [`GET ${BASE}/display/picture?worker=%251`]: picture(1),
-      [`GET ${BASE}/display/picture?worker=%251&after=1`]: picture(2),
-      [`GET ${BASE}/display/picture?worker=%251&after=2`]: { status: 204, body: "" },
+      [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
+      [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: picture(1),
+      [`GET ${BASE}/display/picture?worker=%251&after=1&fit=${FIT}`]: picture(2),
+      [`GET ${BASE}/display/picture?worker=%251&after=2&fit=${FIT}`]: { status: 204, body: "" },
     },
   });
   await app.waitFor("id:composer", { timeout: 10_000 });
@@ -49,7 +52,7 @@ describe("an agent's screen in Brain's chat", () => {
     expect(app.count("id:agent-screen")).toBe(1);
     await app.waitFor("text:/Scrolling en\\.wikipedia\\.org/", { timeout: 5_000 });
     // It asks for the next picture after the one it has.
-    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/display/picture?worker=%251&after=2")), { timeout: 10_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.includes("/display/picture?worker=%251&after=2")), { timeout: 10_000 });
     expect(app.shows("id:screen-float")).toBe(false);
   }, 25_000);
 
@@ -81,6 +84,19 @@ describe("an agent's screen in Brain's chat", () => {
     // The page keeps the phone's shape a while: the next opening finds it laid out.
     expect(app.host.posts().some((p) => p.name === "app.socketSent" && (p.data as { message: { type?: string } }).message.type === "away")).toBe(true);
     expect(app.shows("id:agent-screen")).toBe(true);
+  }, 25_000);
+
+  test("its header pulled down closes it; pulled a little, it stays", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen", { timeout: 10_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-title", { timeout: 5_000 });
+    await app.drag("id:agent-view-title", { x: 0, y: 16 });
+    await app.wait(500);
+    expect(app.shows("id:agent-view")).toBe(true);
+    await app.drag("id:agent-view-title", { x: 0, y: 300 });
+    await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+    expect(app.shows("id:composer")).toBe(true);
   }, 25_000);
 
   test("Android's Back closes the view, not the chat", async () => {
@@ -123,8 +139,8 @@ describe("an agent's screen in its own Session", () => {
         ...expoTokenService,
         [`GET ${BASE}/display`]: json({ displays: [live], available: true, video: "webrtc", pictures: true, kept: [] }),
         [`GET ${BASE}/screen?video=webrtc`]: json(linux),
-        [`GET ${BASE}/display/picture?worker=%251`]: picture(1),
-        [`GET ${BASE}/display/picture?worker=%251&after=1`]: { status: 204, body: "" },
+        [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: picture(1),
+        [`GET ${BASE}/display/picture?worker=%251&after=1&fit=${FIT}`]: { status: 204, body: "" },
       },
     });
     await app.waitFor("id:composer", { timeout: 10_000 });

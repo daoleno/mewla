@@ -92,6 +92,10 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 	var still stills.Still
 	err := stills.ErrNone
 	if before == 0 {
+		// fit: the phone that asks shows it in a chat, and this is its full view's shape ("390x760@3").
+		if shape, ok := stillShape(q.Get("fit")); ok {
+			go s.stills.Lay(worker, shape)
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), stillWait)
 		defer cancel()
 		still, err = s.stills.Live(ctx, worker, uint64(after))
@@ -121,6 +125,19 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 		body = packed
 	}
 	_ = json.NewEncoder(body).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "webp": still.WebP, "edge": still.Edge})
+}
+
+func stillShape(fit string) (stills.Shape, bool) {
+	var shape stills.Shape
+	size, dpr, _ := strings.Cut(fit, "@")
+	width, height, _ := strings.Cut(size, "x")
+	var errs [3]error
+	shape.Width, errs[0] = strconv.Atoi(width)
+	shape.Height, errs[1] = strconv.Atoi(height)
+	shape.DPR, errs[2] = strconv.ParseFloat(dpr, 64)
+	// A view's own bounds (the viewer's "fit" message).
+	ok := errors.Join(errs[:]...) == nil && shape.Width >= 200 && shape.Width <= 1200 && shape.Height >= 200 && shape.Height <= 3000 && shape.DPR >= 1 && shape.DPR <= 5
+	return shape, ok
 }
 
 // handleDisplay lists the agents' displays (GET) and stops or resumes one, or
