@@ -347,10 +347,9 @@ type windowOwner struct {
 }
 
 // A window laid out for a person's view on a Mac's agent display: the display
-// takes the view's shape (vdisplay.ViewShape, two points a point on a phone,
-// as the Mac's own screen does) with room above the page for the menu bar and
-// the window's own tabs and toolbar, and the window fills it at the page's own
-// size.
+// takes the view's shape (vdisplay.ViewShape) with room above the page for the
+// menu bar and the window's own tabs and toolbar, and the window fills it,
+// zoomed so that the page is as wide as the view (vdisplay.PageZoom).
 const (
 	macMenuBar = 30
 	// macReflowChrome is room left above the page for the window's tabs,
@@ -603,8 +602,18 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 	a.mu.Lock()
 	a.shapeOwner = worker
 	a.mu.Unlock()
+	// A page its agent pinned is shown at its own size; any other lays itself out for the view's width.
+	zoom := 1.0
+	if pin == (image.Point{}) {
+		zoom = vdisplay.PageZoom(page.X, width)
+	}
 	// The window at the display's top left (macOS keeps it below the menu bar), its page the view's shape.
-	content, host, err := reflow(key, image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Min.X+page.X, bounds.Min.Y+page.Y), 1)
+	area := image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Min.X+page.X, bounds.Min.Y+page.Y)
+	content, host, err := reflow(key, area, zoom)
+	if errors.Is(err, vdisplay.ErrNoPageZoom) {
+		zoom = 1
+		content, host, err = reflow(key, area, zoom)
+	}
 	if err != nil || content.Empty() {
 		if err != nil {
 			logger.Warn("couldn't lay a window out for the person's view", slog.String("worker", worker), applog.Err(err))
@@ -616,7 +625,7 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		a.unfit(owner)
 		return vdisplay.Reflow{}
 	}
-	fit := windowFit{key: key, content: content, zoom: 1, host: host}
+	fit := windowFit{key: key, content: content, zoom: zoom, host: host}
 	if pin != (image.Point{}) {
 		// The page is drawn at the window's top left (Chrome's narrowest window may be wider). Its size is the
 		// agent's own: the agent is not told the window was laid out.

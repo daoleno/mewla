@@ -161,7 +161,7 @@ func TestAViewLaysTheMacAgentDisplayOutInItsShape(t *testing.T) {
 	if want := []image.Point{{780, 1690}}; !slices.Equal(shapes, want) {
 		t.Fatalf("the display took %v, want %v", shapes, want)
 	}
-	if want := []string{"c1-1,1512,0,780,1500,1000"}; !slices.Equal(asked, want) {
+	if want := []string{"c1-1,1512,0,780,1500,2000"}; !slices.Equal(asked, want) {
 		t.Fatalf("asked %v, want %v", asked, want)
 	}
 	mu.Unlock()
@@ -185,7 +185,8 @@ func TestAViewLaysTheMacAgentDisplayOutInItsShape(t *testing.T) {
 	if pic.Width != 1560 || pic.Height != 3000 {
 		t.Fatalf("picture %dx%d, want the page's 1560x3000", pic.Width, pic.Height)
 	}
-	// A tap in the middle of the picture: the middle of the page, once the extension takes off the window's bars.
+	// A tap in the middle of the picture: the middle of the page in its own pixels (390x750, zoomed by 2), once the
+	// extension takes off what the window has beyond them (its outer size less the page's own, as the page measures it).
 	src, in := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- view.Input(src) }()
@@ -204,14 +205,15 @@ func TestAViewLaysTheMacAgentDisplayOutInItsShape(t *testing.T) {
 	press := sent[0].Params
 	mu.Unlock()
 	x, y := press["x"].(float64), press["y"].(float64)
-	if math.Abs(x-390) > 0.5 || math.Abs(y-(87+750)) > 0.5 {
-		t.Fatalf("the tap lands at %.1f,%.1f in the window, want 390,%d", x, y, 87+750)
+	x, y = x-(780-390), y-(1587-750)
+	if math.Abs(x-195) > 0.5 || math.Abs(y-375) > 0.5 {
+		t.Fatalf("the tap lands at %.1f,%.1f in the page, want 195,375", x, y)
 	}
 	a.PageHost("c1-1", "auth.github.com")
 	view.Close()
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"c1-1,1512,0,780,1500,1000", "c1-1,0,0,0,0,0"}; !slices.Equal(asked, want) {
+	if want := []string{"c1-1,1512,0,780,1500,2000", "c1-1,0,0,0,0,0"}; !slices.Equal(asked, want) {
 		t.Fatalf("asked %v, want %v: the view's end puts the window back", asked, want)
 	}
 	if want := []image.Point{{780, 1690}, {1600, 1000}}; !slices.Equal(shapes, want) {

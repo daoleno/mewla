@@ -3,6 +3,7 @@
 package vdisplay
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
@@ -44,10 +45,10 @@ func pinRefusal(width, height int) error {
 
 // reflowSize is the window's page size in pixels and its zoom for a person's
 // view of width x height points: the agent's monitor takes the view's shape
-// (ViewShape, as a Mac's agent display does), the page fills it at its own
-// size, and the view shows that page. dpr does not change it: the person's
-// view of it zooms as the Mac's own screen's does. ok is false for a view too
-// small to lay a page out for.
+// (ViewShape, as a Mac's agent display does), the page fills it and is as wide
+// as the view in its own pixels (PageZoom), so a phone's view reads as a page
+// in the phone's own browser. dpr does not change it. ok is false for a view
+// too small to lay a page out for.
 func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool) {
 	if dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
 		return 0, 0, 0, false
@@ -56,7 +57,7 @@ func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool
 	if !ok {
 		return 0, 0, 0, false
 	}
-	return w, h, 1, true
+	return w, h, PageZoom(w, width), true
 }
 
 // layoutHeight is the screen's height for its displays: the monitors', or more
@@ -106,6 +107,10 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 		return Reflow{}
 	}
 	content, host, err := r.Reflow(w.worker, image.Pt(w.rect.Min.X, 0), pw, ph, zoom)
+	if errors.Is(err, ErrNoPageZoom) {
+		zoom = 1
+		content, host, err = r.Reflow(w.worker, image.Pt(w.rect.Min.X, 0), pw, ph, zoom)
+	}
 	if err != nil || content.Empty() {
 		if err != nil {
 			logger.Warn("couldn't lay out a window for the phone", slog.String("worker", w.worker), applog.Err(err))
