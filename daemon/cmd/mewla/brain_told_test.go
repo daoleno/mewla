@@ -17,6 +17,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/feed"
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -57,6 +58,12 @@ func TestBrainHearsOfComicsOnlyWhileTheyAreOn(t *testing.T) {
 		}
 		return string(out)
 	}
+	if got := ask(); got != claude.PromptContext(feed.BrainLine) {
+		t.Fatalf("never touched, the feed is on: %q", got)
+	}
+	if err := feed.NewStore(stateDir).SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
 	if got := ask(); got != "" {
 		t.Fatalf("never touched: %q", got)
 	}
@@ -76,6 +83,9 @@ func TestBrainHearsOfComicsOnlyWhileTheyAreOn(t *testing.T) {
 // are on, an empty set, which takes it back, while they are off.
 func TestACodexBrainIsSentTheLineOnlyWhileComicsAreOn(t *testing.T) {
 	stateDir := t.TempDir()
+	if err := feed.NewStore(stateDir).SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
 	for _, on := range []bool{false, true, false} {
 		switchComics(t, stateDir, on)
 		notes := codexTurnContext(stateDir, "", "")
