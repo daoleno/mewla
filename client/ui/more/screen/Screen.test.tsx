@@ -344,13 +344,41 @@ describe("Screen: the live viewer", () => {
     await goLive(app);
     const seen = () => sent(app).filter((m) => (m as { type?: string }).type === "seen") as Record<string, number>[];
     await app.host.send("app.viewer", { type: "stats", fps: 24, kbps: 1800, inputMs: 45, width: 1280, height: 800, freezes: 2, freezeMs: 1300, dropped: 3 });
-    await app.waitUntil(() => seen().length === 1);
-    expect(seen()[0]).toMatchObject({ fps: 24, freezes: 2, freeze_ms: 1300, dropped: 3 });
+    await app.waitUntil(() => seen().length === 2);
+    expect(seen()[1]).toMatchObject({ fps: 24, freezes: 2, freeze_ms: 1300, dropped: 3 });
+    expect(seen()[0]!.before_ms).toBeGreaterThan(0);
     expect(seen()[0]!.first_ms).toBeGreaterThan(0);
     expect(seen()[0]!.open_ms).toBeGreaterThan(0);
     // The next second's stats are not sent again: once in five seconds is enough for a log line.
     await app.host.send("app.viewer", { type: "stats", fps: 25, kbps: 1800, inputMs: 45, width: 1280, height: 800, freezes: 2, freezeMs: 1300, dropped: 3 });
-    expect(seen()).toHaveLength(1);
+    expect(seen()).toHaveLength(2);
+  });
+
+  test("short views report first presentation and tap timings only on the current socket", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
+    const opening = () => app.host.posts().filter(p => p.name === "app.viewerSent")
+      .flatMap(p => (p.data as { messages: { type: string; attempt: number }[] }).messages).find(m => m.type === "open");
+    await app.waitUntil(() => !!opening());
+    const attempt = opening()!.attempt;
+    const timing = async (stage: string, ms: unknown, ticket = attempt) => {
+      await app.host.send("app.viewer", { type: "timing", attempt: ticket, stage, ms, pixels: "secret" });
+    };
+    await timing("ready", 0);
+    await app.host.send("app.viewer", { type: "connected", attempt, width: 640, height: 400, decodeMs: 4, receiveMs: 25 });
+    await timing("tap", 17);
+    await timing("change", 90, attempt - 1);
+    await timing("change", "secret");
+    await timing("change", 140);
+    await timing("redraw", 692);
+    const seen = () => sent(app).filter(m => (m as { type: string }).type === "seen") as Record<string, number>[];
+    await app.waitUntil(() => seen().length === 5);
+    expect(seen()[0]!.ready_ms).toBeGreaterThan(0);
+    expect(seen()[1]).toMatchObject({ decode_ms: 4, receive_ms: 25 });
+    expect(seen()[2]!.tap_ms).toBeGreaterThan(0);
+    expect(seen()[2]!.tap_wait_ms).toBe(17);
+    expect(seen()[3]).toEqual({ type: "seen", tap_change_ms: 140 });
+    expect(seen()[4]).toEqual({ type: "seen", tap_redraw_ms: 692 });
+    expect(JSON.stringify(seen())).not.toContain("secret");
   });
 
   test("a slow connection that lasts lights the dot and is said once in the header", async () => {

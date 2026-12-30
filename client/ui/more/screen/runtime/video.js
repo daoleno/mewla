@@ -44,6 +44,10 @@ export function createVideoPicture(doc, handlers) {
   const pendingIce = [];
   // Keys, clicks and paste from before the input channel opened, sent in order once it does.
   const pendingInput = [];
+  let pressedAt;
+  let sentTap = false;
+  let checkChange;
+  let expireChange;
 
   pc.ondatachannel = (event) => {
     const channel = event.channel;
@@ -93,18 +97,22 @@ export function createVideoPicture(doc, handlers) {
     video.style.height = `${height}px`;
     handlers.resized(width, height);
   }
+  video.addEventListener("loadeddata", () => {
+    if (!closed) handlers.timing?.("ready", 0);
+  }, { once: true });
   video.addEventListener("loadedmetadata", sized);
   video.addEventListener("resize", sized);
 
   // Every picture shown, for the frame rate and the input-to-picture timing.
-  const onFrame = () => {
+  const onFrame = (now, metadata) => {
     if (closed) return;
     sized();
-    handlers.frame();
-    video.requestVideoFrameCallback(onFrame);
+    handlers.frame(metadata);
+    if (checkChange?.(now, metadata)) checkChange = null;
+    video.requestVideoFrameCallback?.(onFrame);
   };
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
-  else video.addEventListener("timeupdate", () => { sized(); handlers.frame(); });
+  else video.addEventListener("timeupdate", () => onFrame(performance.now()));
 
   async function signal(message) {
     if (closed || !message) return;
@@ -141,6 +149,18 @@ export function createVideoPicture(doc, handlers) {
     new DataView(out.buffer).setUint32(0, ++seq >>> 0);
     out.set(bytes, 4);
     input.send(out);
+    if (bytes[0] === 5 && (bytes[1] & 1) && !sentTap) {
+      sentTap = true;
+      const sent = performance.now();
+      // Finish sending the release (including queued presses) before sampling.
+      queueMicrotask(() => {
+        if (closed || !handlers.timing) return;
+        handlers.timing("tap", sent - pressedAt);
+        if (video.readyState < 2) return;
+        checkChange = watchChange(doc, video, sent, handlers.timing);
+        expireChange = setTimeout(() => { checkChange = null; }, 3000);
+      });
+    }
   }
 
   function sendPointer(x, y, mask) {
@@ -152,6 +172,10 @@ export function createVideoPicture(doc, handlers) {
       view.setUint16(6, y);
       pointer.send(out);
       return;
+    }
+    if (mask & ~lastMask & 1) {
+      pressedAt ??= performance.now();
+      checkChange = null; // do not credit a later tap to the first
     }
     // A press carries this device's time: taps that a stalled link lets through at once still reach the computer as far
     // apart as the person made them, never as one double or triple click (12-01, the owner's phone on a Mac).
@@ -235,10 +259,54 @@ export function createVideoPicture(doc, handlers) {
     get height() { return height; },
     close() {
       closed = true;
+      clearTimeout(expireChange);
+      checkChange = null;
       try { pc.close(); } catch {}
       video.srcObject = null;
       video.remove();
     },
+  };
+}
+
+// Only for the first primary press. A frame callback alone counts repeats of
+// the old page. Compare the video (no local tap ring) to a tiny local sample.
+// Only elapsed times leave this closure. Never retain a sample across views.
+function watchChange(doc, video, sent, timing) {
+  const width = 48, height = 32;
+  let context;
+  function sample() {
+    try {
+      context.drawImage(video, 0, 0, width, height);
+      return context.getImageData(0, 0, width, height).data;
+    } catch { return null; }
+  }
+  try {
+    const canvas = doc.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    context = canvas.getContext("2d", { willReadFrequently: true });
+  } catch { return null; }
+  const before = sample();
+  if (!before) return null;
+  let changed = false;
+  return (now, metadata) => {
+    // Ignore frames already in the receiver when the press went out.
+    if (now < sent || now - sent > 3000 || metadata?.receiveTime < sent || metadata?.presentationTime < sent) return;
+    const after = sample();
+    if (!after) return;
+    let count = 0;
+    for (let i = 0; i < before.length; i += 4) {
+      if (Math.abs(after[i] - before[i]) + Math.abs(after[i + 1] - before[i + 1]) + Math.abs(after[i + 2] - before[i + 2]) >= 72) count++;
+    }
+    // Ignore codec noise. Distinguish feedback on a button from a larger redraw.
+    if (!changed && count >= 4) {
+      changed = true;
+      timing("change", now - sent);
+    }
+    if (count >= width * height / 8) {
+      timing("redraw", now - sent);
+      return true;
+    }
   };
 }
 

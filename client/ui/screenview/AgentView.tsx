@@ -124,6 +124,15 @@ function AgentView(props: { request: AgentViewRequest }) {
   effect(() => {
     if (drawn()) untracked(() => void go(1).then(({ finished }) => finished && !leaving() && agentViewUp.set(true)));
   });
+  // The WebView can be playing behind the still while layout catches up.
+  // Record the first reveal of this card, never a later switch or resume.
+  let revealed = false;
+  effect(() => {
+    const session = stage.session();
+    if (revealed || !drawn() || !ready() || leaving() || !live() || stage.current()?.id !== worker || session?.phase() !== "live") return;
+    revealed = true;
+    session.revealed(props.request.pressedAt);
+  });
   const undrawn = setTimeout(() => drawn.set(true), 200);
   cleanup(() => clearTimeout(undrawn));
   const close = async () => {

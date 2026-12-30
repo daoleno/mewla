@@ -37,7 +37,7 @@ export function parseAgentPoint(message: Record<string, unknown>): AgentPoint | 
 
 export type ScreenHostMessage =
   /** The socket is open: the computer's offer follows. */
-  | { type: "open" }
+  | { type: "open"; attempt: number }
   | { type: "signal"; signal: ScreenSignal }
   /** The view ends; `hold` keeps its last picture still until the next connection's first frame (the app went away and comes back). */
   | { type: "close"; hold?: boolean }
@@ -76,7 +76,8 @@ export type PasteWhy = "button" | "key" | "menu";
 export type ScreenViewerMessage =
   | { type: "ready" }
   | { type: "signal"; signal: ScreenSignal }
-  | { type: "connected"; width: number; height: number }
+  | { type: "connected"; width: number; height: number; attempt?: number; decodeMs?: number; receiveMs?: number }
+  | { type: "timing"; attempt: number; stage: "ready" | "tap" | "change" | "redraw"; ms: number }
   | { type: "disconnected"; clean: boolean }
   | { type: "zoom"; zoom: number }
   | { type: "haptic" }
@@ -110,7 +111,7 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "field", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
+const VIEWER_TYPES = new Set(["ready", "signal", "timing", "connected", "disconnected", "zoom", "haptic", "field", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
 /** A copied picture is the one long message. */
 const LONGEST = 1_000_000;
 const LONGEST_CLIPBOARD = 24_000_000;

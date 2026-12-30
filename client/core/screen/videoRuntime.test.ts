@@ -91,3 +91,53 @@ describe("press stamps", () => {
     expect(await run({})).toEqual([5, 5]);
   });
 });
+
+test("a queued primary press starts timing at send, ignoring repeats and frames already received", async () => {
+  (globalThis as Record<string, unknown>).RTCPeerConnection = FakePeer;
+  const { createVideoPicture } = await import("../../ui/more/screen/runtime/video.js");
+  let frame!: (now: number, metadata?: { receiveTime: number }) => void;
+  let changed = 0;
+  let reads = 0;
+  const video = {
+    ...fakeDoc.createElement(), readyState: 2,
+    requestVideoFrameCallback(callback: typeof frame) { frame = callback; },
+  };
+  const canvas = { getContext: () => ({
+    drawImage() {},
+    getImageData() {
+      reads++;
+      return { data: new Uint8ClampedArray(48 * 32 * 4).fill(100, 0, changed * 4) };
+    },
+  }) };
+  const times: [string, number][] = [];
+  const picture = createVideoPicture({ createElement: (tag: string) => tag === "video" ? video : canvas }, {
+    frame() {}, timing: (key: string, ms: number) => times.push([key, ms]),
+  });
+  const input = new FakeChannel("input");
+  FakePeer.last.ondatachannel?.({ channel: input });
+  picture.sendPointer(12, 36, 8); // wheel
+  picture.sendPointer(12, 36, 0);
+  picture.sendPointer(12, 36, 1);
+  picture.sendPointer(12, 36, 0);
+  expect(times).toEqual([]);
+  input.open();
+  await Promise.resolve();
+  const sent = performance.now();
+  expect(times.map(([key]) => key)).toEqual(["tap"]);
+  frame(sent + 5); // unchanged
+  changed = 5;
+  frame(sent + 10, { receiveTime: 0 }); // in flight before the press
+  expect(times).toHaveLength(1);
+  frame(sent + 40);
+  frame(sent + 55);
+  changed = 600;
+  frame(sent + 220);
+  const done = reads;
+  picture.sendPointer(12, 36, 1);
+  await Promise.resolve();
+  frame(sent + 300);
+  expect(reads).toBe(done);
+  expect(times.map(([key]) => key)).toEqual(["tap", "change", "redraw"]);
+  expect(times[2]![1] - times[1]![1]).toBeCloseTo(180, 3);
+  picture.close();
+});

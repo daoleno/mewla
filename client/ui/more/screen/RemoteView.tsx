@@ -179,6 +179,8 @@ export class RemoteSession {
     private readonly server: StoredServer,
     private readonly options: {
       watch?: boolean;
+      /** Time spent checking access before the viewer could connect. */
+      beforeMs?: number;
       /** The phone's view in points, when the computer may lay its screen out in that shape (its own screen, taken). */
       shape?: () => { width: number; height: number } | null;
       worker?: string;
@@ -220,13 +222,35 @@ export class RemoteSession {
       case "signal":
         this.connection?.signal(message.signal);
         return;
+      case "timing": {
+        if (message.attempt !== this.attempt || !Number.isFinite(message.ms) || message.ms < 0) return;
+        const elapsed = Math.max(1, Date.now() - this.openedAt);
+        const ms = Math.round(message.ms);
+        // Only these durations go back over this view's authenticated socket.
+        switch (message.stage) {
+          case "ready": this.connection?.control({ type: "seen", ready_ms: elapsed }); break;
+          case "tap": this.connection?.control({ type: "seen", tap_ms: elapsed, tap_wait_ms: ms }); break;
+          case "change": this.connection?.control({ type: "seen", tap_change_ms: ms }); break;
+          case "redraw": this.connection?.control({ type: "seen", tap_redraw_ms: ms }); break;
+        }
+        return;
+      }
       case "connected":
+        if (message.attempt !== undefined && message.attempt !== this.attempt) return;
         this.stopDeadline?.();
         this.stopDeadline = null;
         this.pictured = true;
         this.stopOverdue();
         this.still.set(false);
-        if (!this.firstMs) this.firstMs = Math.max(1, Math.round(Date.now() - this.openedAt));
+        if (!this.firstMs) {
+          this.firstMs = Math.max(1, Math.round(Date.now() - this.openedAt));
+          // A short view may end before even the first periodic stats report.
+          this.connection?.control({
+            type: "seen", before_ms: this.options.beforeMs, open_ms: this.socketMs, first_ms: this.firstMs,
+            decode_ms: Number.isFinite(message.decodeMs) ? message.decodeMs : undefined,
+            receive_ms: Number.isFinite(message.receiveMs) ? message.receiveMs : undefined,
+          });
+        }
         this.phase.set("live");
         return;
       case "stats":
@@ -332,6 +356,15 @@ export class RemoteSession {
     this.disconnect("left");
   }
 
+  /** Time before this connection, and to the app starting to uncover its video. */
+  revealed(pressedAt: number): void {
+    this.connection?.control({
+      type: "seen",
+      before_ms: Math.max(1, this.openedAt - pressedAt),
+      reveal_ms: Math.max(1, Date.now() - this.openedAt),
+    });
+  }
+
   connect(): void {
     // A picture showing (live, or kept still while away) stays until the new connection's first frame.
     const held = this.pictured;
@@ -377,7 +410,7 @@ export class RemoteSession {
         open: () => {
           if (attempt !== this.attempt) return;
           this.socketMs ||= Math.max(1, Date.now() - this.openedAt);
-          this.post([{ type: "open" }]);
+          this.post([{ type: "open", attempt }]);
           this.fitIfNeeded();
         },
         signal: (signal) => attempt === this.attempt && this.post([{ type: "signal", signal }]),

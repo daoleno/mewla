@@ -448,6 +448,28 @@ Tap the connection dot.
 - **The slowest stage is encode**: the computer is busy. A picture normally
   takes 2 to 10 ms to encode.
 
-At the computer, Mewla's log has one `screen: view ended` line per view with
-the route, frame rate and why it ended. For more, see
-[Troubleshooting](troubleshooting.md).
+The computer logs one `screen view ended` or `display view ended` line when
+a view closes. For a slow opening, compare times on each clock separately.
+
+- On the computer, `source` includes opening the capture. Then come `offer`,
+  `answer`, the first path selection (`picked`), ICE, the completed handshake
+  (`connected`) and the first video frame sent (`first_frame`).
+- From the app starting the connection, `phone_open` is the socket opening,
+  `phone_ready` is the player reporting its first frame available and
+  `phone_first` is the first live picture shown. Where the player provides
+  them, `first_decode` is decoder time and `first_rx_show` spans the last
+  packet received to submission for display. These durations can overlap.
+- `phone_before` is extra time before the connection, such as checking
+  screen access. For a chat card, add it to `phone_reveal` for the time
+  from pressing the card to the app starting to uncover the live video.
+  `phone_reveal` minus `phone_first` is the wait behind the still.
+- For the first primary press, `phone_tap` marks sending it after `tap_wait`
+  waiting for the input channel. The computer records receipt (`tap_in`),
+  the next source change (`tap_capture`) and its transmission (`tap_frame`).
+  From sending the press, `tap_change` times the first visible change and
+  `tap_redraw` a larger change across at least an eighth of the sampled area.
+  Motion can count too. Neither proves a page finished loading.
+
+The player compares a small sample locally for up to three seconds. Only
+elapsed times go back to the paired computer. Unobserved times say `none`.
+See [Troubleshooting](troubleshooting.md).
