@@ -56,6 +56,10 @@ func (d *agentDisplay) startGuardLocked() {
 				return
 			case <-t.C:
 			}
+			// A display taking a shape tells the places itself (ShapeAgentDisplay).
+			if !d.shapeMu.TryLock() {
+				continue
+			}
 			d.mu.Lock()
 			places := d.places
 			d.mu.Unlock()
@@ -67,6 +71,7 @@ func (d *agentDisplay) startGuardLocked() {
 			select {
 			case <-stop:
 				d.mu.Unlock()
+				d.shapeMu.Unlock()
 				return
 			default:
 			}
@@ -94,6 +99,7 @@ func (d *agentDisplay) startGuardLocked() {
 				// The next look sees the places where they are now.
 				moved(was, by)
 			}
+			d.shapeMu.Unlock()
 		}
 	}()
 }
