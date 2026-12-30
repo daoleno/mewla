@@ -2,6 +2,7 @@ import { cleanup, computed, effect, keyboardFrame, openUrl, platform, safeArea, 
 import { isMacApp } from "../mac/app";
 import { CAPSULE, capsuleCompactNameWidth, capsuleInset, capsuleNameIsLong, capsuleNameRoom, capsuleRailInset, capsuleTerminalInset, crampedOverKeyboard } from "../../core/shell/capsule";
 import { onPhoneLayout, rail, stackWidth } from "../shell/layout";
+import { sessionChat } from "../screenfloat/agentDisplays";
 import { Capsule, createCapsule } from "../shell/Capsule";
 import { CapsuleBack } from "../shell/NavPage";
 import { listSessionServices } from "../../core/sessions/services";
@@ -184,6 +185,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const timeline = createChatTimeline("session");
   // Derived, not computed: an update whose projection a slow phone cut off must not stop the thread (kit/derived.ts).
   const items = preparedRows(() => thread().conversation?.events ?? [], () => timeline(thread(), { onPendingAction: (id, action) => chat.actOnFailed(id, action), screens: true }), []);
+  // Its chat in front holds the card of its agent's screen, so that does not float over it as well.
+  effect(() => {
+    const on = props.active() && mode() === "chat" && items().length > 0;
+    untracked(() => { if (on) sessionChat.set(props.workerId); else if (sessionChat() === props.workerId) sessionChat.set(null); });
+  });
+  cleanup(() => { if (untracked(sessionChat) === props.workerId) sessionChat.set(null); });
   const durableHere = durableAnswered(items);
   const newestHere = threadNewest(items);
   const activity = computed(() => thread().conversation?.activity);

@@ -52,6 +52,7 @@ import { askSessionWork, sessionWorkOf } from "../computer/sessionWorks";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
+import { sessionChat } from "../screenfloat/agentDisplays";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
 import { workFiles } from "../work/state";
 import { settingsLinkRoutes } from "../../core/settings/settingsLink";
@@ -151,7 +152,7 @@ const floatPage = () => {
     owner: routeOwner(top, (id) => workFiles().find((item) => item.id === id)?.frontmatter.worker_session),
     screenPage: top?.name === "screen",
     phonePage: top?.name === "settings-phone",
-    thread: top?.name === "home" ? "brain" : top?.name === "session" ? top.workerId ?? null : null,
+    thread: top?.name === "home" ? "brain" : top?.name === "session" && top.workerId === sessionChat() ? top.workerId ?? null : null,
   };
 };
 

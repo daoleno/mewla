@@ -150,4 +150,21 @@ describe("an agent's screen in its own Session", () => {
     expect(app.count("id:agent-screen")).toBe(1);
     await app.waitUntil(() => !app.shows("id:screen-float"), { timeout: 5_000 });
   }, 25_000);
+
+  test("a Session without a chat (its terminal) keeps the floating window", async () => {
+    const shell = { ...worker, id: "%1", command: "zsh", provider: undefined, delegated: false };
+    const app = await open(APP, {
+      platform: "android", width: 390, height: 844, storage: paired,
+      host: phoneHost({ brain: { chat_thread_id: "t-now", host_worker }, worker_sessions: [shell], conversations: {} }, sockets),
+      network: {
+        ...expoTokenService,
+        [`GET ${BASE}/display`]: json({ displays: [{ ...live, work: undefined }], available: true, video: "webrtc", pictures: true, kept: [] }),
+        [`GET ${BASE}/screen?video=webrtc`]: json(linux),
+      },
+    });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/%251" });
+    await app.waitFor("Reader", { timeout: 10_000 });
+    await app.waitFor("id:screen-float", { timeout: 10_000 });
+  }, 25_000);
 });

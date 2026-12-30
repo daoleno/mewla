@@ -15,6 +15,9 @@ export const keptPictures = signal<readonly KeptPictures[]>([]);
 /** The computer gives small pictures of its agents' screens, which the chats show; an older one does not. */
 export const picturesGiven = signal(false);
 
+/** The Session whose chat is in front, with a card for its agent's screen: its terminal and a chat that can't be read have none. */
+export const sessionChat = signal<string | null>(null);
+
 /** What the computer's display list says, told to everything that shows an agent's screen. */
 export function heardDisplays(list: DisplayList): void {
   agentDisplays.set(list.available ? list.displays : []);
