@@ -540,6 +540,17 @@ func (b *macBackend) ShapeAgentDisplay(w, h int) (image.Rectangle, error) {
 			break
 		}
 	}
+	// Its windows move with it: their places are told before anything is laid out on the new shape. The guard did it
+	// up to half a second later, and a page already laid out at its new place was moved off the display (12-30).
+	d.mu.Lock()
+	moved, was := d.moved, d.placesAt
+	if d.vd == vd {
+		d.placesAt = bounds
+	}
+	d.mu.Unlock()
+	if moved != nil && !was.Empty() && was.Min != bounds.Min {
+		moved(was, bounds.Min.Sub(was.Min))
+	}
 	d.mu.Lock()
 	if d.vd != vd {
 		d.mu.Unlock()
