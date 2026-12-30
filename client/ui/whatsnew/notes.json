@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.52",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Select words in a message on your phone: Reply comes first in the menu, then Copy."
+      ]
+    },
+    {
       "version": "0.5.51",
       "date": "2026-12-31",
       "highlights": [],
