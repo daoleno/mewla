@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/shots/manifest.py scenes from client/ui/fixture/ShotScenes.test.tsx; read by its check.",
-  "nsh": "nsh 0.11.1 (9b9260c)",
+  "nsh": "nsh 0.12.0 (7b4d3a7)",
   "scenes": {
     "android-first-run-dark": "daafbba99d546e56",
     "android-first-run-light": "c1f6a51a3ee207b5",
@@ -22,9 +22,9 @@
     "android-phone-venues-light": "4e4ef9eebc538175",
     "android-phone-work-dark": "b400e47854466edd",
     "android-phone-work-light": "0634e29ab8ec5cc7",
-    "ios-phone-brain-dark": "e6558263ad30cdde",
-    "ios-phone-brain-light": "dcdc8b901fcca8bd",
-    "web-phone-brain-dark": "b892508839eabeeb",
-    "web-phone-brain-light": "9584a29942595e24"
+    "ios-phone-brain-dark": "f99d04e56c80c50a",
+    "ios-phone-brain-light": "767835feea517959",
+    "web-phone-brain-dark": "d1507cae7de8d587",
+    "web-phone-brain-light": "d3a952db05fa9fe0"
   }
 }

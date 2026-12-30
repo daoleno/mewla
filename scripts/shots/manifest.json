@@ -160,11 +160,11 @@
       "host": "Mewla web (NSH web runtime, phone idiom)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "ca5df813676b",
-      "taken": "2026-12-28",
-      "sha256": "5b471e2b8c93fb1231032bb2d89479f31687e1ad3d190e33cf0e06a9494d0d3b",
+      "commit": "82f0768cc1b5+dirty",
+      "taken": "2026-12-30",
+      "sha256": "64a899e17caab1b9959f3a04eed4ced256d76cf17847561d81cda83f4687a987",
       "render": "web-phone-brain-dark",
-      "render_print": "b892508839eabeeb"
+      "render_print": "d1507cae7de8d587"
     },
     "site/shots/gallery/iphone-light.webp": {
       "lane": "web-phone",
@@ -173,11 +173,11 @@
       "host": "Mewla web (NSH web runtime, phone idiom)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "ca5df813676b",
-      "taken": "2026-12-28",
-      "sha256": "621628a77cd0fcf84b1331ce273a39c19fba4c4da262a02333ff2e0e4138d2fd",
+      "commit": "82f0768cc1b5+dirty",
+      "taken": "2026-12-30",
+      "sha256": "afac30ad3dcceef5e387ba89da5a73a447ea309d525ae689a7c1efbce83701e9",
       "render": "web-phone-brain-light",
-      "render_print": "9584a29942595e24"
+      "render_print": "d3a952db05fa9fe0"
     },
     "site/shots/gallery/mac-dark.webp": {
       "lane": "mac-manual",

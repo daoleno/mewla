@@ -55,7 +55,7 @@ need 'Chrome on macOS'
 "$PHONE" dump | grep -qF "$code" && { echo "add-browser: the phone shows the browser's code" >&2; exit 1; }
 shot 2-asking
 
-"$PHONE" tap '^Browser code$' > /dev/null
+"$PHONE" tap '^add-browser-code$' > /dev/null
 adb shell input text "$code"
 shot 3-typed
 adb shell input keyevent KEYCODE_ENTER

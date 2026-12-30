@@ -65,8 +65,8 @@ export function Holdable(props: {
   onPress?: () => void;
   /** The words selected with a mouse, when a view around it holds the selection. */
   selected?: (piece: Box) => Promise<Picked | null>;
-  /** The system's menu on words selected here (a phone, after Select text); `picked` are those words now. */
-  selectionMenu?: (picked: () => string) => ViewProps["selectionMenu"];
+  /** The menu on words selected here (a phone, after Select text), in place of the system's; `picked` are those words now. */
+  contextMenu?: (picked: () => string) => ViewProps["contextMenu"];
 }) {
   const { layer } = props;
   const touch = !platform.desktop;
@@ -78,6 +78,8 @@ export function Holdable(props: {
   let picked = "";
   // Where the finger that opened the menu was, in the piece: Select text takes the block there.
   let pointed = { x: 0, y: 0 };
+  // Select all was picked on them: the whole piece is taken next.
+  let whole = false;
   const chosen = () => layer.selecting() === props.id();
   const blocks = createSelectBlocks(() => touch && chosen());
   const selects = () => !touch || chosen();
@@ -118,7 +120,9 @@ export function Holdable(props: {
   effect(() => {
     if (!touch || !chosen()) return;
     let live = true;
-    const timer = setTimeout(() => void blocks.take(node, pointed).then(() => {
+    const all = whole;
+    whole = false;
+    const timer = setTimeout(() => void (all ? Promise.resolve() : blocks.take(node, pointed)).then(() => {
       if (live) node?.selectAll();
     }), 30);
     cleanup(() => {
@@ -127,6 +131,12 @@ export function Holdable(props: {
       blocks.reset();
     });
   });
+  // While a block is taken the system's Select all has nothing more to take, and Android hides it: the app's own takes
+  // the whole piece, once the selection there is has gone (Android ends it with any item of the app's).
+  const menu = () => props.contextMenu?.(() => picked)?.map((item) => ("role" in item && item.role === "selectAll" ? { label: "Select all", onSelect: () => {
+    whole = true;
+    node?.clearSelection();
+  } } : item));
   const done = (picked: boolean) => {
     if (!mine) return;
     mine = false;
@@ -139,12 +149,15 @@ export function Holdable(props: {
       <HoldPress.Provider value={touch ? hold : null}>
         <View class={props.class} style={props.side === "end" && props.emoji?.on() ? { marginTop: 10 } : undefined}>
         <View ref={(view) => { node = view; }} testID="holdable" style={{ opacity: layer.lifted() === props.id() ? 0 : 1, transitionProperty: "opacity", transitionDuration: layer.flown() && layer.lifted() !== props.id() ? motion.dur.base : 0 }}
-          class={blocks.alone() ? "select-none" : ""} selectable={selects()} selectionMenu={touch && selects() ? props.selectionMenu?.(() => picked) : undefined}
-          onSelectionChange={selects() ? ({ text }) => {
+          class={blocks.alone() ? "select-none" : ""} selectable={selects()} contextMenu={touch && selects() ? menu() : undefined}
+          onSelectionChange={selects() ? (selection) => {
+            const { text } = selection;
             picked = text.trim();
             if (!touch) return;
-            if (!text) layer.select(null, untracked(props.id));
-            else if (untracked(blocks.alone)) setTimeout(blocks.widen, 0);
+            if (!text) {
+              layer.select(null, untracked(props.id));
+              if (whole) setTimeout(() => layer.select(untracked(props.id)), 0);
+            } else blocks.heard(selection);
           } : undefined}
           onPress={props.onPress} onLongPress={touch ? (chosen() ? () => {} : hold) : undefined} delayLongPress={HOLD_MS}
           onContextMenu={touch ? undefined : (e) => void at(e.pagePosition, "pointer")}
@@ -155,8 +168,8 @@ export function Holdable(props: {
           onTouchEnd={touch ? () => done(true) : undefined} onTouchCancel={touch ? () => done(false) : undefined}>
           <If when={layer.visited() === props.id()}><View testID="piece-visited" class={`absolute rounded-(--radius-menu) bg-foreground/[0.06] ${props.bare ? "-bottom-1.5 -left-2 -right-2 -top-1.5" : "bottom-0 left-0 right-0 top-0"}`} style={{ pointerEvents: "none" }} /></If>
           <HeldBlocks.Provider value={blocks}>{props.render(false)}</HeldBlocks.Provider>
-          {/* NSH's Android lists a selection's texts again only when one's words change: these do as the rest comes back. */}
-          <If when={platform.os === "android" && touch && chosen()}><Text class="absolute select-none opacity-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{blocks.alone() ? "." : ".."}</Text></If>
+          {/* What `blocks` asks the selection with. NSH's Android lists a selection's texts again only when one's words change: this one's do. */}
+          <If when={touch && chosen()}><Text class="absolute select-none opacity-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{blocks.mark()}</Text></If>
         </View>
         <If when={props.emoji}><EmojiBadge at={props.bare ? (props.headed?.() ? "heading" : "under") : props.side === "end" ? "bubble" : "card"} emoji={props.emoji!.on} onPress={(e) => void at(e.pagePosition, "badge")} /></If>
         </View>

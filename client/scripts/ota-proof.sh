@@ -254,7 +254,13 @@ class Feed(http.server.ThreadingHTTPServer):
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)
         self.server_port = self.server_address[1]
-handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+class Files(http.server.SimpleHTTPRequestHandler):
+    # Asked every time, as GitHub's feed is (its answer is a `no-cache` redirect). With only a Last-Modified an iPhone keeps
+    # the feed for a tenth of its age, and a start within those seconds takes its own copy: nothing here saw it look.
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+handler = functools.partial(Files, directory=sys.argv[1])
 Feed(("127.0.0.1", int(sys.argv[2])), handler).serve_forever()
 PY
   server=$!

@@ -37,7 +37,7 @@ mount(() => (
     <Button testID="read" onPress={() => read.set(words())}><Text>Read</Text></Button>
     <Text testID="read-words">{read()}</Text>
     <Holdable layer={layer} id={() => "piece"} side="start" bare rows={() => [{ id: "select", label: "Select text", icon: "text", onPress: () => layer.select("piece") }]}
-      selectionMenu={(picked) => {
+      contextMenu={(picked) => {
         words = picked;
         return [];
       }} render={() => <Piece />} />

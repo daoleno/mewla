@@ -226,23 +226,27 @@ function BubbleFade() {
   );
 }
 
-/** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
-const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc", reply: "arrowshape.turn.up.left" } as const;
-
 /** Mewla's own drawings for Android's menu (icons/menu, the cat of the app's icon): they stand among other apps' full-colour icons. */
 const MENU_ICONS = { comic: comicIcon, copy: copyIcon, reply: replyIcon } as const;
 
 /**
- * An item's icon in a phone's selection menu. OPPO and OnePlus draw one on every line behind the arrow, an app's own only
- * when its item is in the system's group for them, which the host sees to (MenuIcons.kt, longbridge/nsh#7865). A picture, not an SVG: NSH draws
- * an SVG in the one colour of the menu's words. An iPhone takes `symbol`. The desktops' menus stay words alone.
+ * An item's icon in an Android phone's selection menu: OPPO and OnePlus draw one on every line behind the arrow. A
+ * picture, not an SVG: NSH draws an SVG in the one colour of the menu's words. An iPhone's menu and the desktops' are
+ * words alone.
  */
-export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
-  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: MENU_ICONS[name] } : {};
+export function menuIcon(name: keyof typeof MENU_ICONS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon"> {
+  return os === "android" ? { icon: MENU_ICONS[name] } : {};
 }
 
 /**
- * The app's item of a message's selection menu, after the system's Copy, Select all and Share: the whole message
+ * The system's own Copy and Select all, which the app's items stand in place of (NSH 0.12). What else Android's menu
+ * had, Share and other apps' actions such as Translate, the host adds after them (TextActions.kt); an iPhone's never
+ * had more than these two for a text of ours.
+ */
+const SYSTEM_ITEMS: MenuItem[] = [{ role: "copy" }, { role: "selectAll" }];
+
+/**
+ * The app's item of a message's selection menu, after Copy and Select all: the whole message
  * on the clipboard as the Markdown it was written in (core/timeline/messageCopy), however little of it is selected or
  * shown. The system's Copy of a selection leaves a list's numbers out: they are drawn beside the text, not in it.
  */
@@ -266,6 +270,19 @@ export function messageMenu(body: () => string, handlers: MessageHandlers, pictu
     ...(make ? [{ label: comicLabel(), ...menuIcon("comic"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
     ...copyMessage(body),
   ];
+}
+
+/**
+ * The menu of a message whose text the system selects, a Session's: Copy, Select all, then `items`. On a Mac a right
+ * click on selected words keeps the system's menu whole (Look Up, Share, Speech), which the app cannot add to; the
+ * items are on one with nothing selected.
+ */
+export function selectionMenu(items: () => MenuItem[], desktop = platform.desktop) {
+  const picked = signal(false);
+  return {
+    items: (): MenuItem[] | undefined => (picked() ? undefined : [...SYSTEM_ITEMS, ...items()]),
+    selected: desktop ? ({ text }: { text: string }) => picked.set(Boolean(text.trim())) : undefined,
+  };
 }
 
 /** A long press is the text's (its selection), never a tap: on the bubble's edge it does nothing. */
@@ -323,6 +340,8 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   // What it carries comes first, each a thing of its own (SPEC §1.7): its pictures, then its files, then the words.
   const pictures = () => sentPictures(it().attachments);
   const files = () => it().attachments.filter((file) => !pictures().includes(file));
+  const items = () => messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path);
+  const menu = selectionMenu(items);
   const tap = () => !it().pending && props.handlers.onUserMessage?.(it());
   const openFile = (file: DisplayAttachment) => props.handlers.onFile?.(file.path);
   const openPicture = (file: DisplayAttachment) => props.handlers.openPicture?.(pictureKey(untracked(it).id, file.path));
@@ -384,9 +403,9 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
           </View></If>
       </View></If>
         <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}>
-          <If when={held} else={<View testID="user-message" selectable selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)} onPress={tap} onLongPress={holdIsNoTap}
+          <If when={held} else={<View testID="user-message" selectable contextMenu={menu.items()} onSelectionChange={menu.selected} onPress={tap} onLongPress={holdIsNoTap}
             class={`min-w-0 shrink bg-card ${type.bubble}`}>{words(false)}</View>}>
-            <Holdable layer={held!.layer} id={() => it().id} side="end" rows={held!.rows} emoji={held!.emoji} selectionMenu={held!.selectionMenu(messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path))}
+            <Holdable layer={held!.layer} id={() => it().id} side="end" rows={held!.rows} emoji={held!.emoji} contextMenu={held!.contextMenu(items())}
               onPress={tap} class="min-w-0 shrink" render={(lifted) => <View testID={lifted ? undefined : "user-message"} class={`bg-card ${type.bubble}`}>{words(lifted)}</View>} />
           </If>
         </View></If>
@@ -540,7 +559,7 @@ function holdOf(handlers: MessageHandlers, id: () => string, about: () => Messag
   const said = more.said ?? copy;
   /** The reply to a few words of it: the same piece, quoted by them. */
   const some = (picked: string): MessageReply => ({ ...untracked(about), words: pieceWords(picked), text: picked });
-  /** What a right click had for the whole message: a phone's is on Select text's menu (`selectionMenu`). */
+  /** What a right click had for the whole message: a phone's is on Select text's menu (`contextMenu`). */
   const whole = (picked: string): HoldRow[] => {
     const message = more.message;
     if (!message) return [];
@@ -557,15 +576,16 @@ function holdOf(handlers: MessageHandlers, id: () => string, about: () => Messag
     ...(pointer ? whole(picked) : [{ id: "select", label: "Select text", icon: "text" as const, onPress: () => layer.select(untracked(id)) }]),
   ];
   const emoji = { on: () => host.emojiOn(about(), keptEmoji(reactions(), about())), pick: (picked: string) => host.react(untracked(about), untracked(said), picked) };
-  /** On words selected with the system's handles: Reply to just those, then what its menu had. */
-  const selectionMenu = (rest: MenuItem[]) => (picked: () => string): MenuItem[] => [
+  /** On words selected with the system's handles: Reply to just those, then the system's two and what the message has. */
+  const contextMenu = (rest: MenuItem[]) => (picked: () => string): MenuItem[] => [
     { label: "Reply", ...menuIcon("reply"), onSelect: () => {
       const words = picked();
       if (words) host.reply(some(words), null);
     } },
+    ...SYSTEM_ITEMS,
     ...rest,
   ];
-  return { layer, rows, selectionMenu, get emoji() { return host.takesEmoji() ? emoji : undefined; } };
+  return { layer, rows, contextMenu, get emoji() { return host.takesEmoji() ? emoji : undefined; } };
 }
 
 /** One piece of a settled reply: held, it lifts on its own (chat/hold). */
@@ -580,7 +600,7 @@ function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | 
   // The copy on the layer is only looked at: it tells the thread nothing of where it stands.
   const still: MessageHandlers = Object.create(props.handlers, { headerPlaces: { value: undefined }, askViews: { value: undefined } });
   return (
-      <Holdable layer={held.layer} id={id} selected={props.selected} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={held.selectionMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
+      <Holdable layer={held.layer} id={id} selected={props.selected} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} contextMenu={held.contextMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
         render={(lifted) => <ReplyText item={props.item} body={() => props.piece().source} streaming={() => false} paced={() => false} on={() => true} linked={props.linked} lit={props.lit} handlers={lifted ? still : props.handlers} code={lifted ? props.plainCode : props.code} width={props.width} />} />
   );
 }
@@ -620,7 +640,7 @@ function HeldCard(props: { item: () => BrainWorkEventTimelineItem; handlers: Mes
   const line = () => model().kind === "line";
   return (
     <If when={held && !workCardAsks(props.item())} else={card()}>
-      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked, pointer) => held!.rows(picked, pointer).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} selectionMenu={held!.selectionMenu([])} render={card} />
+      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked, pointer) => held!.rows(picked, pointer).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} contextMenu={held!.contextMenu([])} render={card} />
     </If>
   );
 }
@@ -677,6 +697,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     if (!host) return null;
     return <AskCard code={code} host={host} views={views} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
   });
+  const menu = selectionMenu(() => messageMenu(() => reply().body ?? "", props.handlers));
   const replyCode = codeOf(props.handlers.askViews);
   // The lifted copy's: its ask cards are not the thread's to find.
   const plainCode = codeOf(undefined);
@@ -719,9 +740,9 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
       <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"} else={<If when={kind() === "agent-screen"}><AgentScreen item={screen} handlers={props.handlers} /></If>}><View class="px-4 py-1"><HeldCard item={work} handlers={props.handlers} /></View></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} sleeping={() => props.handlers.sleeping?.() ?? ""} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
-              with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
+              with the system's handles and a menu (`selectionMenu`; Copy message is all of it, as its Markdown).
               One selection runs across the whole reply. */}
-          <If when={pieces()} else={<View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
+          <If when={pieces()} else={<View testID="reply" selectable contextMenu={menu.items()} onSelectionChange={menu.selected} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <ReplyText item={reply} body={typed.body} streaming={typed.streaming} paced={typed.paced} on={() => kind() === "reply"} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} width={textWidth} />
           </View>}><View ref={(view) => { whole = view; }} testID="reply" selectable={platform.desktop} onSelectionChange={platform.desktop ? ({ text, bounds }) => { selected = { text: text.trim(), bounds }; } : undefined} onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
               <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} selected={selectedIn} />}</Each>

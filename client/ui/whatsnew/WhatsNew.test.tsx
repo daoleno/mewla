@@ -87,6 +87,7 @@ describe("What's New: when it shows", () => {
   test("after an update a quiet Brain home shows one sheet, newest first, at most three pages, and only once", async () => {
     const app = await open(APP, setup({ record: news(), computer: TOP }));
     await app.waitFor("id:whats-new-page-0", { timeout: 15_000 });
+    await app.wait(700); // the sheet slides in from below the screen
     // Three releases were missed: each one's headline, newest first.
     expect(app.shows("text:Diagrams in Chat")).toBe(true);
     expect(app.count("id:whats-new-dot-2")).toBe(1);
@@ -154,6 +155,7 @@ describe("What's New: when it shows", () => {
   test("on the web it is a card, and what the phone saw stays seen", async () => {
     const app = await open(APP, setup({ record: news(NEWEST_ONLY), computer: TOP, platform: "web" }));
     await app.waitFor("id:whats-new-page-0", { timeout: 15_000 });
+    await app.wait(700); // it rises from below the screen
     // No swipe on the web: arrows move the pages.
     await app.press("id:whats-new-next");
     await app.waitFor("id:whats-new-page-1");

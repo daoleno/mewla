@@ -33,9 +33,13 @@ describe("Select text on a held piece", () => {
     expect(await selected(PLAN, "buy pears")).toBe("• buy pears");
   });
 
-  test("then the rest of the piece comes back, for the ends to be drawn into", async () => {
-    // Holdable's mark for NSH's Android, which lists a selection's texts again when one's words change.
-    expect((await select(PLAN, "buy pears")).texts()).toContain("..");
+  test("the rest of the piece stays out until an end is drawn: NSH takes what comes back under all there is", async () => {
+    const app = await select(PLAN, "buy pears");
+    await beat();
+    // Holdable's mark (`mark`, hold/blocks): "." while the block is alone. The ends are drawn in flows/copy-word.sh.
+    expect(app.texts()).toContain(".");
+    await app.press("id:read");
+    expect(app.texts("id:read-words")).toEqual(["• buy pears"]);
   });
 
   test("a paragraph alone", async () => {

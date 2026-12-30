@@ -29,8 +29,12 @@ esac
 
 def raw(toolbar=False, header=16):
     pixels = bytearray(W * H * 4)
-    if toolbar:  # one row of the toolbar's colour, at y = 400
+    if toolbar:  # one row of the toolbar's colour, at y = 400, and below it the ink of its first two words, Reply and Copy
         pixels[400 * W * 4:401 * W * 4] = bytes((227, 226, 233, 255)) * W
+        for y in range(401, 440):
+            pixels[y * W * 4:(y + 1) * W * 4] = bytes((227, 226, 233, 255)) * W
+        for x in (*range(20, 60), *range(90, 130)):
+            pixels[(413 * W + x) * 4:(413 * W + x) * 4 + 4] = bytes((20, 20, 20, 255))
     return struct.pack("<II", W, H) + bytes(header - 8) + bytes(pixels)
 
 

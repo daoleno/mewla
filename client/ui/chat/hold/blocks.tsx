@@ -1,4 +1,4 @@
-import { cleanup, context, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, context, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { nearestBox } from "../../../core/chat/holdLayout";
 
 /** Whether text here is selected by the system (a mouse, Select text) or a hold is the piece's. */
@@ -8,15 +8,42 @@ interface Block {
   node: ViewRef | null;
 }
 
+/** What a selection says of itself (`onSelectionChange`). */
+interface Heard {
+  text: string;
+  dragging?: boolean;
+  pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
+}
+
+/** How often a dragged end is asked whether it moved, in ms. */
+const ASK_MS = 50;
+
 /**
  * The blocks of one held piece (owner 12-30): Select text takes the one the finger was on. NSH selects all of the
  * outermost selectable view and nothing less (no range, no point), so while that is made every other text of the piece
- * stands out of it (`alone`); once made they take part again, and the handles are drawn into them.
+ * stands out of it (`alone`), and takes part again as soon as one of its ends is drawn, which goes on into it.
+ *
+ * Not before: what NSH 0.12 made of `selectAll` stays all there is, whatever comes back under it, until an end moves. An
+ * end drawn away from the block moves no words, so nothing says so by itself; but a selection drawn anew says where its
+ * ends are when that is news. So while an end is held the piece's `mark` changes, and words heard again as they were, in
+ * the place they were, are an end that moved.
  */
 export function createSelectBlocks(choosing: () => boolean) {
   const drawn = new Set<Block>();
   const taken = signal<Block | null>(null);
   const alone = signal(false);
+  const asked = signal(0);
+  let last: Heard | null = null;
+  let asking: ReturnType<typeof setInterval> | null = null;
+  const rest = () => {
+    if (asking) clearInterval(asking);
+    asking = null;
+  };
+  /** An end of the selection was drawn: the rest of the piece takes part again. */
+  const widen = () => {
+    rest();
+    alone.set(false);
+  };
   return {
     /** Select text is on this piece: it draws its blocks as views of their own. */
     choosing,
@@ -36,9 +63,22 @@ export function createSelectBlocks(choosing: () => boolean) {
       taken.set(all[found] ?? null);
       alone.set(found >= 0);
     },
-    /** The selection is made: the rest of the piece takes part again. */
-    widen: () => alone.set(false),
+    /** Words of a view of their own, new with each question and when the rest comes back. */
+    mark: () => (alone() ? (asked() % 2 ? "," : ".") : ".."),
+    /** The selection said something, while there is one. */
+    heard: (now: Heard) => {
+      const was = last;
+      last = now;
+      if (!untracked(alone) || !was) return;
+      const [a, b] = [was.pageBounds, now.pageBounds];
+      const still = a && b && a.origin.x === b.origin.x && a.origin.y === b.origin.y && a.size.width === b.size.width && a.size.height === b.size.height;
+      if (now.text !== was.text || (now.dragging && was.dragging && still)) return void setTimeout(widen, 0);
+      if (!now.dragging) rest();
+      else asking ??= setInterval(() => asked.set(untracked(asked) + 1), ASK_MS);
+    },
     reset: () => {
+      rest();
+      last = null;
       alone.set(false);
       taken.set(null);
     },

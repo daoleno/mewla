@@ -8,7 +8,7 @@ import { WORK_HEADER } from "./workHeaders";
 
 export const HOLD_BLOCK = "hold-block";
 
-// NSH's text view's own numbers (0.11.1, text_view/view.rs): a heading's room above it is its margin, less the gap
+// NSH's text view's own numbers (0.12.0, text_view/view.rs): a heading's room above it is its margin, less the gap
 // between two blocks, and none as the first. Alone in its view it is the first, so the room is given back to it.
 const BODY = 15;
 const GAP = BODY * 0.75;
