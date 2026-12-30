@@ -584,7 +584,7 @@ function SessionScreen(props: { item: () => AgentScreenTimelineItem; handlers: M
   return (
     <If when={props.handlers.screens && screen()}>
       <View class="px-4 py-1"><View testID="session-screen" class="gap-2 rounded-(--radius-group) bg-card p-2">
-        <If when={words()}><Text testID="session-screen-says" class="px-2 pt-1 text-sub text-muted-foreground line-clamp-1">{words()}</Text></If>
+        <If when={words()}><View class="px-2 pt-1"><Text testID="session-screen-says" class="text-sub text-muted-foreground line-clamp-1">{words()}</Text></View></If>
         <ScreenPicture screen={screen} title={name} words={words} thread={props.handlers.screens!} />
       </View></View>
     </If>
