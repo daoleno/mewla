@@ -6,7 +6,7 @@ import { backDisplay, closeLeftPage, frontDisplay, haltDisplay, listDisplays, re
 import { hostLabel, pickStageAgent, stageAgents, type StageAgent } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { workers } from "../../session";
-import { heardDisplays } from "../../screenfloat/agentDisplays";
+import { agentDisplays, heardDisplays } from "../../screenfloat/agentDisplays";
 import { EmptyState, Notice, Spinner } from "../../kit/kit";
 import { Icon } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
@@ -65,8 +65,8 @@ export interface Stage {
  * The stage's state, for the page that shows it: `active` while the page shows agents' displays. `focus` is the
  * Worker asked for (a Work card, the float's Open).
  */
-export function createStage(opts: { server: () => StoredServer | null; active: () => boolean; focus?: string }): Stage {
-  const displays = signal<AgentDisplay[] | null>(null);
+export function createStage(opts: { server: () => StoredServer | null; active: () => boolean; focus?: string; /** Shows and leaves again and again (the full view over a chat): it begins with what is known, and the page keeps the view's shape a while after. */ over?: boolean }): Stage {
+  const displays = signal<AgentDisplay[] | null>(opts.over ? untracked(agentDisplays) : null);
   const reason = signal("");
   const issue = signal<DisplayIssue | null>(null);
   const checking = signal(false);
@@ -123,8 +123,9 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
     untracked(() => {
       if (id === serverId) return;
       chosen.set(serverId, picked());
+      const first = !serverId;
       serverId = id;
-      displays.set(null);
+      if (!first || !opts.over) displays.set(null);
       picked.set(chosen.get(id) ?? null);
       shown = null;
       issue.set(null);
@@ -199,7 +200,8 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   });
   cleanup(() => {
     gone = true;
-    untracked(session)?.disconnect("left");
+    if (opts.over) untracked(session)?.leave();
+    else untracked(session)?.disconnect("left");
   });
 
   const run = async (action: () => Promise<unknown>) => {
