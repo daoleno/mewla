@@ -74,6 +74,8 @@ import type { MessageReply } from "../../core/timeline/types";
 import type { Box } from "../../core/chat/holdLayout";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
 import { Holdable, TextSelects, type HoldHost, type Picked } from "./hold/Holdable";
+import { HeldBlocks, SelectBlock } from "./hold/blocks";
+import { HOLD_BLOCK, holdBlocks } from "../../core/timeline/holdBlocks";
 import { BubbleQuote } from "./hold/quote";
 
 
@@ -355,8 +357,16 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
     <>
       <If when={it().reply}><BubbleQuote reply={() => it().reply!} onPress={props.handlers.goToPiece && !lifted ? () => props.handlers.goToPiece?.(untracked(it).reply!) : undefined} /></If>
       <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
-        <Text testID="user-message-text" onPress={held ? undefined : tap} onLongPress={held ? undefined : holdIsNoTap} onLayout={lifted ? undefined : ({ bounds }) => textHeight.set(bounds.size.height)}
-          class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
+        <If when={HeldBlocks()?.choosing()} else={<Text testID="user-message-text" onPress={held ? undefined : tap} onLongPress={held ? undefined : holdIsNoTap} onLayout={lifted ? undefined : ({ bounds }) => textHeight.set(bounds.size.height)}
+          class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>}>
+          {/* Select text on it: each line a view of its own, to take the one the finger was on, at the height the one
+              text had (lines rounded one by one came out 2 pt taller and moved the thread). */}
+          <View testID="user-message-text" class="shrink-0" style={{ height: textHeight() || undefined }}>{(said() ?? "").split("\n").map((line) => (
+            <If when={line.trim()} else={<Text class={type.bubbleText}> </Text>}>
+              <SelectBlock><Text class={`${type.bubbleText} ${SELECTION}`}>{line}</Text></SelectBlock>
+            </If>
+          ))}</View>
+        </If>
         <If when={folded()}><BubbleFade /></If>
       </View>
       <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
@@ -504,6 +514,9 @@ function ReplyText(props: ReplyTextProps) {
   // While it types out, its settled blocks are parsed once and only the rest each frame (craft S08: a whole parse a
   // frame cost more the longer the reply grew).
   const streamParse = createStreamParser((text) => TextView.parse(text, { streaming: true }) as unknown as MarkDocument);
+  // Select text on the held piece: its blocks are drawn as views of their own, to take the one the finger was on.
+  const blocks = HeldBlocks();
+  const choosing = () => Boolean(blocks?.choosing());
   const marked = computed((): TextViewDocument | null => {
     if (!props.on()) return null;
     const found = terms();
@@ -511,27 +524,32 @@ function ReplyText(props: ReplyTextProps) {
     const typing = props.paced() && streaming;
     const body = props.body();
     const works = mayNameWork(body);
-    if (found.length === 0 && !typing && !works) return null;
+    const cut = choosing();
+    if (found.length === 0 && !typing && !works && !cut) return null;
     let document = typing ? streamParse(linked(body, typing)) : (TextView.parse(linked(body, typing), null) as unknown as MarkDocument);
     // While it streams, a header waits for its link's address to close: a cut id never shows as a Work.
     if (works) document = markWorkHeaders(document, streaming ? body : undefined);
     if (found.length > 0) document = markDocument(document, found, props.lit());
+    if (cut) document = holdBlocks(document);
     return document as unknown as TextViewDocument;
   });
-  return (
-    <TextView markdown={marked() ? null : linked(props.body(), props.streaming())} document={marked()}
-      options={{ streaming: props.streaming() }} selectable={selects()} class={`${type.message} ${SELECTION}`}
+  const drawn = (markdown: () => string | null, document: () => TextViewDocument | null, selectable: () => boolean): JSX.Element => (
+    <TextView markdown={markdown()} document={document()}
+      options={{ streaming: props.streaming() }} selectable={selectable()} class={`${type.message} ${SELECTION}`}
       renderCodeBlock={props.code}
       renderTableActions={(table) => <TableMark table={table} />}
       classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
       onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-      renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}
+      renderCustom={(node) => <If when={node.name === HOLD_BLOCK} else={<If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}>
+        <SelectBlock style={node.attributes?.room ? { marginTop: Number(node.attributes.room) } : undefined}>{drawn(() => null, () => ({ blocks: node.children ?? [] }), () => false)}</SelectBlock>
+      </If>}
       renderImage={(image) => {
         const key = pictureKey(props.item().id, image.src);
         return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={props.width} onOpen={() => props.handlers.openPicture?.(key)}
           onComic={props.handlers.onComic && comicPicture(image.src) ? () => props.handlers.onComic?.({ picture: image.src }) : undefined} />;
       }} />
   );
+  return drawn(() => (marked() ? null : linked(props.body(), props.streaming())), marked, () => selects() && !choosing());
 }
 
 /** The rows of a held piece's menu, and its emoji. */

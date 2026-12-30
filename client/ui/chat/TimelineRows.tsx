@@ -1,4 +1,5 @@
 import { Tap, TextSelects } from "./hold/Holdable";
+import { selectBlock } from "./hold/blocks";
 import { cleanup, computed, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { sidewaysScroller } from "../kit/sideways";
 import { bezier, motion } from "../../core/motion/tokens";
@@ -816,6 +817,9 @@ export const workCardAsks = (item: BrainWorkEventTimelineItem) => workCardModel(
 
 export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; screens?: ThreadScreens; handlers?: WorkCardHandlers }) {
   const selects = TextSelects();
+  // A result held: what Select text takes is its title or its line.
+  const heading = selectBlock();
+  const said = selectBlock();
   const model = () => workCardModel(props.item());
   const agent = () => props.handlers?.agentOf(model().sessionId) ?? null;
   // Its Sessions' lines, made once per change of the computer's Sessions or this Work and news only when they say
@@ -859,14 +863,14 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; screen
         </View>}><OneSessionWork model={model} line={() => lines()[0]} agent={agent} handlers={props.handlers} says={words} open={() => props.handlers?.onTitle(model().workId)} /></If>}><View testID="work-result" class="gap-3 rounded-(--radius-group) bg-card p-4">
           <Tap testID="work-result-open" label={`Open ${model().title}`} disabled={!props.item().onPress} onPress={open} class="-my-1 min-h-[52px] flex-row items-center gap-3 active:opacity-70">
             <WorkLogo agent={agent()} size={28} />
-            <View class="min-w-0 flex-1">
+            <View ref={heading.ref} testID={heading.testID()} class={`min-w-0 flex-1 ${heading.class()}`}>
               <Text class="text-body font-semibold line-clamp-1">{model().title}</Text>
               <Text class="text-caption text-muted-foreground line-clamp-1">{resultMeta(model(), agent()?.name)}</Text>
             </View>
             <View testID="work-unread" class="size-2 rounded-full bg-foreground" />
             <KitIcon name="chevron-right" size={18} tone="faint" />
           </Tap>
-          <If when={model().summary}><View selectable={selects()}><Text class={`text-sub ${SELECTION}`}>{model().summary}</Text></View></If>
+          <If when={model().summary}><View ref={said.ref} testID={said.testID()} class={said.class()} selectable={selects()}><Text class={`text-sub ${SELECTION}`}>{model().summary}</Text></View></If>
           <If when={model().actions.length}><ResultActions actions={model().actions} disabled={!props.handlers} onPress={(action) => props.handlers?.onAction(model(), action)} /></If>
         </View></If>}><Tap testID="work-line" label={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model(), lines())}
           class="min-h-[44px] flex-row items-center gap-2.5 active:opacity-70">

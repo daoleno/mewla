@@ -1,5 +1,6 @@
 import { cleanup, colorScheme, computed, effect, safeArea, Scroll, signal, Text, untracked, View, WebView, type JSX } from "nsh";
 import { Button, TextView } from "nsh/base";
+import { TextSelects } from "../chat/hold/blocks";
 import { drawMermaid, mermaidInlineLayout, mermaidSvgDocument, prepareMermaid, type MermaidDrawing, type MermaidMode, type MermaidPalette } from "../../core/mermaid/mermaid";
 import { Icon } from "../kit/Icon";
 import { GuardedDialog } from "../shell/AppSheet";
@@ -56,7 +57,8 @@ export function MermaidBlock(props: { code: string; streaming?: () => boolean; a
 
 /** A code block as Markdown draws one by default: what a file's preview shows. */
 export function plainCode(code: string, language = "mermaid"): JSX.Element {
-  return <TextView document={{ blocks: [{ type: "codeBlock", code, language }] }} selectable />;
+  const selects = TextSelects();
+  return <TextView document={{ blocks: [{ type: "codeBlock", code, language }] }} selectable={selects()} />;
 }
 
 function Diagram(props: { code: string; source: string; drawn: () => MermaidDrawing; room: () => number; palette: () => MermaidPalette }) {
