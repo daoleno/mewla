@@ -45,19 +45,18 @@ const Mark = (props: { text: string; size: number; style: object }) => (
   <Text allowFontScaling={false} class="absolute font-extrabold" style={{ fontSize: props.size, lineHeight: Math.round(props.size * 1.2), color: PAPER.ink, opacity: 0.045, ...props.style }}>{props.text}</Text>
 );
 
-/** A space at the edge of a text of its own is not drawn; this one is. */
-const held = (text: string) => text.replace(/^ | $/g, "\u00A0");
-
 /** One line, its stressed words marked as the design does it: a stroke under them, a marker over them, or their colour. */
 function Line(props: { line: () => CoverLine; design: () => Design; ink: () => string; accent: () => string }) {
   const type = (color: string) => ({ fontSize: props.line().size, lineHeight: lineHeight(props.line()), color, numberOfLines: 1, flexShrink: 0 });
+  /** The space beside the stressed words: a system drops one that ends a text of its own. */
+  const gap = (there: boolean) => (there ? Math.round(props.line().size * 0.27) : 0);
   const coloured = () => props.design() !== "tint" && props.design() !== "grid";
   const under = () => (props.design() === "tint" ? `linear-gradient(to bottom, transparent 64%, ${alpha(props.accent(), 0.32)} 64%, ${alpha(props.accent(), 0.32)} 92%, transparent 92%)` : props.design() === "grid" ? `linear-gradient(to bottom, transparent 12%, ${alpha(props.accent(), 0.28)} 12%, ${alpha(props.accent(), 0.28)} 90%, transparent 90%)` : undefined);
   return (
     <View class="flex-row">
-      <If when={props.line().before}><Text allowFontScaling={false} class="font-bold" style={type(props.ink())}>{held(props.line().before)}</Text></If>
-      <If when={props.line().stress}><View style={{ backgroundImage: under(), flexShrink: 0 }}><Text allowFontScaling={false} class="font-extrabold" style={type(coloured() ? props.accent() : props.ink())}>{props.line().stress}</Text></View></If>
-      <If when={props.line().after}><Text allowFontScaling={false} class="font-bold" style={type(props.ink())}>{held(props.line().after)}</Text></If>
+      <If when={props.line().before}><Text allowFontScaling={false} class="font-bold" style={type(props.ink())}>{props.line().before.trimEnd()}</Text></If>
+      <If when={props.line().stress}><View style={{ backgroundImage: under(), flexShrink: 0, marginStart: gap(/\s$/.test(props.line().before)), marginEnd: gap(/^\s/.test(props.line().after)) }}><Text allowFontScaling={false} class="font-extrabold" style={type(coloured() ? props.accent() : props.ink())}>{props.line().stress}</Text></View></If>
+      <If when={props.line().after}><Text allowFontScaling={false} class="font-bold" style={type(props.ink())}>{props.line().after.trimStart()}</Text></If>
     </View>
   );
 }
