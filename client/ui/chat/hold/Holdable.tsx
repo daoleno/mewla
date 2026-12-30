@@ -4,6 +4,9 @@ import type { MessageReply, PieceReaction } from "../../../core/timeline/types";
 import { motion } from "../../../core/motion/tokens";
 import { animateLayout } from "../../kit/moves";
 import { touchAt, type HoldLayer, type HoldRow } from "./layer";
+import { createSelectBlocks, HeldBlocks, TextSelects } from "./blocks";
+
+export { TextSelects };
 
 /** What the page does with a held piece of its thread (Brain's live chat; every other thread has none, and holds nothing). */
 export interface HoldHost {
@@ -28,9 +31,6 @@ const HOLD_MS = 360;
 
 /** The long press a control inside a held piece passes on: the innermost view that takes presses gets the finger, so a Work's heading or a card's button would keep it. */
 const HoldPress = context<((e: PressEvent) => void) | null>(null);
-
-/** Whether text here is selected by the system (a mouse, Select text) or a hold is the piece's. */
-export const TextSelects = context<() => boolean>(() => true);
 
 /** A button inside a piece that can be held: a tap is its own, a hold the piece's. */
 export function Tap(props: { testID?: string; label?: string; disabled?: boolean; onPress?: () => void; class?: string; style?: ViewProps["style"]; ref?: (node: ViewRef | null) => void; children: JSX.Element }) {
@@ -76,7 +76,10 @@ export function Holdable(props: {
   let lifted = false;
   // The words selected here now.
   let picked = "";
+  // Where the finger that opened the menu was, in the piece: Select text takes the block there.
+  let pointed = { x: 0, y: 0 };
   const chosen = () => layer.selecting() === props.id();
+  const blocks = createSelectBlocks(() => touch && chosen());
   const selects = () => !touch || chosen();
   const request = (box: Box, press: { x: number; y: number }, by: "finger" | "pointer" | "badge", words: string, beyond: boolean) => ({
     id: untracked(props.id),
@@ -97,6 +100,7 @@ export function Holdable(props: {
     if (!frame || (by === "finger" && !mine && !lifted)) return;
     const across = by === "pointer" ? await props.selected?.(frame) : null;
     const words = by === "pointer" ? across?.text || picked : "";
+    pointed = { x: press.x - frame.x, y: press.y - frame.y };
     layer.open(request(frame, press, by === "finger" && lifted ? "badge" : by, words, Boolean(across?.beyond)));
   };
   const box = async (): Promise<Box | null> => {
@@ -110,11 +114,18 @@ export function Holdable(props: {
     lifted = false;
     void at(e.pagePosition, "finger");
   };
-  // Select text: the whole piece taken first, its ends to draw in; once nothing is selected the piece holds again.
+  // Select text: the block the finger was on taken first, its ends to draw; once nothing is selected the piece holds again.
   effect(() => {
     if (!touch || !chosen()) return;
-    const timer = setTimeout(() => node?.selectAll(), 30);
-    cleanup(() => clearTimeout(timer));
+    let live = true;
+    const timer = setTimeout(() => void blocks.take(node, pointed).then(() => {
+      if (live) node?.selectAll();
+    }), 30);
+    cleanup(() => {
+      live = false;
+      clearTimeout(timer);
+      blocks.reset();
+    });
   });
   const done = (picked: boolean) => {
     if (!mine) return;
@@ -128,10 +139,12 @@ export function Holdable(props: {
       <HoldPress.Provider value={touch ? hold : null}>
         <View class={props.class} style={props.side === "end" && props.emoji?.on() ? { marginTop: 10 } : undefined}>
         <View ref={(view) => { node = view; }} testID="holdable" style={{ opacity: layer.lifted() === props.id() ? 0 : 1, transitionProperty: "opacity", transitionDuration: layer.flown() && layer.lifted() !== props.id() ? motion.dur.base : 0 }}
-          selectable={selects()} selectionMenu={touch && selects() ? props.selectionMenu?.(() => picked) : undefined}
+          class={blocks.alone() ? "select-none" : ""} selectable={selects()} selectionMenu={touch && selects() ? props.selectionMenu?.(() => picked) : undefined}
           onSelectionChange={selects() ? ({ text }) => {
             picked = text.trim();
-            if (touch && !text) layer.select(null, untracked(props.id));
+            if (!touch) return;
+            if (!text) layer.select(null, untracked(props.id));
+            else if (untracked(blocks.alone)) setTimeout(blocks.widen, 0);
           } : undefined}
           onPress={props.onPress} onLongPress={touch ? (chosen() ? () => {} : hold) : undefined} delayLongPress={HOLD_MS}
           onContextMenu={touch ? undefined : (e) => void at(e.pagePosition, "pointer")}
@@ -141,7 +154,9 @@ export function Holdable(props: {
           onTouchMove={touch ? (e) => mine && layer.move(touchAt(e)) : undefined}
           onTouchEnd={touch ? () => done(true) : undefined} onTouchCancel={touch ? () => done(false) : undefined}>
           <If when={layer.visited() === props.id()}><View testID="piece-visited" class={`absolute rounded-(--radius-menu) bg-foreground/[0.06] ${props.bare ? "-bottom-1.5 -left-2 -right-2 -top-1.5" : "bottom-0 left-0 right-0 top-0"}`} style={{ pointerEvents: "none" }} /></If>
-          {props.render(false)}
+          <HeldBlocks.Provider value={blocks}>{props.render(false)}</HeldBlocks.Provider>
+          {/* NSH's Android lists a selection's texts again only when one's words change: these do as the rest comes back. */}
+          <If when={platform.os === "android" && touch && chosen()}><Text class="absolute select-none opacity-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{blocks.alone() ? "." : ".."}</Text></If>
         </View>
         <If when={props.emoji}><EmojiBadge at={props.bare ? (props.headed?.() ? "heading" : "under") : props.side === "end" ? "bubble" : "card"} emoji={props.emoji!.on} onPress={(e) => void at(e.pagePosition, "badge")} /></If>
         </View>

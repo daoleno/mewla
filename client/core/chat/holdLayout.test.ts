@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HOLD, holdItemAt, menuHeight, placeAtPointer, placeHold, placeMore, type Box } from "./holdLayout";
+import { HOLD, holdItemAt, menuHeight, placeAtPointer, placeHold, placeMore, type Box, nearestBox } from "./holdLayout";
 
 const screens = [[390, 844], [340, 640], [320, 568], [932, 430], [820, 1180]] as const;
 const meet = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -63,5 +63,22 @@ describe("the held piece, its emoji and its menu", () => {
     expect(down.from).toBe("below");
     expect(down.box.y).toBeGreaterThanOrEqual(high.piece.y + high.piece.height);
     expect(down.box.y + down.box.height).toBeLessThanOrEqual(room.bottom);
+  });
+});
+
+describe("the block Select text takes", () => {
+  const boxes = [{ x: 0, y: 0, width: 300, height: 40 }, null, { x: 24, y: 52, width: 276, height: 20 }, { x: 0, y: 72, width: 0, height: 0 }, { x: 24, y: 80, width: 276, height: 20 }];
+
+  test("is the one the finger is on", () => {
+    expect(nearestBox(boxes, { x: 100, y: 10 })).toBe(0);
+    expect(nearestBox(boxes, { x: 100, y: 90 })).toBe(4);
+  });
+
+  test("else the nearest, a line above or below counting before one beside", () => {
+    // Between two, in a list's indent, under the last.
+    expect(nearestBox(boxes, { x: 100, y: 49 })).toBe(2);
+    expect(nearestBox(boxes, { x: 2, y: 60 })).toBe(2);
+    expect(nearestBox(boxes, { x: 100, y: 400 })).toBe(4);
+    expect(nearestBox([], { x: 0, y: 0 })).toBe(-1);
   });
 });

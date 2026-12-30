@@ -98,3 +98,18 @@ export function holdItemAt(place: Pick<HoldPlace, "emoji" | "menu">, rows: numbe
   }
   return null;
 }
+
+/** The box a point is on, else the one nearest it, a line above or below counting before one beside; -1 for no box. */
+export function nearestBox(boxes: readonly (Box | null)[], at: { x: number; y: number }): number {
+  let found = -1;
+  let best: [number, number] = [Infinity, Infinity];
+  boxes.forEach((box, index) => {
+    if (!box || !box.width || !box.height) return;
+    const off: [number, number] = [Math.max(box.y - at.y, at.y - box.y - box.height, 0), Math.max(box.x - at.x, at.x - box.x - box.width, 0)];
+    if (off[0] < best[0] || (off[0] === best[0] && off[1] < best[1])) {
+      found = index;
+      best = off;
+    }
+  });
+  return found;
+}
