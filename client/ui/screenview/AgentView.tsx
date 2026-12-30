@@ -15,6 +15,8 @@ import { agentView, agentViewUp, type AgentViewRequest } from "./open";
 
 /** The bar: close, who and what, and ⋯. */
 const BAR = 56;
+/** From this width the still is shown whole rather than across: a phone's page across a desktop would be a poster. */
+const WIDE = 700;
 /** The card's picture is cut to this shape (chat/ScreenPicture.tsx). */
 const CARD_SHAPE = 16 / 10;
 /** The live picture may be laid out for this view a moment after it comes: the still waits for that, this long at most. */
@@ -39,7 +41,9 @@ function AgentView(props: { request: AgentViewRequest }) {
   const pull = createAnimatedValue(0);
   const leaving = signal(false);
   const top = () => safeArea().top + BAR;
-  const width = () => windowSize().width;
+  /** The still's width here: the view's, and on a wide window no more than shows it whole. */
+  const width = () => (windowSize().width < WIDE || !still ? windowSize().width : Math.min(windowSize().width, (windowSize().height - top()) * (still.width / still.height)));
+  const side = () => (windowSize().width - width()) / 2;
   const home = signal(from);
 
   /** The live picture is there, in this view's shape (or it will not be: what the stage says then is shown). */
@@ -102,7 +106,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   // The picture goes from the card's place to the top of the view, both as wide as they are: one scale, one move.
   const flat = computed(() => reduceMotion() || !home());
   const scale = () => (flat() ? 1 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.width / width(), 1] }));
-  const x = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.x, 0] }));
+  const x = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.x - side() * (home()!.width / width()), 0] }));
   const y = () => (flat() ? 0 : open.interpolate({ inputRange: [0, 1], outputRange: [home()!.y - top(), 0] }));
   const early = open.interpolate({ inputRange: [0, 0.45], outputRange: [0, 1], extrapolate: "clamp" });
   const late = open.interpolate({ inputRange: [0.35, 1], outputRange: [0, 1], extrapolate: "clamp" });
@@ -119,7 +123,7 @@ function AgentView(props: { request: AgentViewRequest }) {
             <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
           </View>
         </If>
-        <If when={still}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} over={() => live && ready()} zoom={!live} rest={early} onDrawn={() => drawn.set(true)} />}</If>
+        <If when={still}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live && ready()} zoom={!live} rest={early} onDrawn={() => drawn.set(true)} />}</If>
       </View>
       <View class="absolute left-0 right-0 top-0" style={{ opacity: late, transform: [{ translateY: pull }] }} {...drag.panHandlers}>
         <Bar stage={stage} title={title} live={live} worker={worker} onClose={() => void close()} />
@@ -138,13 +142,13 @@ function onAndroidBack(listener: () => boolean): void {
  * The card's picture, at the view's width and from its top, until the live one is there. Its first part has the card's
  * own shape, so the first frame is the card; what the card cut off comes as it grows.
  */
-function Cover(props: { src: string; shape: number; width: () => number; over: () => boolean; zoom: boolean; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
+function Cover(props: { src: string; shape: number; width: () => number; side: () => number; over: () => boolean; zoom: boolean; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
   const height = () => props.width() / props.shape;
   const cut = () => Math.min(height(), props.width() / CARD_SHAPE);
   const image = () => <Image src={props.src} fadeDuration={0} onLoad={props.onDrawn} accessibilityElementsHidden style={{ width: props.width(), height: height() }} />;
   return (
     <If when={!props.zoom} else={<View class="absolute inset-0"><ZoomImage testID="agent-view-last" src={props.src} name="The last picture" onFail={() => {}} /></View>}>
-      <View testID="agent-view-still" class="absolute inset-0" style={{ opacity: props.over() ? 0 : 1, pointerEvents: "none", transitionProperty: "opacity", transitionDuration: motion.dur.base }}>
+      <View testID="agent-view-still" class="absolute bottom-0 top-0" style={{ left: props.side(), width: props.width(), opacity: props.over() ? 0 : 1, pointerEvents: "none", transitionProperty: "opacity", transitionDuration: motion.dur.base }}>
         <If when={height() > cut() + 1}><View class="absolute left-0 top-0" style={{ opacity: props.rest }}>{image()}</View></If>
         <View class="absolute left-0 top-0 overflow-hidden" style={{ width: props.width(), height: cut() }}>{image()}</View>
       </View>
