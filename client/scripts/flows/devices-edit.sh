@@ -59,7 +59,7 @@ python3 -I -c 'import json,os,sys;print(json.dumps({"device_id":"lane-"+os.urand
 curl -s -A "$ua" -o "$dir/answer.json" -H 'content-type: application/json' --data-binary @"$dir/ask.json" "$base/enrollment/request" > /dev/null
 code=$(field code)
 need 'Firefox on Linux'
-"$PHONE" tap '^Browser code$' > /dev/null
+"$PHONE" tap '^add-browser-code$' > /dev/null
 adb shell input text "$code"
 adb shell input keyevent KEYCODE_ENTER
 for _ in $(seq 1 20); do
