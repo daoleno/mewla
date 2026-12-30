@@ -52,8 +52,8 @@ const (
 		`{"type":"object","additionalProperties":false,"required":["topic","headline","facts","url","talk","published"],"properties":{` +
 		`"topic":{"type":"integer"},"headline":{"type":"string"},"facts":{"type":"string"},"url":{"type":"string"},"talk":{"type":"string","description":"https address or empty"},"published":{"type":"string","description":"YYYY-MM-DD or empty"}}}}}}`
 	checkerSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
-		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first","shows","video"],"properties":{` +
-		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"},"shows":{"type":"array","items":{"type":"integer"}},"video":{"type":"integer","description":"its number, or 0"}}}}}}`
+		`{"type":"object","additionalProperties":false,"required":["find","holds","headline","facts","published","timeless","retold","first","among","shows","video"],"properties":{` +
+		`"find":{"type":"integer"},"holds":{"type":"boolean"},"headline":{"type":"string"},"facts":{"type":"string"},"published":{"type":"string","description":"YYYY-MM-DD or empty"},"timeless":{"type":"boolean"},"retold":{"type":"boolean"},"first":{"type":"string","description":"https address or empty"},"among":{"type":"boolean"},"shows":{"type":"array","items":{"type":"integer"}},"video":{"type":"integer","description":"its number, or 0"}}}}}}`
 	sourceSchema = `{"type":"object","additionalProperties":false,"required":["finds"],"properties":{"finds":{"type":"array","items":` +
 		`{"type":"object","additionalProperties":false,"required":["find","urls"],"properties":{"find":{"type":"integer"},"urls":{"type":"array","items":{"type":"string"}}}}}}}`
 )
@@ -92,6 +92,9 @@ type Find struct {
 	First  string `json:"first,omitempty"`
 	Via    string `json:"via,omitempty"`
 
+	// Among: its page tells of several things, this one of them. The picture
+	// such a page gives for itself may be of another.
+	Among bool `json:"among,omitempty"`
 	// Shows are the pictures of its page that show it, best first, by address,
 	// Film its video, whose still is Still.
 	Shows []string `json:"shows,omitempty"`
@@ -510,7 +513,8 @@ const foundTwice = "found twice"
 const lookTime = 15 * time.Second
 
 // picture gives a card what its page has to see: the picture the page gives for
-// itself, the others the check chose, none twice, and its video.
+// itself, unless that page tells of other things too, the others the check
+// chose, none twice, and its video.
 func (s *Store) picture(card *Card, find Find) {
 	var got []fetched
 	if find.looks != nil {
@@ -520,7 +524,7 @@ func (s *Store) picture(card *Card, find Find) {
 	if len(got) > 0 {
 		still, got = got[len(got)-1], got[:len(got)-1]
 	}
-	if own, ok := fitPicture(find.page.Picture, pictureLeast, pictureEdge); ok {
+	if own, ok := fitPicture(find.page.Picture, pictureLeast, pictureEdge); ok && !find.Among {
 		got = append([]fetched{own}, got...)
 	}
 	var prints []uint64
@@ -925,7 +929,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 			// A maker's help page has no day: that of the page that led there stands.
 			find.Published = told
 		}
-		find.Timeless, find.Retold, find.First = verdict.Timeless, verdict.Retold, ""
+		find.Timeless, find.Retold, find.First, find.Among = verdict.Timeless, verdict.Retold, "", verdict.Among
 		if first := strings.TrimSpace(verdict.First); verdict.Retold && first != "" && strings.Contains(find.page.Links, "<"+first+">") {
 			find.First = first
 		}
@@ -962,6 +966,7 @@ type verdict struct {
 	Timeless  bool   `json:"timeless"`
 	Retold    bool   `json:"retold"`
 	First     string `json:"first"`
+	Among     bool   `json:"among"`
 	Shows     []int  `json:"shows"`
 	Video     int    `json:"video"`
 }
