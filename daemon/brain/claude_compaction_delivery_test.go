@@ -167,6 +167,9 @@ func newCompactionDelivery(t *testing.T) *compactionDelivery {
 		d.items[index], d.claims[index] = item, claimed
 		d.prompts[index] = fmt.Sprintf("<pasted_content id=\"64a%d\">\n%s\n</pasted_content id=\"64a%d\">", index, payload, index)
 	}
+	// Claude queues what it is sent after it is sent: date the queued records
+	// from now, however long a loaded machine took over the claims above.
+	d.at = time.Now().UTC().Truncate(time.Millisecond)
 	d.append(
 		d.queued("enqueue", d.prompts[0], time.Second),
 		d.queued("enqueue", "Yes, water it.", 2*time.Second),
