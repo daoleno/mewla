@@ -73,7 +73,14 @@ const (
 	removeGrace    = 2 * time.Second
 	readerDrain    = 2 * time.Second
 	outputEventGap = 100 * time.Millisecond
-	defaultTerm    = "xterm-256color"
+	// inputTurnWait is how long an input waits behind another one: a little
+	// under what the daemon waits for its answer (10 s), so that one behind a
+	// program that stopped reading says so, instead of being typed long after
+	// its caller gave up.
+	inputTurnWait = 9 * time.Second
+	// writeEndGrace is for a write that ends together with the program ("exit").
+	writeEndGrace = time.Second
+	defaultTerm   = "xterm-256color"
 )
 
 var (
@@ -90,9 +97,9 @@ type session struct {
 	pid       int
 	host      *Server
 
-	inputMu sync.Mutex // held for a whole input script
-	writeMu sync.Mutex // one write to the PTY at a time
-	replies chan []byte
+	inputTurn chan struct{} // holds one token for a whole input script
+	writeMu   sync.Mutex    // one write to the PTY at a time
+	replies   chan []byte
 
 	mu           sync.Mutex
 	screen       screen
@@ -164,6 +171,7 @@ func startSession(host *Server, params CreateParams) (*session, error) {
 		proc:       proc,
 		pid:        proc.PID(),
 		host:       host,
+		inputTurn:  make(chan struct{}, 1),
 		replies:    make(chan []byte, 64),
 		screen:     term,
 		alive:      true,
@@ -331,11 +339,51 @@ func (s *session) isAlive() bool {
 	return s.alive
 }
 
+// writePTY types p into the program. It returns when the program has ended,
+// even if the write does not: a write to a full terminal nobody reads blocks,
+// and neither the program's end nor closing the terminal wakes it (Linux). The
+// host would then never stop, and no new one could start.
 func (s *session) writePTY(p []byte) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_, err := s.proc.Write(p)
-	return err
+	done := make(chan error, 1)
+	go func() {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+		_, err := s.proc.Write(p)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-s.exited:
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(writeEndGrace):
+		return errProgramEnded
+	}
+}
+
+var errProgramEnded = errors.New("the program ended without reading its input")
+
+// takeInputTurn waits for the input before this one to end. It gives up when
+// that one is stuck: waiting on would hold one of the connection's requests
+// for good, and the daemon has one connection for all its Sessions.
+func (s *session) takeInputTurn() error {
+	wait := s.host.opts.inputTurn
+	if wait <= 0 {
+		wait = inputTurnWait
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case s.inputTurn <- struct{}{}:
+		return nil
+	case <-s.exited:
+		return errorf(ErrCodeExited, "the program exited before the input's turn")
+	case <-timer.C:
+		return errorf(ErrCodeInputFailed, "the program is not reading its input")
+	}
 }
 
 // input runs an input script with no other input between its steps.
@@ -373,8 +421,10 @@ func (s *session) input(steps []InputStep) (bool, error) {
 		return false, errorf(ErrCodeBadRequest, "the input script carries %d bytes, over %d", total, maxInputBytes)
 	}
 
-	s.inputMu.Lock()
-	defer s.inputMu.Unlock()
+	if err := s.takeInputTurn(); err != nil {
+		return false, err
+	}
+	defer func() { <-s.inputTurn }()
 	started := false
 	for i, step := range steps {
 		if !s.isAlive() {

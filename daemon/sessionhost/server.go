@@ -46,6 +46,8 @@ type ServerOptions struct {
 	engine      *bool
 	allowPeer   func(uid uint32) bool
 	socketCheck time.Duration
+	// inputTurn stands in for inputTurnWait.
+	inputTurn time.Duration
 	// userUnits, placeInScope and placeTimeout stand in for the user manager
 	// when programs are placed (scope.go).
 	userUnits    func() bool
