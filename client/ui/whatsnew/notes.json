@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.50",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Select text in Brain's chat starts with the part under your finger, not the whole message."
+      ]
+    },
+    {
       "version": "0.5.49",
       "date": "2026-12-30",
       "highlights": [],

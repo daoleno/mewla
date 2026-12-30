@@ -164,7 +164,9 @@ the Work; the Worker keeps going.
 with emoji over it and **Reply**, **Copy** and **Select text** under it. **Reply**
 quotes that part above your message, and Brain reads which Work and which words you
 mean, also when its reply spoke of several. A tap on the quote in your sent message
-goes back to it. With words selected, **Reply** quotes just those.
+goes back to it. **Select text** starts with what your finger was on (a paragraph,
+a list line, a code block, a table); drag the handles to take more. With words
+selected, **Reply** quotes just those.
 
 An emoji is a light word to Brain. On a question it goes to Brain at once, with
 which question it is and whether that is still open. Brain judges what you mean and

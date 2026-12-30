@@ -1,5 +1,6 @@
 import { TextView } from "nsh/base";
 import { createReplyLinks } from "./chatFileLinks";
+import { TextSelects } from "./hold/blocks";
 import { openChatLink, type ChatFiles } from "./links";
 import { SELECTION } from "./TimelineRows";
 
@@ -17,8 +18,9 @@ export interface TextLinks {
  * opens in the browser, `chat/links.ts`).
  */
 export function LinkedText(props: { text: string; links: TextLinks; class?: string; testID?: string }) {
+  const selects = TextSelects();
   return (
-    <TextView testID={props.testID} markdown={props.links.linkify(props.text)} selectable class={`${props.class ?? ""} ${SELECTION}`}
+    <TextView testID={props.testID} markdown={props.links.linkify(props.text)} selectable={selects()} class={`${props.class ?? ""} ${SELECTION}`}
       onLinkPress={(event) => props.links.openLink(event.url)} />
   );
 }

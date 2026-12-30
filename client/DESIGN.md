@@ -58,7 +58,10 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   mouse a right click opens the same menu at the pointer and nothing lifts;
   over dragged words it is Reply and Copy of just those, one drag runs over the
   pieces of a reply, and Copy message and Make a comic are there as before.
-  Select text starts the system's selection in place, with Reply first in its menu. Reply: the
+  Select text starts the system's selection in place on the block the finger
+  was on (a paragraph, a list line, a heading, code, a table, a line of the
+  person's own message; the nearest for padding or a picture), with Reply first
+  in its menu; the handles draw it into the rest of the piece. Reply: the
   piece flies into the composer as its quote (Work's title, one line of words,
   ×) with the keyboard; the sent bubble carries it and a tap on it goes back to
   the piece, tinted for a moment. An emoji is a badge on the piece's corner; a
