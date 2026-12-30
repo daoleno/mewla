@@ -8,6 +8,8 @@ package browser
 import (
 	"context"
 	"errors"
+
+	"github.com/daoleno/mewla/daemon/agentstep"
 )
 
 var ErrUnavailable = errors.New("Browser runtime is unavailable")
@@ -25,6 +27,8 @@ type Request struct {
 	Action string `json:"action"`
 	// What, for "leave", is what the page is in a few words.
 	What string `json:"what,omitempty"`
+	// Step, for "begin", is what the call does on the page.
+	Step *agentstep.Step `json:"step,omitempty"`
 }
 
 type Response struct {

@@ -61,6 +61,7 @@ import (
 	"github.com/daoleno/mewla/daemon/screencast"
 	skillmgmt "github.com/daoleno/mewla/daemon/skills"
 	"github.com/daoleno/mewla/daemon/stats"
+	"github.com/daoleno/mewla/daemon/stills"
 	"github.com/daoleno/mewla/daemon/terminal"
 	"github.com/daoleno/mewla/daemon/trigger"
 	"github.com/daoleno/mewla/daemon/usage"
@@ -145,6 +146,7 @@ type Server struct {
 	sessionActionsOverride func(targetID string) []work.ConversationAction
 	browsers               *browser.Manager
 	displays               Displays
+	stills                 *stills.Book
 	screen                 *screen.Service
 	// viewers counts the open Screen and display views (a person watching or
 	// holding a screen): an update waits for them (Viewers).
@@ -696,6 +698,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/screen/viewer", s.handleScreenViewer)
 	mux.HandleFunc("/display", s.handleDisplay)
 	mux.HandleFunc("/display/viewer", s.handleDisplayViewer)
+	mux.HandleFunc("/display/picture", s.handleDisplayPicture)
 	mux.HandleFunc("/plugins/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
 		if s.connections == nil {
 			http.Error(w, "Plugins unavailable", http.StatusServiceUnavailable)

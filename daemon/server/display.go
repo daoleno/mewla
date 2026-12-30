@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/screencast"
+	"github.com/daoleno/mewla/daemon/stills"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
@@ -46,6 +48,70 @@ func (s *Server) SetScreenLoopbackOnly(on bool) { s.screenLoopbackOnly = on }
 // SetDisplays installs the agents' displays.
 func (s *Server) SetDisplays(service Displays) { s.displays = service }
 
+// SetStills installs the small pictures of agents' screens a chat shows.
+func (s *Server) SetStills(book *stills.Book) { s.stills = book }
+
+// stillWait is how long a request for the next live picture waits for one.
+const stillWait = 10 * time.Second
+
+// handleDisplayPicture answers one small picture of a Worker's screen, as the
+// card in a chat shows it (GET worker=): the next live one after the one
+// numbered after, waiting a while for it, else the last one kept; or, with
+// before (Unix milliseconds), the last one kept from before that time. 204:
+// the live picture has not changed; 404: there is none.
+func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authenticateRequest(w, r, "mewla-display"); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	q := r.URL.Query()
+	worker := q.Get("worker")
+	number := func(name string) (int64, bool) {
+		if q.Get(name) == "" {
+			return 0, true
+		}
+		n, err := strconv.ParseInt(q.Get(name), 10, 64)
+		return n, err == nil && n >= 0
+	}
+	after, okAfter := number("after")
+	before, okBefore := number("before")
+	if worker == "" || !okAfter || !okBefore {
+		http.Error(w, "Invalid picture request", http.StatusBadRequest)
+		return
+	}
+	if s.stills == nil {
+		http.Error(w, "No picture", http.StatusNotFound)
+		return
+	}
+	var still stills.Still
+	err := stills.ErrNone
+	if before == 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), stillWait)
+		defer cancel()
+		still, err = s.stills.Live(ctx, worker, uint64(after))
+		if err != nil && ctx.Err() != nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	if err != nil {
+		var until time.Time
+		if before > 0 {
+			until = time.UnixMilli(before)
+		}
+		if still, err = s.stills.Before(worker, until); err != nil {
+			http.Error(w, "No picture", http.StatusNotFound)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "jpeg": still.JPEG})
+}
+
 // handleDisplay lists the agents' displays (GET) and stops or resumes one, or
 // closes a page left for the person (POST).
 func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +130,14 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		list := s.displays.List()
 		if list == nil {
 			list = []vdisplay.Info{}
+		}
+		// step is what each agent does on its screen now; kept, whose screens have pictures (handleDisplayPicture).
+		kept := []stills.Span{}
+		if s.stills != nil {
+			for i := range list {
+				list[i].Step = s.stills.Step(list[i].ID)
+			}
+			kept = s.stills.Kept()
 		}
 		// reason says what is missing when agents cannot have a screen (or,
 		// on the agent screen, a browser on it) on this computer.
@@ -86,7 +160,7 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		}
 		// front: an agent's window can be brought onto this computer's own screen (a Mac's agent windows).
 		_, front := s.displays.(interface{ Front(worker string) error })
-		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc", "front": front})
+		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc", "front": front, "pictures": s.stills != nil, "kept": kept})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		var q struct {

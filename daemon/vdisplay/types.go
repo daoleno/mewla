@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentstep"
 	"github.com/daoleno/mewla/daemon/screencast"
 )
 
@@ -81,6 +82,8 @@ type Info struct {
 	// Front: the person brought the window onto the computer's own screen, in
 	// front (a Mac's agent window), until they put it back.
 	Front bool `json:"front,omitempty"`
+	// Step is what the agent does on it now, or did last (stills.Book).
+	Step *agentstep.Step `json:"step,omitempty"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:

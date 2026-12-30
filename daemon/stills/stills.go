@@ -1,0 +1,483 @@
+// Package stills keeps the small pictures of agents' screens a chat shows, and
+// what each agent does on its screen now. While someone looks, a Worker's
+// newest picture is made a few times a second (Live); after its tool calls one
+// is kept on disk (Ended), so a chat shows what the agent last saw once its
+// screen is gone, after a restart too (Kept).
+package stills
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/jpeg"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/agentstep"
+	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/lazyre"
+	"github.com/daoleno/mewla/daemon/vdisplay"
+	"golang.org/x/image/draw"
+)
+
+const (
+	// maxWidth and maxHeight bound a picture: a phone's card at its own pixels.
+	maxWidth, maxHeight = 720, 1600
+	quality             = 72
+	// between is the least time between two live pictures: about three a second.
+	between = 330 * time.Millisecond
+	// linger keeps a Worker's pictures coming between two asks for them.
+	linger = 5 * time.Second
+	// settle is how long after a tool call its picture is taken: the page has
+	// changed by then. keepGap is the least time between two kept ones.
+	settle  = 700 * time.Millisecond
+	keepGap = 4 * time.Second
+	// spaced is how far apart a Worker's older kept pictures are, for a chat
+	// that shows an earlier moment; the newest is always kept.
+	spaced = 30 * time.Second
+	// What is kept: this many pictures of a Worker, of this many Workers, this long.
+	maxOfWorker = 60
+	maxWorkers  = 200
+	maxAge      = 14 * 24 * time.Hour
+)
+
+var logger = applog.Component("stills")
+
+// ErrNone says there is no picture of the Worker's screen.
+var ErrNone = errors.New("no picture of this agent's screen")
+
+// Screens are the agents' screens pictures are made from.
+type Screens interface {
+	Glance(worker string) (*vdisplay.Viewer, error)
+	List() []vdisplay.Info
+}
+
+// Still is one small picture (JPEG) of a Worker's screen.
+type Still struct {
+	// Seq numbers live pictures: a later one's is higher, after a restart of
+	// the daemon too. A kept picture has none.
+	Seq           uint64
+	At            time.Time
+	Width, Height int
+	JPEG          []byte
+}
+
+// Span says from when to when a Worker's kept pictures are.
+type Span struct {
+	ID string `json:"id"`
+	// First and Last are Unix milliseconds.
+	First int64 `json:"first"`
+	Last  int64 `json:"last"`
+}
+
+// Book is the pictures and steps of every Worker on this computer.
+type Book struct {
+	dir     string
+	screens Screens
+	now     func() time.Time
+	settle  time.Duration
+
+	mu    sync.Mutex
+	seq   uint64
+	steps map[string]agentstep.Step
+	lives map[string]*live
+	// kept are the times (Unix milliseconds) of each Worker's kept pictures, oldest first.
+	kept map[string][]int64
+	due  map[string]*time.Timer
+}
+
+// live is one Worker's pictures while somebody asks for them.
+type live struct {
+	still   Still
+	changed chan struct{} // closed and replaced with each picture
+	ended   bool
+	waiting int
+	asked   time.Time
+}
+
+// New opens the book kept under dir, for the agents' screens.
+func New(dir string, screens Screens) *Book {
+	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}}
+	b.seq = uint64(b.now().UnixMilli())
+	b.load()
+	return b
+}
+
+// Began notes what a Worker does on its screen now.
+func (b *Book) Began(worker string, step agentstep.Step) {
+	b.mu.Lock()
+	if len(b.steps) > 4*maxWorkers {
+		clear(b.steps) // Workers long gone; one that works says its next step soon
+	}
+	b.steps[worker] = step
+	b.mu.Unlock()
+}
+
+// Step is what the Worker does on its screen, or did last.
+func (b *Book) Step(worker string) *agentstep.Step {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if step, ok := b.steps[worker]; ok {
+		return &step
+	}
+	return nil
+}
+
+// Ended keeps a picture of the Worker's screen once what its tool call changed
+// has settled. Calls close together share one.
+func (b *Book) Ended(worker string) {
+	if !named(worker) {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.due[worker] != nil {
+		return
+	}
+	wait := b.settle
+	if times := b.kept[worker]; len(times) > 0 {
+		wait = max(wait, time.UnixMilli(times[len(times)-1]).Add(keepGap).Sub(b.now()))
+	}
+	b.due[worker] = time.AfterFunc(min(wait, keepGap), func() {
+		b.mu.Lock()
+		delete(b.due, worker)
+		b.mu.Unlock()
+		if err := b.keep(worker); err != nil && !errors.Is(err, ErrNone) {
+			logger.Debug("no picture kept of an agent's screen", slog.String("worker_id", worker), applog.Err(err))
+		}
+	})
+}
+
+// Close ends what is under way.
+func (b *Book) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.due {
+		t.Stop()
+	}
+}
+
+// shown says whether a Worker's screen has something on it, and whether it is
+// a page left for the person: theirs, so no picture of it is kept.
+func (b *Book) shown(worker string) (shown, theirs bool) {
+	for _, info := range b.screens.List() {
+		if info.ID == worker {
+			return info.Browser > 0 || info.Apps > 0, info.Left || info.Handoff
+		}
+	}
+	return false, false
+}
+
+func (b *Book) keep(worker string) error {
+	shown, theirs := b.shown(worker)
+	if !shown || theirs {
+		return ErrNone
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	view, err := b.screens.Glance(worker)
+	if err != nil {
+		return err
+	}
+	defer view.Close()
+	picture, err := view.Next(ctx, 0)
+	if err != nil {
+		return err
+	}
+	still, err := encode(picture)
+	if err != nil {
+		return err
+	}
+	return b.write(worker, still)
+}
+
+func (b *Book) write(worker string, still Still) error {
+	dir := filepath.Join(b.dir, worker)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	at := b.now().UnixMilli()
+	if err := os.WriteFile(b.path(worker, at), still.JPEG, 0o600); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	times := append(b.kept[worker], at)
+	var drop []int64
+	// The one before this goes when it is close to the one before it.
+	if n := len(times); n >= 3 && times[n-2]-times[n-3] < spaced.Milliseconds() {
+		drop = append(drop, times[n-2])
+		times = slices.Delete(times, n-2, n-1)
+	}
+	if over := len(times) - maxOfWorker; over > 0 {
+		drop = append(drop, times[:over]...)
+		times = slices.Clone(times[over:])
+	}
+	b.kept[worker] = times
+	b.mu.Unlock()
+	for _, t := range drop {
+		_ = os.Remove(b.path(worker, t))
+	}
+	b.trim()
+	return nil
+}
+
+func (b *Book) path(worker string, at int64) string {
+	return filepath.Join(b.dir, worker, strconv.FormatInt(at, 10)+".jpg")
+}
+
+// load reads which pictures are kept.
+func (b *Book) load() {
+	workers, err := os.ReadDir(b.dir)
+	if err != nil {
+		return
+	}
+	for _, w := range workers {
+		if !w.IsDir() || !named(w.Name()) {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(b.dir, w.Name()))
+		var times []int64
+		for _, f := range files {
+			if at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".jpg"), 10, 64); err == nil {
+				times = append(times, at)
+			}
+		}
+		if len(times) > 0 {
+			slices.Sort(times)
+			b.kept[w.Name()] = times
+		}
+	}
+	b.trim()
+}
+
+// trim forgets the Workers whose last picture is too old, and the oldest past
+// maxWorkers.
+func (b *Book) trim() {
+	b.mu.Lock()
+	spans := b.spansLocked()
+	var gone []string
+	oldest := b.now().Add(-maxAge).UnixMilli()
+	for i, s := range spans {
+		if i >= maxWorkers || s.Last < oldest {
+			gone = append(gone, s.ID)
+			delete(b.kept, s.ID)
+		}
+	}
+	b.mu.Unlock()
+	for _, worker := range gone {
+		_ = os.RemoveAll(filepath.Join(b.dir, worker))
+	}
+}
+
+// Kept lists the Workers with kept pictures, the newest first.
+func (b *Book) Kept() []Span {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.spansLocked()
+}
+
+func (b *Book) spansLocked() []Span {
+	out := make([]Span, 0, len(b.kept))
+	for worker, times := range b.kept {
+		if len(times) > 0 {
+			out = append(out, Span{ID: worker, First: times[0], Last: times[len(times)-1]})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Last != out[j].Last {
+			return out[i].Last > out[j].Last
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// Before is the Worker's newest kept picture from before a time (zero: its
+// newest of all).
+func (b *Book) Before(worker string, before time.Time) (Still, error) {
+	if !named(worker) {
+		return Still{}, ErrNone
+	}
+	b.mu.Lock()
+	var at int64
+	for _, t := range b.kept[worker] {
+		if before.IsZero() || t < before.UnixMilli() {
+			at = t
+		}
+	}
+	b.mu.Unlock()
+	if at == 0 {
+		return Still{}, ErrNone
+	}
+	raw, err := os.ReadFile(b.path(worker, at))
+	if err != nil {
+		return Still{}, ErrNone
+	}
+	size, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return Still{}, ErrNone
+	}
+	return Still{At: time.UnixMilli(at), Width: size.Width, Height: size.Height, JPEG: raw}, nil
+}
+
+// Live is the Worker's newest picture after the one numbered after, waiting
+// for it: ErrNone when it has no screen now, ctx's error when nothing changed
+// until it ended.
+func (b *Book) Live(ctx context.Context, worker string, after uint64) (Still, error) {
+	b.mu.Lock()
+	l := b.lives[worker]
+	b.mu.Unlock()
+	if l == nil {
+		if shown, _ := b.shown(worker); !shown {
+			return Still{}, ErrNone
+		}
+		b.mu.Lock()
+		if l = b.lives[worker]; l == nil {
+			l = &live{changed: make(chan struct{}), asked: b.now()}
+			b.lives[worker] = l
+			go b.run(worker, l)
+		}
+		b.mu.Unlock()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	l.waiting++
+	defer func() {
+		l.waiting--
+		l.asked = b.now()
+	}()
+	for {
+		if l.still.Seq > after {
+			return l.still, nil
+		}
+		if l.ended {
+			return Still{}, ErrNone
+		}
+		changed := l.changed
+		b.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+		b.mu.Lock()
+		if ctx.Err() != nil && l.still.Seq <= after {
+			return Still{}, ctx.Err()
+		}
+	}
+}
+
+// run makes a Worker's pictures while they are asked for.
+func (b *Book) run(worker string, l *live) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer func() {
+		b.mu.Lock()
+		l.ended = true
+		close(l.changed)
+		if b.lives[worker] == l {
+			delete(b.lives, worker)
+		}
+		b.mu.Unlock()
+	}()
+	view, err := b.screens.Glance(worker)
+	if err != nil {
+		return
+	}
+	defer view.Close()
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				b.mu.Lock()
+				idle := l.waiting == 0 && b.now().Sub(l.asked) > linger
+				b.mu.Unlock()
+				if idle {
+					cancel()
+					return
+				}
+				// Nobody is told of a display that went while its picture stood still.
+				if shown, _ := b.shown(worker); !shown {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	var seen uint64
+	for {
+		started := time.Now()
+		picture, err := view.Next(ctx, seen)
+		if err != nil {
+			return
+		}
+		seen = picture.Seq
+		still, err := encode(picture)
+		if err != nil {
+			return
+		}
+		b.mu.Lock()
+		b.seq++
+		still.Seq, still.At = b.seq, b.now()
+		l.still = still
+		close(l.changed)
+		l.changed = make(chan struct{})
+		b.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(between - time.Since(started)):
+		}
+	}
+}
+
+// encode makes a picture small.
+func encode(p vdisplay.Picture) (Still, error) {
+	if p.Width <= 0 || p.Height <= 0 || len(p.Pix) < p.Stride*(p.Height-1)+p.Width*4 {
+		return Still{}, errors.New("the display has no picture")
+	}
+	src := image.NewRGBA(image.Rect(0, 0, p.Width, p.Height))
+	for y := range p.Height {
+		from, to := p.Pix[y*p.Stride:y*p.Stride+p.Width*4], src.Pix[y*src.Stride:]
+		for x := 0; x < len(from); x += 4 {
+			r, b := from[x+2], from[x]
+			if p.RGB {
+				r, b = b, r
+			}
+			to[x], to[x+1], to[x+2], to[x+3] = r, from[x+1], b, 255
+		}
+	}
+	w, h := fitted(p.Width, p.Height)
+	out := src
+	if w != p.Width || h != p.Height {
+		out = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: quality}); err != nil {
+		return Still{}, err
+	}
+	return Still{Width: w, Height: h, JPEG: buf.Bytes()}, nil
+}
+
+// fitted is a size within maxWidth x maxHeight, of the same shape, never larger.
+func fitted(w, h int) (int, int) {
+	scale := min(1, float64(maxWidth)/float64(w), float64(maxHeight)/float64(h))
+	return max(1, int(float64(w)*scale+0.5)), max(1, int(float64(h)*scale+0.5))
+}
+
+var workerName = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+
+// named says whether a Worker's ID is safe as a directory's name.
+func named(worker string) bool { return workerName.MatchString(worker) }

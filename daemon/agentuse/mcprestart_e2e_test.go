@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/agentstep"
 )
 
 // 12-07: a Worker's Apple account page vanished from Chrome while the Worker
@@ -176,8 +178,8 @@ type workerOpenGate struct {
 	ended  bool
 }
 
-func (g *workerOpenGate) Begin() error  { return nil }
-func (g *workerOpenGate) End() []string { return nil }
+func (g *workerOpenGate) Begin(*agentstep.Step) error { return nil }
+func (g *workerOpenGate) End() []string               { return nil }
 func (g *workerOpenGate) Leave(string) (string, error) {
 	return "", nil
 }

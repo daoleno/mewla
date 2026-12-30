@@ -1189,9 +1189,24 @@ func (a *AgentWindows) Close() {
 // display out for the view (the newest view that fits has it); on a page the
 // agent left for the person, their use of it wakes the agent once it settles.
 func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
+	return a.view(worker, false)
+}
+
+// Glance is the pictures of the Worker's window alone (Next and Close): what
+// the small picture in a chat is made from. It is no view of the person's: it
+// neither keeps the display on nor makes the window less idle.
+func (a *AgentWindows) Glance(worker string) (*vdisplay.Viewer, error) {
+	v, err := a.view(worker, true)
+	if err != nil {
+		return nil, err
+	}
+	return &vdisplay.Viewer{Next: v.Next, Close: v.Close}, nil
+}
+
+func (a *AgentWindows) view(worker string, glance bool) (*vdisplay.Viewer, error) {
 	a.mu.Lock()
 	owner := a.owners[worker]
-	if owner != nil {
+	if owner != nil && !glance {
 		owner.viewers++
 	}
 	a.mu.Unlock()
@@ -1199,6 +1214,9 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		return nil, errNoWindow
 	}
 	let := func() {
+		if glance {
+			return
+		}
 		a.mu.Lock()
 		owner.viewers--
 		owner.seen = a.now() // watching counts as using it: the idle time starts when the view closes
@@ -1221,7 +1239,7 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	var lockMu sync.Mutex
 	var locked, lockKnown bool
 	var hearLock func(bool)
-	if a.viewing != nil {
+	if a.viewing != nil && !glance {
 		a.viewing(ctx, &Observer{Locked: func(now bool) {
 			lockMu.Lock()
 			locked, lockKnown = now, true

@@ -32,6 +32,7 @@ import (
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/phone"
 	"github.com/daoleno/mewla/daemon/screen"
+	"github.com/daoleno/mewla/daemon/stills"
 	"github.com/daoleno/mewla/daemon/trigger"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 	"github.com/daoleno/mewla/daemon/watch"
@@ -107,6 +108,7 @@ type controlApp struct {
 	screen            *screen.Service
 	quickScreen       *quickScreen // Screen in Quick Chat on a Mac; nil elsewhere
 	displays          *vdisplay.Service
+	stills            *stills.Book         // the small pictures of agents' screens a chat shows
 	agentWindows      *screen.AgentWindows // a Mac's agents' browser windows on the agent display; nil elsewhere
 	feed              *personsFeed         // the person's daily cards; nil when it did not start
 	comics            *comicMaker          // comics of moments in Chat; nil when they did not start
