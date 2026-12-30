@@ -84,8 +84,7 @@ describe("File preview", () => {
     expect(granted).toHaveLength(1);
     expect(JSON.parse(String(granted[0]!.body))).toEqual({ worker_id: "w1", process_id: 42, started_at: 1_700_000_000, path: "/work/out/report.html", generation: "g1" });
     expect(granted[0]!.headers.authorization ?? granted[0]!.headers.Authorization).toMatch(/v1:/);
-    // A phone's browser cannot reach the in-app tunnel: no Open in browser there.
-    expect(app.shows("id:file-open-browser")).toBe(false);
+    expect(app.shows("id:file-open-browser")).toBe(true);
 
     await app.press("id:file-full-screen");
     await app.waitFor("id:file-html-full");
@@ -123,6 +122,41 @@ describe("File preview", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:file-html");
     expect(app.shows("id:file-page-outside")).toBe(false);
+    expect(app.openedUrls()).toEqual([]);
+  });
+
+  for (const platform of ["android", "ios"] as const) {
+    test(`on ${platform} a page also opens in the phone's browser, from the preview and from full screen, under a grant signed at the press`, async () => {
+      const c = preview(htmlMeta(), { network: { [`POST ${BASE}/session-page-grant`]: pageGrant() } });
+      const app = await open(HARNESS, { ...c.options, platform });
+      await app.waitFor("id:file-html");
+      const box = app.layout("id:file-open-browser")!;
+      expect(box.x + box.width).toBeLessThanOrEqual(app.layout("id:file-full-screen")!.x);
+      await app.press("id:file-open-browser");
+      await app.waitUntil(() => app.openedUrls().length === 1);
+      expect(app.openedUrls()).toEqual([`${BASE}/session-page/abc.def/report.html`]);
+      expect(app.requests().filter((r) => r.url === `${BASE}/session-page-grant`)).toHaveLength(2);
+
+      await app.press("id:file-full-screen");
+      await app.waitFor("id:file-html-full");
+      const open_ = app.layout("id:file-full-open-browser")!;
+      expect([open_.width, open_.height]).toEqual([44, 44]);
+      await app.press("id:file-full-open-browser");
+      await app.waitUntil(() => app.openedUrls().length === 2);
+      // The page stays as it was: the browser's is another view of it.
+      expect(app.shows("id:file-html-full")).toBe(true);
+    });
+  }
+
+  test("on a phone, a computer on Mewla Relay that no browser reaches says so, and opens nothing", async () => {
+    const LOOP = "http://127.0.0.1:9877";
+    const c = preview(htmlMeta(), { network: { [`POST ${LOOP}/session-page-grant`]: pageGrant(), "GET https://desk.link.test/*": { error: "invalid peer certificate" } }, handlers: { "link.start": () => ({ port: 9877, rttMs: 5 }), "link.stop": () => null } });
+    (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws", transportKind: "link", transportPin: "4".repeat(64), linkRouteId: "3".repeat(32), transportCandidates: [{ name: "main", kind: "link", url: "wss://desk.link.test/ws" }] };
+    const app = await open(HARNESS, { ...c.options, platform: "android" });
+    await app.waitFor("id:file-html");
+    await app.press("id:file-open-browser");
+    await app.waitFor("id:file-problem");
+    expect(app.texts().join(" ")).toContain("Your phone's browser could not reach this computer.");
     expect(app.openedUrls()).toEqual([]);
   });
 

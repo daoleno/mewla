@@ -85,6 +85,11 @@ export function verifiedRoutePin(server: StoredServer, frame: Record<string, unk
   return verifiedRoute(server, frame)?.pin ?? null;
 }
 
+/** The computer's addresses on Mewla Relay a `link_route` names, when the daemon key signed it; none otherwise. */
+export function verifiedRouteAddresses(server: StoredServer, frame: Record<string, unknown>): string[] {
+  return verifiedRoute(server, frame)?.candidates.map((candidate) => candidate.url) ?? [];
+}
+
 /** The route in a `link_route`, when the daemon key this app pinned signed it and it is not stale. */
 function verifiedRoute(server: StoredServer, frame: Record<string, unknown>): { routeId: string; pin: string; candidates: { name: string; url: string }[] } | null {
   const routeId = hex(frame.route_id, 32);

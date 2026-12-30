@@ -1,3 +1,4 @@
+import { browserOrigin } from "../link/browserAddress";
 import { serverURLNow } from "../link/pinnedTransport";
 import { signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
@@ -10,6 +11,8 @@ import type { SessionFileBinaryRequest, SessionFileMetadata } from "./sessionFil
  */
 export interface SessionPage {
   url: string;
+  /** Its path on the computer, the same at every address the computer answers on. */
+  path: string;
   expiresAtMS: number;
 }
 
@@ -66,7 +69,20 @@ export async function grantSessionPage(server: StoredServer, request: SessionFil
   const url = answer?.version === 1 && typeof answer.path === "string" ? sessionPageUrl(serverURLNow(server), answer.path) : null;
   const expiresAtMS = typeof answer?.expires_at_ms === "number" ? answer.expires_at_ms : 0;
   if (!url || expiresAtMS <= Date.now()) throw new Error("The computer returned an invalid page link. Refresh and try again.");
-  return { url, expiresAtMS };
+  return { url, path: answer!.path as string, expiresAtMS };
+}
+
+/**
+ * A fresh grant's URL for the system browser. On a phone it is one the browser reaches by itself: `url` there is on
+ * the app's own tunnel, which stops with the app (core/link/browserAddress.ts). Elsewhere the app keeps running, so
+ * the page's own URL does.
+ */
+export async function grantSessionPageForBrowser(server: StoredServer, request: SessionFileBinaryRequest, os: string): Promise<string> {
+  if (os !== "android" && os !== "ios") return (await grantSessionPage(server, request)).url;
+  const [page, origin] = await Promise.all([grantSessionPage(server, request), browserOrigin(server)]);
+  const url = sessionPageUrl(origin, page.path);
+  if (!url) throw new Error("The computer returned an invalid page link. Refresh and try again.");
+  return url;
 }
 
 function sessionPageGrantError(status: number): string {
