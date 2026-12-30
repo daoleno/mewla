@@ -5,6 +5,18 @@
       "date": "2026-12-30",
       "highlights": [
         {
+          "id": "0.5.48-screen-card",
+          "title": "Watch your agent in the chat",
+          "line": "What it does now, and its screen, live. Press the picture to look closer or step in.",
+          "media": {
+            "scene": "screen-card"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        },
+        {
           "id": "0.5.48-feed-on",
           "title": "The Feed is on by default",
           "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
@@ -21,18 +33,6 @@
       "version": "0.5.47",
       "date": "2026-12-30",
       "highlights": [
-        {
-          "id": "0.5.47-screen-card",
-          "title": "Watch your agent in the chat",
-          "line": "What it does now, and its screen, live. Press the picture to look closer or step in.",
-          "media": {
-            "scene": "screen-card"
-          },
-          "try": {
-            "kind": "open",
-            "target": "brain"
-          }
-        },
         {
           "id": "0.5.47-screen-phone-width",
           "title": "Agents' pages, at your phone's width",
