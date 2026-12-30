@@ -14,6 +14,7 @@ import (
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/res"
+	"github.com/jezek/xgb/xfixes"
 	"github.com/jezek/xgb/xproto"
 )
 
@@ -27,6 +28,8 @@ func init() { xgb.Logger = log.New(io.Discard, "", 0) }
 type mover struct {
 	conn *xgb.Conn
 	once sync.Once
+	// hides: the display can take its arrow off the screen (showArrow).
+	hides bool
 }
 
 // startMover connects to the display and starts moving windows; monitorOf says
@@ -44,6 +47,10 @@ func startMover(d *Display, monitorOf func(pid int) (image.Rectangle, bool)) *mo
 	}
 	_ = res.Init(conn) // without it a window's process is read from its own property
 	m := &mover{conn: conn}
+	if xfixes.Init(conn) == nil {
+		v, err := xfixes.QueryVersion(conn, 4, 0).Reply()
+		m.hides = err == nil && v.MajorVersion >= 4
+	}
 	root := xproto.Setup(conn).DefaultScreen(conn).Root
 	if err := xproto.ChangeWindowAttributesChecked(conn, root, xproto.CwEventMask, []uint32{xproto.EventMaskSubstructureNotify}).Check(); err != nil {
 		conn.Close()
@@ -102,6 +109,21 @@ func processOf(conn *xgb.Conn, win xproto.Window, pidAtom xproto.Atom) int {
 		return 0
 	}
 	return int(binary.LittleEndian.Uint32(prop.Value))
+}
+
+// showArrow puts the screen's own arrow back in the picture, or takes it off
+// (12-30: a finger's tap left it standing on the page). The display counts:
+// it is back once every hide has its show.
+func (m *mover) showArrow(on bool) {
+	if m == nil || !m.hides {
+		return
+	}
+	root := xproto.Setup(m.conn).DefaultScreen(m.conn).Root
+	if on {
+		xfixes.ShowCursor(m.conn, root)
+	} else {
+		xfixes.HideCursor(m.conn, root)
+	}
 }
 
 func (m *mover) stop() {

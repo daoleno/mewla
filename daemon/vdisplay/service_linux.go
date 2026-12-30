@@ -1013,6 +1013,15 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	w.mu.Unlock()
 	var once sync.Once
 	away := false // guarded by w.mu
+	// The page is this view's own: it is touched, or pointed at with the viewer's own mouse, and the screen's arrow
+	// is not in it. Guarded by w.fitMu.
+	bare := false
+	arrow := func(on bool) {
+		if bare == on {
+			bare = !on
+			w.screen.mover.showArrow(on)
+		}
+	}
 	changed, stopWatch := client.Watch()
 	observe := func(in Input) {
 		w.mu.Lock()
@@ -1045,6 +1054,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			w.fitMu.Lock()
 			defer w.fitMu.Unlock()
 			if width <= 0 {
+				arrow(true)
 				w.mu.Lock()
 				delete(w.fits, id)
 				mine := w.fitter == id
@@ -1066,7 +1076,9 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			}
 			w.fits[id] = viewFit{width: width, height: height, dpr: dpr, seq: w.nextFit}
 			w.mu.Unlock()
-			return s.reflow(w, width, height, dpr)
+			state := s.reflow(w, width, height, dpr)
+			arrow(!state.On)
+			return state
 		},
 		Notify: func(f func(Reflow)) {
 			w.mu.Lock()
@@ -1084,6 +1096,9 @@ func (s *Service) View(worker string) (*Viewer, error) {
 		Close: func() {
 			once.Do(func() {
 				stopWatch()
+				w.fitMu.Lock()
+				arrow(true)
+				w.fitMu.Unlock()
 				w.mu.Lock()
 				delete(w.fits, id)
 				mine := w.fitter == id
