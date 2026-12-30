@@ -174,7 +174,7 @@ describe("the cat on the message box", () => {
   });
 
   test("in a wide window the Feed has its own place in the bar at the foot, marked while it or a card shows, with a dot while something is unread; none while it is off", async () => {
-    const wide = async (params: object, width = 1280, platform: "web" | "macos" = "web") => {
+    const wide = async (params: Record<string, unknown>, width = 1280, platform: "web" | "macos" = "web") => {
       const app = await open("./FeedApp.tsx", { platform, width, height: 800, host: { ...phoneHost({}, { "app.feedAsked": () => null }), params } });
       await app.waitFor("id:mac-place-calendar", { timeout: 10_000 });
       await app.wait(500);

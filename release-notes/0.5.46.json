@@ -4,7 +4,7 @@
   "highlights": [
     {
       "id": "0.5.46-feed-on",
-      "title": "The Feed is on for you",
+      "title": "The Feed is on by default",
       "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
       "media": {
         "scene": "feed-cards"

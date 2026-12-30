@@ -63,8 +63,8 @@ type thing struct {
 }
 
 // takeResults makes a round of each result the feed has not taken yet. One it
-// can make nothing of goes to the chat, and with the feed off all that the
-// person has not looked at: no result is lost.
+// can make nothing of goes to the chat, and so does each while nobody opened the
+// feed; with the feed off all that the person has not looked at: no result is lost.
 func (m *Maker) takeResults(ctx context.Context, kept state, zone *time.Location) {
 	if m.Results == nil {
 		return
@@ -76,7 +76,7 @@ func (m *Maker) takeResults(ctx context.Context, kept state, zone *time.Location
 		if kept.took(result.From) {
 			continue
 		}
-		if !kept.Enabled || now.Sub(result.At) > resultGood {
+		if !kept.Enabled || kept.Unopened || now.Sub(result.At) > resultGood {
 			_ = m.toChat(result.From)
 			continue
 		}

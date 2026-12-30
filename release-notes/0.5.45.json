@@ -5,7 +5,7 @@
     {
       "id": "0.5.45-feed-pictures",
       "title": "Your Feed, in pictures",
-      "line": "Labs, Feed: two columns, more on a wide window. Tap a card to open it, hold it for more.",
+      "line": "Two columns, more on a wide window. Tap a card to open it, hold it for more.",
       "media": {
         "scene": "feed-cards"
       }

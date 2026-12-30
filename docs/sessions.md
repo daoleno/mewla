@@ -260,7 +260,8 @@ unread; on a keyboard, Ctrl J (⌘J on a Mac) opens it and goes back.
 It is on unless you turn it off in **Settings → General → Feed**; off, the cat is
 in the header again. **Until you have opened it, it makes one round at most**,
 and only once you have written to Brain on three days, so that there is something
-to go by. The next waits until you have looked. To have one before that, open it and
+to go by. The next waits until you have looked, and a Calendar task that brings its results
+here puts them in the chat until then. To have one before that, open it and
 press **Look now**: the first cards take about a minute and a half.
 
 - While something new is unread, the cat has fetched a newspaper and reads it,

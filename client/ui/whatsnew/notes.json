@@ -6,7 +6,7 @@
       "highlights": [
         {
           "id": "0.5.46-feed-on",
-          "title": "The Feed is on for you",
+          "title": "The Feed is on by default",
           "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
           "media": {
             "scene": "feed-cards"
@@ -26,7 +26,7 @@
         {
           "id": "0.5.45-feed-pictures",
           "title": "Your Feed, in pictures",
-          "line": "Labs, Feed: two columns, more on a wide window. Tap a card to open it, hold it for more.",
+          "line": "Two columns, more on a wide window. Tap a card to open it, hold it for more.",
           "media": {
             "scene": "feed-cards"
           }

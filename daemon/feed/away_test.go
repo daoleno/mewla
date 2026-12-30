@@ -137,6 +137,18 @@ func TestAnInstallLeftAloneForAMonth(t *testing.T) {
 			r.Now = func() time.Time { return now }
 			wrote := func() []time.Time { return c.wrote(now) }
 			calls := func() int { return r.read.calls + r.hold.calls + r.find.calls + r.check.calls + r.write.calls }
+			// A task of theirs that brings its result to the feed every day has it in the chat.
+			told := map[string]bool{}
+			r.Results = func(time.Time) []Result {
+				var out []Result
+				for day := noon.Add(-2 * time.Hour); day.Before(now); day = day.AddDate(0, 0, 1) {
+					if run := fmt.Sprint(day.Unix()); !told[run] {
+						out = append(out, Result{From: From{Item: "digest", Run: run, Title: "Digest"}, Text: "Kettle 4 is out", At: day})
+					}
+				}
+				return out
+			}
+			r.ToChat = func(from From) error { told[from.Run] = true; return nil }
 			if c.change != nil {
 				c.change(r)
 			}
@@ -146,7 +158,7 @@ func TestAnInstallLeftAloneForAMonth(t *testing.T) {
 			for ; now.Before(noon.AddDate(0, 0, 31)); now = now.Add(20 * time.Minute) {
 				if now.Hour() == 3 && now.Minute() == 0 {
 					again := *r
-					again.Maker = &Maker{Store: r.Store, Read: r.Read, Hold: r.Hold, Find: r.Find, Check: r.Check, Write: r.Write, Names: r.Names, Open: r.Open, Input: r.Input, Ready: r.Ready, Now: r.Now}
+					again.Maker = &Maker{Store: r.Store, Read: r.Read, Hold: r.Hold, Find: r.Find, Check: r.Check, Write: r.Write, Names: r.Names, Open: r.Open, Input: r.Input, Ready: r.Ready, Results: r.Results, ToChat: r.ToChat, Now: r.Now}
 					r = &again
 				}
 				if c.most > 0 && now.Hour() == 9 {
@@ -159,7 +171,12 @@ func TestAnInstallLeftAloneForAMonth(t *testing.T) {
 				t.Errorf("a month cost %d questions and brought %d rounds, not %d and %d", calls(), len(kept.Rounds), c.most, c.rounds)
 			}
 
+			if len(told) != 32 {
+				t.Errorf("%d of 32 results are in the chat", len(told))
+			}
+
 			// Opened, it is theirs: the next comes as for anybody.
+			r.Results = nil
 			r.Ready = nil
 			for _, a := range []*agent{r.read, r.write} {
 				a.err = nil
