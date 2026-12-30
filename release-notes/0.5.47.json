@@ -3,14 +3,6 @@
   "date": "2026-12-30",
   "highlights": [
     {
-      "id": "0.5.47-feed-on",
-      "title": "The Feed is on by default",
-      "line": "Tap the cat on the message box to open it. To turn it off: Settings, General, Feed.",
-      "media": {
-        "scene": "feed-cards"
-      }
-    },
-    {
       "id": "0.5.47-screen-phone-width",
       "title": "Agents' pages, at your phone's width",
       "line": "Open an agent's screen: its page reads like one in your phone's own browser.",
@@ -23,7 +15,5 @@
       }
     }
   ],
-  "fixes": [
-    "In a wide window the Feed has its own button at the lower left."
-  ]
+  "fixes": []
 }

@@ -1,12 +1,18 @@
 {
   "releases": [
     {
-      "version": "0.5.47",
+      "version": "0.5.48",
       "date": "2026-12-30",
       "highlights": [],
       "fixes": [
         "In a wide window the Feed has its own button at the lower left."
       ]
+    },
+    {
+      "version": "0.5.47",
+      "date": "2026-12-30",
+      "highlights": [],
+      "fixes": []
     },
     {
       "version": "0.5.46",
