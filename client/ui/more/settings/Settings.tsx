@@ -167,8 +167,8 @@ export function Settings(props: { nav: PageNav }) {
             /></If>
         </If>
         {/* The Feed: on for everybody since 12-30, so no trial of Labs any more; the computer holds the switch. */}
-        <If when={feed() !== null}><SwitchRow testID="settings-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
-          checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
+        <If when={feed() !== null}><SwitchRow testID="settings-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || feed()?.needs || undefined}
+          checked={feedOn() || Boolean(feed()?.needs)} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
         {/* What it spends stands beside its switch (owner 12-30). */}
         <If when={feed() !== null}><Row testID="settings-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={FEED_SPENDS}
           below={<If when={feed()?.cost}>{(cost) => <Text testID="settings-feed-spent" class={`mt-0.5 ${dense({ phone: "text-sub", window: "text-mac-sub" })} text-muted-foreground`}>{feedCostLine(cost())}</Text>}</If>} /></If>

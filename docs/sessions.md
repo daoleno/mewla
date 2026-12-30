@@ -345,7 +345,8 @@ press **Look now**: the first cards take about a minute and a half.
   one 6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards
   for $0.23 to $0.45. Three small ones, measured on 30 December, brought 3 to 5
   cards in under two minutes for $0.36 to $0.44.
-- Searching the web needs Claude Code on the computer. The other steps run on
+- Searching the web needs Claude Code on the computer. Without it there is no Feed yet,
+  no cat on the message box and no button; it comes by itself once Claude Code is there, unless you turned it off. The other steps run on
   Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
   **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and
   **Feed writing**.

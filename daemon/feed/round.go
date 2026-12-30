@@ -148,6 +148,8 @@ type Maker struct {
 	// Ready says why a round could not be finished, before anything is asked;
 	// nil is always ready.
 	Ready func() error
+	// Came is called when the feed is there after it was not (LookAround).
+	Came func()
 	// Names gathers what a topic is held against, for each reading anew: a
 	// project made since the last one is known.
 	Names func() Names

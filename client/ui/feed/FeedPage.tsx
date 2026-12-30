@@ -41,7 +41,7 @@ export const cardActions = (card: FeedCard): CardAction[] => [
 ];
 
 /**
- * The Feed (Labs): what the person's own agent found out in the world, as pictures in columns, the newest on top and each day under its
+ * The Feed: what the person's own agent found out in the world, as pictures in columns, the newest on top and each day under its
  * name. An ordinary page of the app, opened at its start by the cat on Brain's message box (ui/home/BoxCat.tsx). A press on a card opens
  * its own page (ui/feed/CardPage.tsx), a long one its few actions; back from it the stream stands where it stood.
  */
@@ -311,7 +311,7 @@ function Empty(props: { saved: boolean; again: () => void }) {
   );
 }
 
-const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" action="Open Labs" onAction={() => openPage({ name: "settings" })} />;
+const Off = () => <EmptyState testID="feed-off" icon="reader" title="Feed is off" detail={feed()?.needs || undefined} action="Open Settings" onAction={() => openPage({ name: "settings" })} />;
 
 /** The wishes shown at once, about four and a half, or as many as a low screen has room for: the rest scroll. */
 const SAID_HEIGHT = 244;

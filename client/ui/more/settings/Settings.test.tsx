@@ -635,6 +635,27 @@ describe("Groups and Phone use", () => {
     expect(app.shows("id:settings-feed-spent")).toBe(false);
   });
 
+  test("a Feed the computer cannot make yet stays switched on and says what is missing; it can be turned off", async () => {
+    let state: Record<string, unknown> = { enabled: false, needs: "The feed needs Claude Code on this computer: it looks on the web.", rounds: [] };
+    const posted: unknown[] = [];
+    const c = computer({ name: "settings" }, () => null, {
+      network: {
+        "GET http://desk.test:9877/auth-check": { status: 503 },
+        "GET http://desk.test:9877/feed": () => json(state),
+        "POST http://desk.test:9877/feed": (request: { body?: string }) => {
+          posted.push(JSON.parse(String(request.body)));
+          state = { enabled: false, rounds: [] };
+          return json({ ok: true, ...state });
+        },
+      },
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
+    await pressWhenEnabled(app, "id:settings-feed");
+    await app.waitUntil(() => !app.shows("text:The feed needs Claude Code on this computer: it looks on the web."));
+    expect(posted).toEqual([{ action: "set", enabled: false }]);
+  });
+
   test("the Feed’s row says what the last round and the last days cost", async () => {
     const c = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/feed": json({ enabled: true, rounds: [], cost: { last_usd: 0.468, days7_usd: 6.1, days30_usd: 12.3 } }) },

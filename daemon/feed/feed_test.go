@@ -604,8 +604,57 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 	r.Ready = func() error { return Plain("The feed needs Claude Code on this computer.") }
 	_ = r.Again()
 	r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
-	if view, _ := r.View(); view.Trouble != "The feed needs Claude Code on this computer." {
-		t.Errorf("%q", view.Trouble)
+	if view, _ := r.View(); view.Enabled || view.Needs != "The feed needs Claude Code on this computer." {
+		t.Errorf("%+v", view)
+	}
+}
+
+func TestTheFeedComesAndGoesWithWhatTheComputerHas(t *testing.T) {
+	r := newRig(t)
+	nobody := func() []time.Time { return nil }
+	var missing error = Plain("It needs Claude Code.")
+	told, came := 0, 0
+	r.Ready, r.Changed, r.Came = func() error { return missing }, func() { told++ }, func() { came++ }
+	if !r.Store.Enabled() {
+		t.Fatal("before it was looked at it is on")
+	}
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); r.Store.Enabled() || view.Enabled || view.Needs != "It needs Claude Code." || told != 1 {
+		t.Fatalf("without what it needs there is none: %+v, told %d", view, told)
+	}
+	if err := r.Again(); !errors.Is(err, ErrOff) {
+		t.Errorf("again: %v", err)
+	}
+	missing = nil
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); !view.Enabled || view.Needs != "" || came != 1 || told != 2 {
+		t.Fatalf("it comes by itself: %+v, came %d, told %d", view, came, told)
+	}
+	// With cards there is something to read: it stays, and asked it says why no new ones come.
+	if err := r.Store.Keep(r.make(t)); err != nil {
+		t.Fatal(err)
+	}
+	missing = Plain("It needs Claude Code.")
+	calls := r.read.calls
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); !view.Enabled || view.Trouble != "" || len(view.Rounds) != 1 {
+		t.Errorf("with cards it stays: %+v", view)
+	}
+	if err := r.Again(); err != nil {
+		t.Fatal(err)
+	}
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); view.Trouble != "It needs Claude Code." || r.read.calls != calls {
+		t.Errorf("asked: %q, read %d times more", view.Trouble, r.read.calls-calls)
+	}
+	// Turned off it stays off, whatever comes.
+	if err := r.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	missing = nil
+	r.look(t.Context(), nobody, time.UTC)
+	if view, _ := r.View(); view.Enabled || view.Needs != "" {
+		t.Errorf("their own off: %+v", view)
 	}
 }
 

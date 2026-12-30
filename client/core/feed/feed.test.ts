@@ -16,7 +16,7 @@ describe("the feed", () => {
     const now = readFeed({ enabled: true, trouble: 3, rounds: [{ id: "r1", made_at: "x", cards: [card("a"), card("b", { url: "" }), null] }, { id: "r2", cards: [] }, "no"], said: [{ at: "t", text: "Less sport" }, {}] });
     expect(now.rounds.map((round) => ids(round.cards))).toEqual([["a"]]);
     expect([now.trouble, now.said.length, now.making]).toEqual(["", 1, false]);
-    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", rounds: [], said: [], cost: null });
+    expect(readFeed(null)).toEqual({ enabled: false, making: false, empty: false, trouble: "", needs: "", rounds: [], said: [], cost: null });
   });
 
   test("what it cost is the last round's, the last 7 days' and the last 30's, with a plus when a step had no price", () => {
@@ -51,6 +51,10 @@ describe("the feed", () => {
     expect(told(feedRows(feed(rounds)))).toEqual(["a", "b", "c"]);
     expect(told(feedRows(feed(rounds), { waiting: new Set(["b"]) }))).toEqual(["a", "c"]);
     expect(told(feedRows(feed(rounds), { saved: true, waiting: new Set(["b"]) }))).toEqual(["b"]);
+  });
+
+  test("a feed the computer lacks something for is off, and says what", () => {
+    expect([readFeed({ enabled: false, needs: "It needs Claude Code." }), readFeed({ enabled: true, needs: "It needs Claude Code." })].map(({ enabled, needs }) => [enabled, needs])).toEqual([[false, "It needs Claude Code."], [true, ""]]);
   });
 
   test("what a look came to is said only when it came to nothing", () => {

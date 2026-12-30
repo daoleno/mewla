@@ -123,7 +123,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = readErr
 	}
-	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "making": view.Making, "empty": view.Empty, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
+	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "needs": view.Needs, "making": view.Making, "empty": view.Empty, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
 	if err != nil {
 		answer["error"] = err.Error()
 	}

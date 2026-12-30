@@ -16,9 +16,11 @@ type View struct {
 	// Making: a round is being made, or about to be. Trouble is why the last try failed.
 	Making bool `json:"making,omitempty"`
 	// Empty: the last one, just now, found nothing new.
-	Empty   bool        `json:"empty,omitempty"`
-	Trouble string      `json:"trouble,omitempty"`
-	Rounds  []RoundView `json:"rounds"`
+	Empty   bool   `json:"empty,omitempty"`
+	Trouble string `json:"trouble,omitempty"`
+	// Needs is what this computer lacks for a feed that is on; it is not Enabled until that is there.
+	Needs  string      `json:"needs,omitempty"`
+	Rounds []RoundView `json:"rounds"`
 	// Said is what the person said in the app, as it stands in feed.md.
 	Said []SaidView `json:"said,omitempty"`
 	// Cost is what the feed took; nil before the first round.
@@ -176,8 +178,11 @@ func inOrder(rounds []Round) []Round {
 // View is the feed now, as it is read. Off, it is only that.
 func (m *Maker) View() (View, error) {
 	kept, err := m.Store.now()
-	view := View{Enabled: kept.Enabled, Rounds: []RoundView{}}
-	if err != nil || !kept.Enabled {
+	view := View{Enabled: kept.on(), Rounds: []RoundView{}}
+	if err != nil || !kept.on() {
+		if kept.Enabled {
+			view.Needs = kept.Needs
+		}
 		return view, err
 	}
 	view.Making = m.Making() || kept.Asked && !kept.Alone

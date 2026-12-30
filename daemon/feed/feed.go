@@ -200,8 +200,11 @@ type state struct {
 	Enabled bool `json:"enabled"`
 	// Unopened: it is on by itself, and the person neither looked at it, asked for
 	// a round nor touched the switch (firstOne).
-	Unopened bool    `json:"unopened,omitempty"`
-	Rounds   []Round `json:"rounds,omitempty"`
+	Unopened bool `json:"unopened,omitempty"`
+	// Needs is what this computer lacks to make a round, in words for the person;
+	// empty: nothing (Maker.LookAround).
+	Needs  string  `json:"needs,omitempty"`
+	Rounds []Round `json:"rounds,omitempty"`
 	// Said and TakenBack are from before there was a feed.md (MoveSaid); with a
 	// Why it is what Brain had learned.
 	Said      []oldSaid `json:"said,omitempty"`
@@ -313,7 +316,14 @@ func (s *Store) now() (state, error) {
 // Enabled is the switch in Settings; on when nobody touched it.
 func (s *Store) Enabled() bool {
 	kept, err := s.now()
-	return err == nil && kept.Enabled
+	return err == nil && kept.on()
+}
+
+// on says whether there is a feed here: the person did not turn it off, and it
+// has cards or can make some. A cat that opens a page saying that it cannot is
+// worse than none; it comes by itself once the computer has what it needs.
+func (s state) on() bool {
+	return s.Enabled && (s.Needs == "" || slices.ContainsFunc(s.Rounds, func(round Round) bool { return len(round.Cards) > 0 }))
 }
 
 // SetEnabled turns the feed on or off, as the person says. On without a round, one is made at once.
@@ -336,6 +346,14 @@ func (s *Store) SetEnabled(on bool) error {
 type Plain string
 
 func (p Plain) Error() string { return string(p) }
+
+// inWords is an error as the person is told it.
+func inWords(err error) string {
+	if said := Plain(""); errors.As(err, &said) {
+		return said.Error()
+	}
+	return troubleElse.Error()
+}
 
 const troubleElse = Plain("The last round could not be finished.")
 
@@ -525,10 +543,7 @@ func (s *Store) forget(cards []Card) {
 }
 
 func (s *Store) failed(err error, at time.Time) error {
-	why := troubleElse.Error()
-	if plain := Plain(""); errors.As(err, &plain) {
-		why = plain.Error()
-	}
+	why := inWords(err)
 	return s.change(func(kept *state) error {
 		kept.FailedAt, kept.Trouble, kept.Asked = &at, why, false
 		kept.Failures++

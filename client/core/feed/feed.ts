@@ -48,8 +48,11 @@ export type FeedSaid = { at: string; text: string };
 /** What the feed took in dollars, at the prices the agents report: the last round, the last 7 days and the last 30. `more`: a step had no price. */
 export type FeedCost = { last: number; days7: number; days30: number; more: boolean };
 
-/** The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. */
-export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
+/**
+ * The feed as the computer has it, the newest round first. `empty`: the last look, just now, found nothing new. `needs`: it is switched
+ * on but not there (`enabled` is false) for want of something on the computer, and comes by itself once that is there.
+ */
+export type Feed = { enabled: boolean; making: boolean; empty: boolean; trouble: string; needs: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => Boolean(one) && typeof one === "object") : []);
@@ -104,6 +107,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
     making: answer?.making === true,
     empty: answer?.empty === true,
     trouble: str(answer?.trouble),
+    needs: answer?.enabled === true ? "" : str(answer?.needs),
     rounds: list(answer?.rounds).map((round) => ({
       id: str(round.id),
       madeAt: str(round.made_at),
