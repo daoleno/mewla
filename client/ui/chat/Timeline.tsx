@@ -340,8 +340,9 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
       <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
         <If when={HeldBlocks()?.choosing()} else={<Text testID="user-message-text" onPress={held ? undefined : tap} onLongPress={held ? undefined : holdIsNoTap} onLayout={lifted ? undefined : ({ bounds }) => textHeight.set(bounds.size.height)}
           class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>}>
-          {/* Select text on it: each line a view of its own, to take the one the finger was on. */}
-          <View testID="user-message-text" class="shrink-0">{(said() ?? "").split("\n").map((line) => (
+          {/* Select text on it: each line a view of its own, to take the one the finger was on, at the height the one
+              text had (lines rounded one by one came out 2 pt taller and moved the thread). */}
+          <View testID="user-message-text" class="shrink-0" style={{ height: textHeight() || undefined }}>{(said() ?? "").split("\n").map((line) => (
             <If when={line.trim()} else={<Text class={type.bubbleText}> </Text>}>
               <SelectBlock><Text class={`${type.bubbleText} ${SELECTION}`}>{line}</Text></SelectBlock>
             </If>
