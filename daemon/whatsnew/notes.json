@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.49",
+      "date": "2026-12-30",
+      "highlights": [],
+      "fixes": [
+        "Titles in the Feed stand there whole, on every card and at every text size."
+      ]
+    },
+    {
       "version": "0.5.48",
       "date": "2026-12-30",
       "highlights": [],

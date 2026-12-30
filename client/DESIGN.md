@@ -488,8 +488,10 @@ screen at rest, no setting and no words that explain.
   `List` measures its rows as they come in: two side by side stood 425 pt apart after a turn.)
   **While it looks** only the refresh icon in the page's head turns (`TurningIcon`; owner 12-30: a round takes minutes, so no line and
   no row says "looking"). The pull springs back at once. Nothing found, or it failed: one toast, which goes away.
-  **A card** (`ui/feed/Tile.tsx`; owner 12-30, beside Xiaohongshu's): its cover, and under it the title alone, two lines in regular
-  weight; no description, no site. The cover is a picture between 3:4 and 4:3, cut around what matters in it, which the computer saw in its pixels
+  **A card** (`ui/feed/Tile.tsx`; owner 12-30, beside Xiaohongshu's): its cover, and under it the title alone, in regular
+  weight; no description, no site. **A title is never cut** (owner 12-30): all of it stands there in the lines it takes, here, on its own page and
+  over a card's menu. Rounds write titles that need two; `textLines` counts the lines before anything is drawn, and where a system's font breaks one
+  otherwise the drawn title says so and the column makes room. The cover is a picture between 3:4 and 4:3, cut around what matters in it, which the computer saw in its pixels
   (`daemon/feed/look.go`, no model); a drawing or a chart on a plain ground stands whole on that ground, and a page of text or a bare mark is no
   cover. Video, saved and talked about are small marks in the cover's corner. Read before the page was opened, the title is a shade
   softer and nothing else changes. Asked for less like, it keeps its place and size, with Undo.
@@ -497,7 +499,7 @@ screen at rest, no setting and no words that explain.
   writes with the card, one word stressed, one emoji. Five designs (paper, tint, poster, ruled paper, one large word) in the
   colours of ten subjects; a subject has its favourites, and none is like one of the two before it. They look the same in light and dark, as a photograph does, in the
   system's own type: a Chinese display face is megabytes for a handful of words. Every line stays one line, the type as large as the
-  longest allows. A card from before rounds wrote hooks gets one out of its headline.
+  longest allows. A card from before rounds wrote hooks gets one out of its headline; a clause too long for a hook stands there whole, in up to six smaller lines, never with "…".
   **A press opens the card's page** (`ui/feed/CardPage.tsx`): the picture grows out of its place in the stream and goes back into it
   (`sharedElement`), all of them whole, to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
   Less in the header, what was said about it, and Brain's box at the foot. **A long press** (a right click) offers Save, Share, Open its

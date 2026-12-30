@@ -83,7 +83,7 @@ function broken(parts: string[], count: number): string[] {
 }
 
 /** A hook is about this long in all, and a line about so long at most, in ems. */
-const HOOK = { least: 7, most: 22, line: 6.6, lines: 4 } as const;
+const HOOK = { least: 7, most: 22, line: 6.6, lines: 4, full: 6 } as const;
 /** What the words of a headline say it is about, for a card whose round did not. */
 const TOLD: readonly [RegExp, string, string][] = [
   [/股|基金|币|市值|涨|跌|财报|利率|\b(stocks?|shares|market|fund|price|bitcoin|earnings)\b/i, "money", "📊"],
@@ -108,12 +108,8 @@ function fromHeadline(headline: string): FeedCover {
     const wide = ems(clause.trim());
     if (!parts.length) continue;
     if (lines.length && (length >= HOOK.least || length + wide > HOOK.most || lines.length + Math.ceil(wide / HOOK.line) > HOOK.lines)) break;
-    // Far too long for a hook: as much of it as makes one, to a whole word.
-    let end = 0;
-    for (let so = 0; end < parts.length && (so += ems(parts[end]!)) <= HOOK.most; end += 1);
-    const kept = parts.slice(0, Math.max(1, end));
-    lines.push(...broken(kept, Math.min(HOOK.lines, kept.filter((one) => one.trim()).length, Math.max(1, Math.ceil(ems(kept.join("")) / HOOK.line)))));
-    if (kept.length < parts.length) lines.push(`${lines.pop()!.replace(/[、,\s]+$/, "")}…`);
+    // One too long for a hook stands there whole all the same, in more lines and smaller type: nothing of it is cut.
+    lines.push(...broken(parts, Math.min(wide > HOOK.most ? HOOK.full : HOOK.lines, parts.filter((one) => one.trim()).length, Math.max(1, Math.ceil(wide / HOOK.line)))));
     length += wide;
   }
   const found = (says: RegExp) => lines.map((line) => says.exec(line)).find((one) => one)?.[1];

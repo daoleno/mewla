@@ -1,6 +1,6 @@
-import { Image, platform, Text, untracked, View } from "nsh";
+import { fontScale, Image, platform, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { facePosition, feedFace, WORDS, type FeedTile } from "../../core/feed/columns";
+import { facePosition, feedFace, MORE, moreWords, WORDS, type FeedTile } from "../../core/feed/columns";
 import { coverOf } from "../../core/feed/cover";
 import { filmLength, type FeedCard, type FeedRow } from "../../core/feed/feed";
 import { createPicture } from "../chat/ChatImage";
@@ -37,13 +37,25 @@ export function PlayMark(props: { seconds: number }) {
 }
 
 /**
- * A card in the stream: its cover, and its title in two lines; all of its words and its whole pictures stand on its page. The cover is
+ * A title, whole, however many lines it takes. It says how many those are: the columns counted them before anything was drawn, and
+ * make room where this system's font broke them otherwise. A card that takes the seat of another has a title of its own, heard anew.
+ */
+function Title(props: { id: () => string; text: () => string; line: number; class: () => string; style?: object; onLines: (id: string, lines: number) => void }) {
+  return (
+    <Each of={[props.id()]} key={(id) => id}>{(id) => (
+      <Text testID={`feed-title-${id()}`} class={props.class()} style={{ ...props.style, lineHeight: props.line }} onLayout={({ bounds }) => { if (bounds.size.height > 0) props.onLines(untracked(id), Math.max(1, Math.round(bounds.size.height / (props.line * untracked(fontScale))))); }}>{props.text()}</Text>
+    )}</Each>
+  );
+}
+
+/**
+ * A card in the stream: its cover, and its whole title; all of its words and its whole pictures stand on its page. The cover is
  * a picture cut around what matters in it, or without one the card's hook in large type (./Cover.tsx). That it is a video, is kept or
  * was talked about is a mark in the cover's corner. A press opens its page, a long one (a right click) its few actions.
  * The card clips nothing: the picture that goes back into it from its page would be cut at its edges.
  * Its size and place are the layout's (core/feed/columns.ts).
  */
-export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; actions: (card: FeedCard) => CardAction[]; onOpen: (card: FeedCard) => void; onMenu: (card: FeedCard) => void }) {
+export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; actions: (card: FeedCard) => CardAction[]; onOpen: (card: FeedCard) => void; onMenu: (card: FeedCard) => void; onLines: (id: string, lines: number) => void }) {
   const row = () => props.tile().row as CardRow;
   const card = () => row().card;
   const face = () => feedFace(card());
@@ -66,7 +78,7 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
           </If>
         </View>
         {/* As quiet as a title is under its picture; once read, a shade softer. */}
-        <Text class={`text-sub ${row().read ? "text-foreground/80" : "text-foreground"}`} style={{ marginTop: WORDS.title.over, marginHorizontal: WORDS.title.pad, lineHeight: WORDS.title.line, numberOfLines: props.tile().title }}>{card().headline}</Text>
+        <Title id={() => props.tile().id} text={() => card().headline} line={WORDS.title.line} onLines={props.onLines} class={() => `text-sub ${row().read ? "text-foreground/80" : "text-foreground"}`} style={{ marginTop: WORDS.title.over, marginHorizontal: WORDS.title.pad }} />
         <If when={props.talked() || card().saved || (card().film && face())}><View testID={`feed-marks-${card().id}`} class="absolute end-1.5 top-1.5 flex-row gap-1 rounded-full bg-black/45 px-1.5 py-1" style={{ pointerEvents: "none" }}>
           <If when={props.talked()}><Mark name="chat" size={13} color="seal-foreground" /></If>
           <If when={card().saved}><Mark name="bookmark-fill" size={13} color="seal-foreground" /></If>
@@ -78,11 +90,11 @@ export function CardTile(props: { tile: () => FeedTile; talked: () => boolean; a
 }
 
 /** What of a scheduled action's result has no card: to its page. */
-export function MoreTile(props: { tile: () => FeedTile }) {
+export function MoreTile(props: { tile: () => FeedTile; onLines: (id: string, lines: number) => void }) {
   const row = () => props.tile().row as Extract<FeedRow, { kind: "more" }>;
   return (
     <Button testID="feed-more" onPress={() => openCalendarItem(untracked(row).from.item, untracked(row).from.run)} style={PRESS} activeStyle={PRESSED} class="flex-1 flex-row items-center gap-1 rounded-md bg-card px-2.5 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
-      <Text class="min-w-0 flex-1 text-caption text-foreground line-clamp-2">{`${row().count} more in ${row().from.title}`}</Text>
+      <View class="min-w-0 flex-1"><Title id={() => props.tile().id} text={() => moreWords(row())} line={MORE.line} onLines={props.onLines} class={() => "text-caption text-foreground"} /></View>
       <Icon name="chevron-right" size={14} tone="faint" />
     </Button>
   );
