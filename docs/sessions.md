@@ -392,9 +392,8 @@ folder share it), up to the 5 MB a browser allows; one unused for six months
 is dropped, as are the longest unused once all of them pass 200 MB.
 `sessionStorage` and cookies last until the page is closed.
 
-Android's Back goes back inside the page first, then closes the file; on the
-iPhone and in Mewla for Mac swipe back does the same. The close button closes
-at once.
+Android's Back goes back inside the page first, then closes the file. On the
+iPhone swipe back closes the file. The close button closes at once.
 
 **Open in browser** opens the page in your browser, for 30 minutes. On a
 phone that is your computer's own address, so it stays open and reloads

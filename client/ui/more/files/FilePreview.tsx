@@ -455,9 +455,6 @@ function HtmlPage(props: { page: SessionPage; testID: string; steps: ReturnType<
       testID={props.testID}
       class="flex-1 bg-white"
       src={props.page.url}
-      // A swipe from the edge goes back in the page while it has somewhere to go, and leaves the file otherwise.
-      ios={{ allowsBackForwardNavigationGestures: true }}
-      desktop={{ allowsBackForwardNavigationGestures: true }}
       // The page's computer, wherever it is reached (its address, not only 127.0.0.1), and pinch zoom past the page's
       // own viewport (longbridge/nsh#3145, #3144).
       allowOrigin={sessionPageOrigin(props.page.url) ?? undefined}
