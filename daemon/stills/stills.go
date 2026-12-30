@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"log/slog"
@@ -68,11 +69,16 @@ type Still struct {
 	At            time.Time
 	Width, Height int
 	JPEG          []byte
+	// Edge is the colour along the picture's foot ("#rrggbb"): what the page is
+	// under it, for a view that is taller than the picture.
+	Edge string
 }
 
 // Span says from when to when a Worker's kept pictures are.
 type Span struct {
 	ID string `json:"id"`
+	// Work is the Work the Worker did then, "" for none.
+	Work string `json:"work,omitempty"`
 	// First and Last are Unix milliseconds.
 	First int64 `json:"first"`
 	Last  int64 `json:"last"`
@@ -92,7 +98,19 @@ type Book struct {
 	// kept are the times (Unix milliseconds) of each Worker's kept pictures, oldest first.
 	kept map[string][]int64
 	due  map[string]*time.Timer
+	// workOf names the Work of a Worker (SetWorks); works is what it said, for a
+	// while, and what is written beside the kept pictures.
+	workOf func(worker string) string
+	works  map[string]workName
 }
+
+type workName struct {
+	id   string
+	till time.Time
+}
+
+// workFresh is how long a Worker's Work is taken as known.
+const workFresh = 20 * time.Second
 
 // live is one Worker's pictures while somebody asks for them.
 type live struct {
@@ -105,10 +123,32 @@ type live struct {
 
 // New opens the book kept under dir, for the agents' screens.
 func New(dir string, screens Screens) *Book {
-	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}}
+	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, works: map[string]workName{}}
 	b.seq = uint64(b.now().UnixMilli())
 	b.load()
 	return b
+}
+
+// SetWorks says how a Worker's Work is found, before the book is used.
+func (b *Book) SetWorks(workOf func(worker string) string) { b.workOf = workOf }
+
+// Work is the Work a Worker does, "" for none.
+func (b *Book) Work(worker string) string {
+	now := b.now()
+	b.mu.Lock()
+	known, ok := b.works[worker]
+	b.mu.Unlock()
+	if b.workOf == nil || (ok && now.Before(known.till)) {
+		return known.id
+	}
+	id := b.workOf(worker)
+	if id == "" {
+		id = known.id // a Work that was deleted or not yet told of
+	}
+	b.mu.Lock()
+	b.works[worker] = workName{id: id, till: now.Add(workFresh)}
+	b.mu.Unlock()
+	return id
 }
 
 // Began notes what a Worker does on its screen now.
@@ -208,6 +248,11 @@ func (b *Book) write(worker string, still Still) error {
 	if err := os.WriteFile(b.path(worker, at), still.JPEG, 0o600); err != nil {
 		return err
 	}
+	if work := b.Work(worker); work != "" {
+		if err := os.WriteFile(filepath.Join(dir, workFile), []byte(work), 0o600); err != nil {
+			return err
+		}
+	}
 	b.mu.Lock()
 	times := append(b.kept[worker], at)
 	var drop []int64
@@ -233,6 +278,9 @@ func (b *Book) path(worker string, at int64) string {
 	return filepath.Join(b.dir, worker, strconv.FormatInt(at, 10)+".jpg")
 }
 
+// workFile, beside a Worker's pictures, names its Work.
+const workFile = "work"
+
 // load reads which pictures are kept.
 func (b *Book) load() {
 	workers, err := os.ReadDir(b.dir)
@@ -253,6 +301,9 @@ func (b *Book) load() {
 		if len(times) > 0 {
 			slices.Sort(times)
 			b.kept[w.Name()] = times
+			if work, err := os.ReadFile(filepath.Join(b.dir, w.Name(), workFile)); err == nil {
+				b.works[w.Name()] = workName{id: string(work)}
+			}
 		}
 	}
 	b.trim()
@@ -269,6 +320,7 @@ func (b *Book) trim() {
 		if i >= maxWorkers || s.Last < oldest {
 			gone = append(gone, s.ID)
 			delete(b.kept, s.ID)
+			delete(b.works, s.ID)
 		}
 	}
 	b.mu.Unlock()
@@ -288,7 +340,7 @@ func (b *Book) spansLocked() []Span {
 	out := make([]Span, 0, len(b.kept))
 	for worker, times := range b.kept {
 		if len(times) > 0 {
-			out = append(out, Span{ID: worker, First: times[0], Last: times[len(times)-1]})
+			out = append(out, Span{ID: worker, Work: b.works[worker].id, First: times[0], Last: times[len(times)-1]})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -321,11 +373,11 @@ func (b *Book) Before(worker string, before time.Time) (Still, error) {
 	if err != nil {
 		return Still{}, ErrNone
 	}
-	size, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+	picture, err := jpeg.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return Still{}, ErrNone
 	}
-	return Still{At: time.UnixMilli(at), Width: size.Width, Height: size.Height, JPEG: raw}, nil
+	return Still{At: time.UnixMilli(at), Width: picture.Bounds().Dx(), Height: picture.Bounds().Dy(), JPEG: raw, Edge: edge(picture)}, nil
 }
 
 // Live is the Worker's newest picture after the one numbered after, waiting
@@ -468,7 +520,28 @@ func encode(p vdisplay.Picture) (Still, error) {
 	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: quality}); err != nil {
 		return Still{}, err
 	}
-	return Still{Width: w, Height: h, JPEG: buf.Bytes()}, nil
+	return Still{Width: w, Height: h, JPEG: buf.Bytes(), Edge: edge(out)}, nil
+}
+
+// edge is the colour most of a picture's last row but one has, as close as a
+// JPEG keeps it.
+func edge(img image.Image) string {
+	box := img.Bounds()
+	y := max(box.Min.Y, box.Max.Y-2)
+	type sum struct{ n, r, g, b int }
+	counts := map[[3]uint8]sum{}
+	var most sum
+	for x := box.Min.X; x < box.Max.X; x += 2 {
+		r, g, b, _ := img.At(x, y).RGBA()
+		near := [3]uint8{uint8(r >> 12), uint8(g >> 12), uint8(b >> 12)}
+		c := counts[near]
+		c = sum{c.n + 1, c.r + int(r>>8), c.g + int(g>>8), c.b + int(b>>8)}
+		counts[near] = c
+		if c.n > most.n {
+			most = c
+		}
+	}
+	return fmt.Sprintf("#%02x%02x%02x", most.r/most.n, most.g/most.n, most.b/most.n)
 }
 
 // fitted is a size within maxWidth x maxHeight, of the same shape, never larger.

@@ -1473,6 +1473,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 		agentScreens = agentWindows
 	}
 	agentStills := stills.New(filepath.Join(authManager.StorageDir(), "screen-pictures"), agentScreens)
+	agentStills.SetWorks(func(worker string) string {
+		if works := brainService.SessionWorks([]string{worker}); len(works) > 0 {
+			return works[0].WorkID
+		}
+		return ""
+	})
 	defer agentStills.Close()
 	srv.SetStills(agentStills)
 	controlHandler.stills = agentStills

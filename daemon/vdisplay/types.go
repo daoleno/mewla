@@ -84,6 +84,8 @@ type Info struct {
 	Front bool `json:"front,omitempty"`
 	// Step is what the agent does on it now, or did last (stills.Book).
 	Step *agentstep.Step `json:"step,omitempty"`
+	// Work is the Work its agent does, "" for none.
+	Work string `json:"work,omitempty"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:

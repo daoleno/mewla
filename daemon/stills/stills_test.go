@@ -102,6 +102,9 @@ func TestLivePicturesFollowTheScreenAndStopWhenNobodyLooks(t *testing.T) {
 	if r, _, blue, _ := img.At(300, 200).RGBA(); blue>>8 < 190 || r>>8 > 10 {
 		t.Fatalf("the picture's colour is r %d b %d, painted b 200", r>>8, blue>>8)
 	}
+	if next.Edge != "#0000c8" && next.Edge != "#0000c7" {
+		t.Fatalf("the colour at its foot is %s", next.Edge)
+	}
 	if screens.opened() != 1 {
 		t.Fatalf("%d glances are open for one Worker", screens.opened())
 	}
@@ -122,6 +125,7 @@ func TestAPictureIsKeptAfterToolCallsAndSurvivesARestart(t *testing.T) {
 	dir, screens := t.TempDir(), newFakeScreens()
 	b := New(dir, screens)
 	b.settle = time.Millisecond
+	b.SetWorks(func(string) string { return "w1" })
 	b.Began("mh-1", agentstep.Step{Do: "open", What: "example.com"})
 	if step := b.Step("mh-1"); step == nil || step.What != "example.com" {
 		t.Fatalf("step %+v", step)
@@ -139,6 +143,9 @@ func TestAPictureIsKeptAfterToolCallsAndSurvivesARestart(t *testing.T) {
 	still, err := again.Before("mh-1", time.Time{})
 	if err != nil || still.Width != 720 || len(still.JPEG) == 0 {
 		t.Fatalf("after a restart: %dx%d %v", still.Width, still.Height, err)
+	}
+	if kept := again.Kept(); len(kept) != 1 || kept[0].Work != "w1" {
+		t.Fatalf("kept after a restart: %+v", kept)
 	}
 	if info, err := os.Stat(filepath.Join(dir, "mh-1")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("the directory is %v %v", info.Mode(), err)

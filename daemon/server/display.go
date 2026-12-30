@@ -109,7 +109,7 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "jpeg": still.JPEG})
+	_ = json.NewEncoder(w).Encode(map[string]any{"seq": still.Seq, "at": still.At.UnixMilli(), "width": still.Width, "height": still.Height, "jpeg": still.JPEG, "edge": still.Edge})
 }
 
 // handleDisplay lists the agents' displays (GET) and stops or resumes one, or
@@ -136,6 +136,7 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		if s.stills != nil {
 			for i := range list {
 				list[i].Step = s.stills.Step(list[i].ID)
+				list[i].Work = s.stills.Work(list[i].ID)
 			}
 			kept = s.stills.Kept()
 		}
