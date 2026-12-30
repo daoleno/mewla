@@ -491,6 +491,8 @@ type Watcher struct {
 	// lentPasses reads each other computer's Sessions beside the poll, by owner
 	// (lent_poll.go).
 	lentPasses map[string]*lentPass
+	// rows keeps the Sessions' rows across restarts (session_rows.go).
+	rows *sessionRows
 	// endedCloser closes a person's Session whose program ended (ended_sessions.go);
 	// endedClosing holds the ones being closed.
 	endedCloser           func(sessionID string) error
@@ -1526,6 +1528,7 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 	w.mu.Unlock()
 
 	w.publish(event)
+	w.keepRows()
 	return snapshot, nil
 }
 
@@ -2070,6 +2073,11 @@ func (w *Watcher) poll() {
 	events := w.projectPollResultsLocked(results)
 	events = append(events, w.projectMissingWorkersLocked(missing)...)
 	w.compactWorkerOrderLocked()
+	// err is the inventory's: a first one taken without a session host lists
+	// nothing and proves no Session gone.
+	if err == nil && w.rows != nil {
+		w.rows.listed = true
+	}
 	// Recovery acts only on a poll that follows a complete published
 	// inventory (supervise), never on the first observation after startup.
 	if !w.snapshotReady {
@@ -2080,6 +2088,7 @@ func (w *Watcher) poll() {
 	}
 	w.mu.Unlock()
 	w.publish(events...)
+	w.keepRows()
 	if supervise {
 		w.superviseDelegatedTurns(results)
 		w.closeEndedSessions(results)
@@ -2139,6 +2148,7 @@ func (w *Watcher) preparePollObservations(observations []paneObservation, proces
 			if flag, path, ok := DecodePiSessionBinding(win.piSessionBinding); ok {
 				worker.Command = "pi " + flag + " " + shellquote.Word(path)
 			}
+			w.restoreRowLocked(worker)
 		}
 		previousMetadata := workerMetadataSnapshotFor(worker)
 		if nextName := formatWorkerName(win.name, win.target); nextName != "" {
@@ -2254,9 +2264,12 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 			// evidence recovery; the Session label is only an advisory cache.
 			w.restoreTurnTranscriptBindingLocked(worker, r.turn)
 		}
-		if r.turnErr != nil {
-			// Ledger read failure is transient; keep the last projection
-			// instead of fabricating a terminal state.
+		// Ledger read failure is transient; keep the last projection instead of
+		// fabricating one from a terminal that says nothing.
+		held := r.turnErr != nil && newState == classifier.StateUnknown && worker.State != ""
+		if held {
+			newState = worker.State
+		} else if r.turnErr != nil {
 		} else if r.hasTurn {
 			w.ledgerTurns[r.id] = r.turn
 			clearStaleAttemptMetadata(worker)
@@ -2274,7 +2287,9 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 		}
 		wasBlocked := worker.State == classifier.StateBlocked
 		worker.State = newState
-		worker.SetSummary(summary, lastWords(newState, r.turn))
+		if !held {
+			worker.SetSummary(summary, lastWords(newState, r.turn))
+		}
 		// A working Session carries when that run began: for one the person
 		// started, the poll that first saw its terminal say it works; for a
 		// delegated Worker, its turn's acceptance. A prompt ends the run, so the
