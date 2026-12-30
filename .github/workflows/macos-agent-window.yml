@@ -63,9 +63,9 @@ jobs:
         env:
           MEWLA_PROMPT_PROBE: ${{ env.CFT }}
         run: |
-          go test ./screen -run PhoneTapsReachWhatLiesInFrontOfAnAgentWindow -count=1 -v -timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
+          go test ./screen -run "PhoneTapsReachWhatLiesInFrontOfAnAgentWindow|APageLaidOutStaysOnTheAgentDisplay" -count=1 -v -timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
           status=${PIPESTATUS[0]}
-          { echo "### Taps in front of an agent's window (exit $status)"; echo '```'; grep -E "fronttaps|--- |screen:" "$RUNNER_TEMP/front.log" | sed 's/^ *//' | cut -c1-300 | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Taps in front of an agent's window (exit $status)"; echo '```'; grep -E "fronttaps|--- |screen:|shape " "$RUNNER_TEMP/front.log" | sed 's/^ *//' | cut -c1-300 | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: The agent's window on the agent display
         working-directory: daemon
