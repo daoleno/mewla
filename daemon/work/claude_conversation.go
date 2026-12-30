@@ -745,7 +745,9 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 			return
 		}
 		activityID := providerActivityID(firstNonEmpty(b.sessionID, b.sourceID), recordID, lineNumber)
-		if b.consumeTaskNotification(timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
+		// A compaction's summary carries the origin of the turn it lands in and
+		// is no notification of it.
+		if !envelope.IsCompactSummary && b.consumeTaskNotification(timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
 			if !b.activityLifecycle.running() {
 				b.pendingTaskTurn = claudePendingTaskTurn{id: activityID, startedAt: timestamp}
 			}
