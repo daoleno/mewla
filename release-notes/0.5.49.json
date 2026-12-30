@@ -1,0 +1,9 @@
+{
+  "version": "0.5.49",
+  "date": "2026-12-30",
+  "highlights": [],
+  "fixes": [
+    "On an agent's page, its pointer shows what it presses. Tap a field and the keyboard comes up.",
+    "An agent that finishes while you look on leaves its last picture there."
+  ]
+}
