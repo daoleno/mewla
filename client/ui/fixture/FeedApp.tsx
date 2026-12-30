@@ -131,6 +131,11 @@ host.on("feed.days", () => {
 });
 /** The app in a language read from the right, or from the left again. */
 host.on<string>("feed.language", (tag) => setLocale(tag));
+/** The first card has a good wide picture. */
+host.on("feed.wide", () => {
+  feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (one.id === "fc-1" ? { ...one, pictures: [{ ...WIDE_ONE, width: 1200, height: 675 }] } : one)) })) };
+  daemon.push({ type: "feed_changed" });
+});
 /** A stream as long as a month's, in the shapes pages give: `count` cards, one in five without a picture, one with a drawing shown whole. */
 host.on<number>("feed.long", (count) => {
   const shapes = [[1200, 630], [1000, 562], [800, 800], [600, 1100], [1280, 380], [900, 1200]] as const;

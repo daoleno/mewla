@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anchorTop, COLUMNS, facePosition, feedAnchor, feedBlocks, feedColumns, feedDay, feedFace, feedGallery, feedLayout, feedSeats, feedShape, textLines, tilesBetween, WORDS, type FeedBlock, type FeedTile } from "./columns";
+import { anchorTop, COLUMNS, facePosition, feedAnchor, feedBlocks, feedColumns, feedDay, feedFace, feedGallery, feedLayout, feedSeats, feedShape, feedWhole, SPREAD, textLines, tilesBetween, WORDS, type FeedBlock, type FeedTile } from "./columns";
 import { feedRows, readFeed, type FeedCard } from "./feed";
 
 const card = (id: string, more: Partial<FeedCard> = {}): FeedCard => ({ id, headline: `A kettle that rests at any degree, number ${id}`, why: "The maker gives a price for the first time.", cover: null, url: "https://example.com", source: "example.com", published: "", pictures: [], film: null, read: false, saved: false, from: "", less: false, ...more });
@@ -49,9 +49,60 @@ describe("the Feed's columns", () => {
   const look = (more: object = {}) => ({ kind: "cut" as const, x: 0.5, y: 0.5, shape: 1, ground: "#ffffff", ...more });
   const picture = (width: number, height: number, seen: ReturnType<typeof look> | null = null) => ({ path: `/${width}`, width, height, look: seen });
 
-  test("a cover is between 3:4 and 4:3, in the shape the computer saw when it looked", () => {
-    expect([[1200, 630], [900, 1200], [600, 1100], [800, 800]].map(([width, height]) => Number(feedShape(picture(width!, height!)).toFixed(2)))).toEqual([1.33, 0.75, 0.75, 1]);
-    expect([feedShape(picture(1200, 630, look({ shape: 1.16 }))), feedShape(picture(600, 1100, look({ shape: 0.4 })))]).toEqual([1.16, 0.75]);
+  /** How much of a picture its cover cuts away. */
+  const lost = (own: number, cover: number) => 1 - Math.min(own, cover) / Math.max(own, cover);
+  test("a picture stands whole in its own shape; only an upright one loses a little, and one too wide stands on its ground", () => {
+    expect([feedShape(picture(600, 1100, look({ shape: 0.4 }))), feedShape(picture(2400, 700)), feedShape(picture(1200, 630, look({ shape: 1.16 }))).toFixed(2)]).toEqual([2 / 3, 2.2, "1.90"]);
+    expect([feedWhole(picture(2400, 700)), feedWhole(picture(1200, 630)), feedWhole(picture(600, 1100))]).toEqual([true, false, false]);
+    // At every width, with titles drawn longer than counted: from 2:3 to 2.2 none loses more than 2 % of its area.
+    const shapes = Array.from({ length: 154 }, (_, i) => 0.67 + ((i * 37) % 154) / 100);
+    const cards = shapes.map((shape, i) => card(`s${i}`, { pictures: [picture(i % 2 ? 1000 : 640, Math.round((i % 2 ? 1000 : 640) / shape), look({ shape: 1 }))] }));
+    for (const width of [320, 360, 390, 430, 844, 1180]) {
+      const layout = feedLayout([block("a", cards)], width, 1, undefined, new Map(cards.filter((_, i) => i % 3 === 0).map((one) => [one.id, 4])));
+      expect(layout.tiles.length).toBe(cards.length);
+      for (const one of layout.tiles) {
+        const face = (one.row as { card: FeedCard }).card.pictures[0]!;
+        expect(lost(face.width / face.height, one.width / one.face)).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  const good = (id: string, more: Partial<FeedCard> = {}) => card(id, { pictures: [picture(1200, 675)], ...more });
+  test("a good wide picture opens a day across two columns, then one about every sixth card, never two in a row, the columns level at it", () => {
+    const small = [[640, 420], [600, 800], [700, 700], [640, 360]] as const;
+    const cards = Array.from({ length: 80 }, (_, i) => (i % 3 === 0 ? good(`g${i}`) : i % 7 === 1 ? card(`g${i}`) : card(`g${i}`, { pictures: [picture(small[i % 4]![0], small[i % 4]![1])] })));
+    for (const width of [320, 390, 430, 844, 1180]) {
+      const { tiles, columns } = feedLayout([block("a", cards)], width);
+      const spreads = tiles.flatMap((one, i) => (one.spread ? [i] : []));
+      expect(spreads[0]).toBe(0);
+      const between = spreads.slice(1).map((at, i) => at - spreads[i]! - 1);
+      expect(Math.min(...between)).toBeGreaterThanOrEqual(SPREAD.every);
+      if (columns === 2) expect(between.reduce((sum, one) => sum + one, 0) / between.length).toBeLessThan(9);
+      for (const at of spreads.slice(1)) {
+        const one = tiles[at]!;
+        const over = [one.x, one.x + (one.width + COLUMNS.gap) / 2].map((x) => tiles.filter((other) => other.y < one.y && other.x <= x + 1 && other.x + other.width > x + 1).map((other) => other.y + other.height));
+        for (const ends of over) expect(Math.max(...ends)).toBe(one.y - COLUMNS.gap);
+      }
+    }
+    // One alone, a small one, and very large text: no card across.
+    expect([feedLayout([block("a", [good("a")])], 390), feedLayout([block("a", cards.filter((one) => one.pictures[0]?.width !== 1200))], 390), feedLayout([block("a", cards)], 390, 2)].some((layout) => layout.tiles.some((one) => one.spread))).toBe(false);
+  });
+
+  test("a photograph is chosen for it before a plain drawing or a logo, which has the place when there is no other near", () => {
+    const drawing = (id: string) => card(id, { pictures: [picture(1200, 675, look({ plain: true }))] });
+    const small = (id: string) => card(id, { pictures: [picture(640, 420)] });
+    const across = (cards: FeedCard[]) => feedLayout([block("a", cards)], 390).tiles.filter((one) => one.spread).map((one) => one.id);
+    expect(across([drawing("d"), small("s1"), good("g"), small("s2")])).toEqual(["g"]);
+    expect(across([drawing("d"), small("s1"), small("s2"), small("s3")])).toEqual(["d"]);
+    // One comes a little later: it waits for that.
+    expect(across([drawing("d"), small("s1"), small("s2"), small("s3"), small("s4"), good("g"), small("s5"), small("s6")])).not.toContain("d");
+  });
+
+  test("the lines a system draws move no card to another column", () => {
+    const cards = Array.from({ length: 40 }, (_, i) => (i % 3 === 0 ? good(`g${i}`) : card(`g${i}`, i % 7 === 1 ? {} : { pictures: [picture(640, 420)] })));
+    const counted = feedLayout([block("a", cards)], 390);
+    const drawn = feedLayout([block("a", cards)], 390, 1, counted, new Map(cards.filter((_, i) => i % 4 === 1).map((one) => [one.id, 4])));
+    expect(drawn.tiles.map((one) => [one.id, one.x, one.spread])).toEqual(counted.tiles.map((one) => [one.id, one.x, one.spread]));
   });
 
   test("what matters in a picture is in the middle of its cover, or as near as the edges allow", () => {
@@ -107,10 +158,10 @@ describe("the Feed's columns", () => {
     const first = counted.tiles[0]!;
     const drawn = feedLayout([block("a", cards)], 390, 1, counted, new Map([[first.id, first.title + 2]]));
     expect(drawn.tiles[0]!.title).toBe(first.title + 2);
-    expect(drawn.tiles[0]!.height).toBe(first.height + 2 * WORDS.title.line);
+    expect(drawn.tiles[0]!.height).toBe(first.height + 2 * (first.spread ? WORDS.spread : WORDS.title).line);
     for (const one of drawn.tiles) for (const other of drawn.tiles) if (other !== one && other.x === one.x && other.y >= one.y) expect(other.y).toBeGreaterThanOrEqual(one.y + one.height + COLUMNS.gap);
     // The one beside it is as it was, and is not drawn anew.
-    expect(drawn.tiles[1]).toBe(counted.tiles[1]!);
+    expect(drawn.tiles[1]!.x === first.x || first.spread || drawn.tiles[1] === counted.tiles[1]).toBe(true);
     expect(feedLayout([block("a", cards)], 390).tiles[0]!.title).toBe(first.title);
   });
 

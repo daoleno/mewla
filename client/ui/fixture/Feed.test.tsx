@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import { COLUMNS, WORDS } from "../../core/feed/columns";
 import { phoneHost } from "../testing/fixtures";
 
 // The Feed as a person uses it (FeedApp.tsx): the cat that opens it, the page, what it tells the computer, and nothing of it while off.
@@ -363,15 +364,22 @@ describe("the Feed", () => {
   });
 
   test("a card that flew past is unread still, one the page came to rest on was read", async () => {
-    const app = await scene();
+    // So low a window that the test's slow scroll leaves no card in it for a second.
+    const app = await scene({ high: 480 });
     await app.host.send("feed.long", 60);
     await app.press("id:box-cat");
     await app.waitFor("id:feed-stream", { timeout: 5_000 });
-    for (let i = 0; i < 4; i++) await app.scroll("id:feed-list", 700);
+    const id = (one: number) => `fc-l${one}`;
+    const all = Array.from({ length: 60 }, (_, i) => i);
+    const there = () => all.filter((one) => { const at = app.layout(`id:feed-card-${id(one)}`); return at && at.y > -at.height && at.y < 480; });
+    const before = there();
+    await app.scroll("id:feed-list", 2800);
+    const after = there();
     await app.wait(1_800);
     const read = asked(app).filter((one) => one.action === "read").flatMap((one) => one.cards as string[]);
-    const [near] = Array.from({ length: 60 }, (_, i) => `fc-l${i}`).filter((id) => { const at = app.layout(`id:feed-card-${id}`); return at && at.y > 80 && at.y + at.height < 844; });
-    expect([read.includes("fc-l0"), read.includes("fc-l4"), read.includes(near!)]).toEqual([false, false, true]);
+    const flew = all.filter((one) => one < Math.min(...after) && !before.includes(one));
+    expect(flew.length).toBeGreaterThan(3);
+    expect([flew.filter((one) => read.includes(id(one))), after.some((one) => read.includes(id(one)))]).toEqual([[], true]);
   });
 
   test("on a card's page a picture opens large among its own, and a video plays there, with sound, then large", async () => {
@@ -426,6 +434,20 @@ describe("the Feed", () => {
       }
     });
   }
+
+  test("a good wide picture stands across both columns, whole, and its title large; it opens like any card", async () => {
+    const app = await scene();
+    await app.host.send("feed.wide");
+    await openFeed(app);
+    const [stream, card, title] = [app.layout("id:feed-stream")!, app.layout("id:feed-card-fc-1")!, app.layout("id:feed-title-fc-1")!];
+    // Both columns are whole points wide: one point may be left at the side.
+    expect(Math.round(card.x)).toBe(COLUMNS.side);
+    expect(stream.width - 2 * COLUMNS.side - card.width).toBeLessThanOrEqual(1);
+    // Its picture is 1200 x 675: the title begins under all of it.
+    expect(Math.abs(title.y - card.y - card.width * 0.5625 - WORDS.spread.over)).toBeLessThan(1.5);
+    await openCard(app);
+    expect(Math.round(app.layout("id:feed-gallery")!.height)).toBe(Math.round(390 * 0.5625));
+  });
 
   test("a card is kept and shared as its headline and link alone; one wanted less keeps its place, moves nothing, and comes back", async () => {
     const shared: string[] = [];

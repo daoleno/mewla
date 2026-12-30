@@ -10,11 +10,21 @@ import type { FeedCard, FeedPicture, FeedRow } from "./feed";
 
 /** Points at the default text size. `ideal`: the width a card reads well at; `least`: the narrowest, for text at its default size. */
 export const COLUMNS = { side: 5, gap: 5, ideal: 232, least: 138, most: 6 } as const;
-/** What a cover's shape stays between, width by height: from upright to a little wide. */
-export const SHAPES = { tall: 3 / 4, wide: 4 / 3 } as const;
+/**
+ * What a cover's shape stays between, width by height. A picture between them stands whole, in its own shape (owner 12-30: most pages
+ * give wide ones, and cut they look strange); an upright one loses a little above and below, one still wider stands on its own ground.
+ */
+export const SHAPES = { tall: 2 / 3, wide: 2.2 } as const;
+/**
+ * A good wide picture across two columns, with its title large: the first of a day, then after every so many cards, where two columns
+ * end about level. One of the next few cards may come first for it. `level`: how far apart the two may end, more for each card it
+ * waits; the cards over it take up the rest. `near`: a plain drawing stands so only when none of so many next cards has a photograph.
+ */
+export const SPREAD = { from: 1.45, to: 2.4, pixels: 800, every: 5, ahead: 4, near: 8, level: { from: 30, each: 6, to: 60 }, late: 260 } as const;
 /** The words' sizes and lines: the classes in ui/feed/Tile.tsx draw them so. */
 export const WORDS = {
   title: { size: 15, line: 21, pad: 10, over: 8, under: 10 },
+  spread: { size: 19, line: 26, pad: 12, over: 10, under: 13 },
   heading: { line: 24, over: 14, under: 8 },
 } as const;
 
@@ -25,8 +35,10 @@ export function feedColumns(width: number, scale = 1): number {
   return count;
 }
 
-/** The shape a picture's cover has, width by height. */
-export const feedShape = (picture: FeedPicture): number => Math.min(SHAPES.wide, Math.max(SHAPES.tall, picture.look?.shape ?? picture.width / picture.height));
+/** The shape a picture's cover has, width by height: its own. */
+export const feedShape = (picture: FeedPicture): number => Math.min(SHAPES.wide, Math.max(SHAPES.tall, picture.width / picture.height));
+/** Whether a cover shows all of a picture with room left beside it, on its own ground: one too wide for any cover. */
+export const feedWhole = (picture: FeedPicture): boolean => picture.width / picture.height > SHAPES.wide;
 
 /**
  * Where a picture stands behind its cover (CSS's `object-position`, whose percentages share out what is cut away), so that what
@@ -84,36 +96,49 @@ export type FeedTile = {
   face: number;
   /** The lines its title stands in, all of it. */
   title: number;
+  /** It stands across two columns. */
+  spread: boolean;
   /** The cover of words, on a card with no picture to show. */
   cover: CoverFit | null;
 };
 export type FeedHeading = { id: string; y: number; text: string };
-export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; height: number; columns: number };
+/** `width` is the page's it was made for. */
+export type FeedLayout = { tiles: FeedTile[]; headings: FeedHeading[]; width: number; height: number; columns: number };
 /** Cards that stand together: a day's, under its name. */
 export type FeedBlock = { id: string; heading: string; rows: FeedRow[] };
 
-type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "cover">;
-/** The room each card takes at the width it was last asked for: marked read, the others' words are not counted again. */
-const rooms = new WeakMap<FeedCard, { scale: number; drawn: number | undefined; room: Room }>();
-function roomOf(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null, drawn?: number): Room {
-  const known = row.kind === "card" ? rooms.get(row.card) : undefined;
-  if (known && known.room.width === width && known.scale === scale && known.drawn === drawn && (known.room.cover?.design ?? null) === design) return known.room;
-  const room = measure(row, width, scale, design, drawn);
-  if (row.kind === "card") rooms.set(row.card, { scale, drawn, room });
+type Room = Pick<FeedTile, "width" | "height" | "face" | "title" | "spread" | "cover">;
+/** The room each card was counted to take, by width, text size and design: marked read, the others' words are not counted again. */
+const rooms = new WeakMap<FeedCard, Map<string, Room>>();
+function roomOf(row: FeedRow, width: number, scale: number, design: Design | null, spread = false): Room {
+  if (row.kind === "more") return measure(row, width, scale, design, spread);
+  const known = rooms.get(row.card) ?? new Map<string, Room>();
+  const key = `${width} ${scale} ${design ?? ""} ${spread}`;
+  const room = known.get(key) ?? measure(row, width, scale, design, spread);
+  // A window that is being drawn wider asks for every width on its way.
+  if (known.size > 8) known.clear();
+  rooms.set(row.card, known.set(key, room));
   return room;
 }
 
-function measure(row: FeedBlock["rows"][number], width: number, scale: number, design: Design | null, drawn?: number): Room {
+function measure(row: FeedRow, width: number, scale: number, design: Design | null, spread: boolean): Room {
   if (row.kind === "more") {
-    const title = drawn ?? textLines(moreWords(row), MORE.size * scale, width - MORE.beside);
-    return { width, height: Math.round(Math.max(44, title * MORE.line * scale + 16)), face: 0, title, cover: null };
+    const title = textLines(moreWords(row), MORE.size * scale, width - MORE.beside);
+    return { width, height: moreHeight(title, scale), face: 0, title, spread, cover: null };
   }
-  const { size, line, pad, over, under } = WORDS.title;
+  const { size, line, pad, over, under } = spread ? WORDS.spread : WORDS.title;
   const cover = design ? fitCover(coverOf(row.card), design, width) : null;
   const face = cover?.height ?? Math.round(width / feedShape(feedFace(row.card)!));
-  const title = drawn ?? textLines(row.card.headline, size * scale, width - 2 * pad);
-  return { width, face, title, cover, height: Math.round(face + title * line * scale + over + under) };
+  const title = textLines(row.card.headline, size * scale, width - 2 * pad);
+  return { width, face, title, spread, cover, height: Math.round(face + title * line * scale + over + under) };
 }
+
+/** That room with as many lines as the title turned out to take. */
+function drawnRoom(row: FeedRow, room: Room, scale: number, lines: number | undefined): Room {
+  if (!lines || lines === room.title) return room;
+  return { ...room, title: lines, height: row.kind === "more" ? moreHeight(lines, scale) : Math.round(room.height + (lines - room.title) * (room.spread ? WORDS.spread : WORDS.title).line * scale) };
+}
+const moreHeight = (lines: number, scale: number): number => Math.round(Math.max(44, lines * MORE.line * scale + 16));
 
 /** What the row of a result's other things says, its size and line, and the room beside it. */
 export const moreWords = (row: Extract<FeedRow, { kind: "more" }>): string => `${row.count} more in ${row.from.title}`;
@@ -125,14 +150,120 @@ const sameRow = (a: FeedTile["row"], b: FeedTile["row"]): boolean =>
 const wordy = (row: FeedBlock["rows"][number] | undefined): boolean => row?.kind === "card" && !feedFace(row.card);
 /** A cover of words goes this far below the shortest column rather than under or beside another one. */
 const SHY = { under: 260, beside: 110 } as const;
-/** So many cards of its round may step in before one. */
+/** So many cards may step in before one. */
 const STEP_IN = 3;
 
+/** A picture that carries two columns: wide, and with enough to show there. */
+function carries(row: FeedRow): boolean {
+  const face = row.kind === "card" ? feedFace(row.card) : null;
+  const shape = face ? face.width / face.height : 0;
+  return face !== null && face.width >= SPREAD.pixels && shape >= SPREAD.from && shape <= SPREAD.to;
+}
+
+/** A drawing, a chart or a logo on one colour: large, it has little more to show. */
+const plain = (row: FeedRow): boolean => row.kind === "card" && feedFace(row.card)?.look?.plain === true;
+
+/** Where a card goes: its column, the first of two for one that stands across them. */
+type Seat = { row: FeedRow; column: number; room: Room };
+
 /**
- * The cards of each block, the newest first and each in the column that is shortest there. Only covers of words stand apart: one
- * would sooner take the next column, or let the next picture of its round go first, than stand under or beside another.
- * A heading stands across all columns, level. A card that is as it was in `before` is the same object: nothing of it is drawn anew.
- * `drawn` are the lines a title turned out to take, by card, where the system's font did not break it as it was counted here.
+ * The cards of a block, the newest first and each in the column that is shortest there. Only covers of words stand apart: one
+ * would sooner take the next column, or let the next picture go first, than stand under or beside another. Now and then
+ * a picture stands across two columns (SPREAD). It goes by the lines as they are counted, not as they were drawn: no card changes its
+ * column once it is there.
+ */
+function seatsOf(rows: readonly FeedRow[], columns: number, wide: number, scale: number): Seat[] {
+  const { gap } = COLUMNS;
+  const ends = Array.from({ length: columns }, () => 0);
+  /** Each column's last card, if its cover is words: where that cover begins and ends. */
+  const last: ({ from: number; to: number } | null)[] = ends.map(() => null);
+  /** Whether a column has cards since a picture last stood across it, to take up what it lacks. */
+  const bare = ends.map(() => true);
+  const designs: Design[] = [];
+  const seats: Seat[] = [];
+  const left = [...rows];
+  let waited = 0;
+  let since: number = SPREAD.every;
+  const place = (row: FeedRow) => {
+    const low = Math.min(...ends);
+    if (!wordy(row)) return { column: ends.indexOf(low), crowded: false };
+    const costs = ends.map((end, column) => {
+      const beside = [column - 1, column + 1].some((other) => last[other] && last[other]!.to > end + 40);
+      return { column, crowded: Boolean(last[column]) || beside, cost: end - low + (last[column] ? SHY.under : 0) + (beside ? SHY.beside : 0) };
+    });
+    return costs.reduce((best, one) => (one.cost < best.cost ? one : best));
+  };
+  /** The next few; the first alone once it let enough others go first. */
+  const near = (count: number) => left.slice(0, waited < STEP_IN ? count : 1);
+  const heightOf = (row: FeedRow) => roomOf(row, wide, scale, wordy(row) ? "tint" : null).height + gap;
+  const level = () => Math.min(SPREAD.level.to, SPREAD.level.from + SPREAD.level.each * Math.max(0, since - SPREAD.every));
+  /** Of the next few, the one to begin with so that two columns are level soonest: after it alone, or with one or two more. */
+  const leveller = (): number => {
+    const few = near(SPREAD.ahead);
+    let best = { index: -1, steps: 9, off: 0 };
+    const go = (some: readonly FeedRow[], at: number, off: number, steps: number, index: number) => {
+      const next = Math.abs(off - heightOf(some[at]!));
+      if (next <= level() && (steps < best.steps || (steps === best.steps && next < best.off))) best = { index, steps, off: next };
+      if (steps < 3 && steps < best.steps) {
+        const rest = some.filter((_, i) => i !== at);
+        rest.forEach((_, i) => go(rest, i, next, steps + 1, index));
+      }
+    };
+    few.forEach((row, i) => (wordy(row) && place(row).crowded) || go(few, i, Math.abs(ends[0]! - ends[1]!), 1, i));
+    return best.index;
+  };
+  while (left.length) {
+    const due = columns > 1 && since >= SPREAD.every;
+    // A photograph rather than a plain drawing: that one only with no photograph a little further on.
+    const few = due && left.length > 1 ? near(SPREAD.ahead) : [];
+    const photograph = few.findIndex((row) => carries(row) && !plain(row));
+    const wider = photograph < 0 && !left.slice(0, SPREAD.near).some((row) => carries(row) && !plain(row)) ? few.findIndex(carries) : photograph;
+    if (wider >= 0) {
+      const low = Math.min(...ends);
+      const pair = ends.slice(1).map((end, column) => ({ column, top: Math.max(end, ends[column]!), off: Math.abs(end - ends[column]!) }))
+        .filter((one) => one.off <= level() && [one.column, one.column + 1].every((column) => !bare[column] || ends[column] === one.top) && one.top - low <= SPREAD.late).sort((a, b) => a.top - b.top)[0];
+      if (pair) {
+        const [row] = left.splice(wider, 1) as [FeedRow];
+        const room = roomOf(row, wide * 2 + gap, scale, null, true);
+        seats.push({ row, column: pair.column, room });
+        ends[pair.column] = ends[pair.column + 1] = pair.top + room.height + gap;
+        last[pair.column] = last[pair.column + 1] = null;
+        bare[pair.column] = bare[pair.column + 1] = true;
+        since = 0;
+        waited = wider ? waited + 1 : 0;
+        continue;
+      }
+    }
+    let at = 0;
+    // A picture waits for two columns to be level: the next card is one that makes them so.
+    if (columns === 2 && since >= SPREAD.every - 2 && left.slice(1, 2 + SPREAD.ahead).some(carries)) at = Math.max(0, leveller());
+    let seat = place(left[at]!);
+    if (!at && seat.crowded && waited < STEP_IN) {
+      const next = near(STEP_IN + 1).findIndex((row, i) => i > 0 && row.kind === "card" && !wordy(row));
+      if (next > 0) {
+        at = next;
+        seat = place(left[at]!);
+      }
+    }
+    waited = at ? waited + 1 : 0;
+    const [row] = left.splice(at, 1) as [FeedRow];
+    const design = row.kind === "card" && wordy(row) ? designOf(coverOf(row.card), designs) : null;
+    if (design) designs.push(design);
+    const { column } = seat;
+    const room = roomOf(row, wide, scale, design);
+    seats.push({ row, column, room });
+    last[column] = design ? { from: ends[column]!, to: ends[column]! + room.face } : null;
+    ends[column] = ends[column]! + room.height + gap;
+    bare[column] = false;
+    since += 1;
+  }
+  return seats;
+}
+
+/**
+ * Every card at its place. A heading stands across all columns, and so does a wide picture across its two: what the shorter one lacks
+ * its cards since the last such picture take up between them. A card that is as it was in `before` is the same object: nothing of it is
+ * drawn anew. `drawn` are the lines a title turned out to take, by card, where the system's font did not break it as it was counted here.
  */
 export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 1, before?: FeedLayout, drawn?: ReadonlyMap<string, number>): FeedLayout {
   const was = new Map(before?.tiles.map((one) => [one.id, one]));
@@ -150,52 +281,42 @@ export function feedLayout(blocks: readonly FeedBlock[], width: number, scale = 
       top += Math.round(over + line * scale + under);
     }
     const ends = Array.from({ length: columns }, () => top);
-    /** Each column's last card, if its cover is words: where that cover begins and ends. */
-    const last: ({ from: number; to: number } | null)[] = ends.map(() => null);
-    const designs: Design[] = [];
-    const left = [...block.rows];
-    let waited = 0;
-    while (left.length) {
-      let at = 0;
-      const place = (row: FeedBlock["rows"][number]) => {
-        const low = Math.min(...ends);
-        if (!wordy(row)) return { column: ends.indexOf(low), crowded: false };
-        const costs = ends.map((end, column) => {
-          const beside = [column - 1, column + 1].some((other) => last[other] && last[other]!.to > end + 40);
-          return { column, crowded: Boolean(last[column]) || beside, cost: end - low + (last[column] ? SHY.under : 0) + (beside ? SHY.beside : 0) };
-        });
-        return costs.reduce((best, one) => (one.cost < best.cost ? one : best));
-      };
-      let seat = place(left[0]!);
-      if (seat.crowded && waited < STEP_IN) {
-        const next = left.findIndex((row, i) => i > 0 && i <= STEP_IN && row.kind === "card" && row.round === (left[0] as FeedTile["row"]).round && !wordy(row));
-        if (next > 0) {
-          at = next;
-          seat = place(left[at]!);
+    /** Each column's cards since a picture last stood across it. */
+    const runs: FeedTile[][] = ends.map(() => []);
+    for (const { row, column, room: counted } of seatsOf(block.rows, columns, wide, scale)) {
+      const room = drawnRoom(row, counted, scale, drawn?.get(row.id));
+      const y = room.spread ? Math.max(ends[column]!, ends[column + 1]!) : ends[column]!;
+      const tile: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y, ...room };
+      if (room.spread) {
+        for (const one of [column, column + 1]) {
+          const run = runs[one]!;
+          const lacks = y - ends[one]!;
+          run.forEach((over, i) => {
+            over.y += Math.round((lacks * i) / run.length);
+            over.height += Math.round((lacks * (i + 1)) / run.length) - Math.round((lacks * i) / run.length);
+          });
+          runs[one] = [];
+          ends[one] = y + room.height + gap;
         }
+      } else {
+        runs[column]!.push(tile);
+        ends[column] = y + room.height + gap;
       }
-      waited = at ? waited + 1 : 0;
-      const [row] = left.splice(at, 1) as [FeedBlock["rows"][number]];
-      const { column } = seat;
-      const design = row.kind === "card" && wordy(row) ? designOf(coverOf(row.card), designs) : null;
-      if (design) designs.push(design);
-      const room = roomOf(row, wide, scale, design, drawn?.get(row.id));
-      const y = ends[column]!;
-      const next: FeedTile = { id: row.id, row, x: side + column * (wide + gap), y, ...room };
-      const old = was.get(row.id);
-      tiles.push(old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.title === next.title && old.cover === next.cover && sameRow(old.row, row) ? old : next);
-      ends[column] = y + room.height + gap;
-      last[column] = design ? { from: y, to: y + room.face } : null;
+      tiles.push(tile);
     }
     top = Math.max(...ends);
   }
-  return { tiles, headings, height: top, columns };
+  const kept = tiles.map((next) => {
+    const old = was.get(next.id);
+    return old && old.x === next.x && old.y === next.y && old.width === next.width && old.height === next.height && old.title === next.title && old.cover === next.cover && sameRow(old.row, next.row) ? old : next;
+  });
+  return { tiles: kept, headings, width, height: top, columns };
 }
 
 /** The cards between two heights of the page. */
 export const tilesBetween = (layout: FeedLayout, from: number, to: number): FeedTile[] => layout.tiles.filter((one) => one.y < to && one.y + one.height > from);
 
-const kindOf = (tile: FeedTile): string => (tile.row.kind === "more" ? "more" : tile.row.card.less ? "less" : tile.row.card.film ? "film" : feedFace(tile.row.card) ? "picture" : "words");
+const kindOf = (tile: FeedTile): string => (tile.row.kind === "more" ? "more" : tile.row.card.less ? "less" : tile.row.card.film ? "film" : tile.spread ? "spread" : feedFace(tile.row.card) ? "picture" : "words");
 /** So many seats more than show, for each kind of card to find one of its own. */
 const SPARE = 8;
 /**

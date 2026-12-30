@@ -492,6 +492,14 @@ func (m *Maker) write(ctx context.Context, u *unfinished, all []Find, ordered bo
 		}
 		return 1
 	})
+	var made, shown []*Card
+	for i := range cards {
+		made = append(made, &cards[i])
+	}
+	for i := range u.Cards {
+		shown = append(shown, &u.Cards[i])
+	}
+	m.Store.apart(made, append(shown, ofTheDay(kept.Rounds, u.At)...))
 	u.done(func() {
 		if u.Told == nil {
 			u.Told = map[string]string{}
