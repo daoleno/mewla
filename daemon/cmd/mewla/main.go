@@ -4602,8 +4602,9 @@ func (values *stringListFlag) Set(value string) error {
 // computer (MEWLA_BESIDE_INSTALLED=1: Mewla Dev sets it for the daemon it
 // starts on its own state). The computer-wide setup is that Mewla's: this one
 // never registers Chrome's native host (Chrome has one manifest, pointing at
-// one Mewla), and never installs cloud CLIs, reads the computer's cloud
-// profiles or checks them with their clouds.
+// one Mewla), never installs cloud CLIs, reads the computer's cloud
+// profiles or checks them with their clouds, and leaves the person's Codex and
+// Claude Code settings alone (machineConfigPaths).
 func besideInstalledMewla() bool {
 	return os.Getenv("MEWLA_BESIDE_INSTALLED") == "1"
 }
@@ -4636,12 +4637,13 @@ func currentLinkRoute(authManager *auth.Manager, linkConfigPath string) (server.
 
 // machineConfigPaths are the Codex config and Claude Code settings the
 // machine-level gateway is projected into. A daemon run for a test beside the
-// person's own (MEWLA_NO_CONFIG_TAKEOVER=1) leaves the person's alone: they
-// belong to the person's daemon. A CODEX_HOME of its own is still projected,
+// person's own (MEWLA_NO_CONFIG_TAKEOVER=1, or Mewla Dev's) leaves the person's
+// alone: they belong to the person's daemon, whose entry in Codex's config a
+// second one takes for a leftover and removes. A CODEX_HOME of its own is still projected,
 // so its Codex Sessions start the way the person's do.
 func machineConfigPaths() (codexConfig, claudeSettings string) {
 	codexConfig, claudeSettings = modelprofiles.DefaultCodexConfigPath(), modelprofiles.DefaultClaudeSettingsPath()
-	if strings.TrimSpace(os.Getenv("MEWLA_NO_CONFIG_TAKEOVER")) == "" {
+	if strings.TrimSpace(os.Getenv("MEWLA_NO_CONFIG_TAKEOVER")) == "" && !besideInstalledMewla() {
 		return codexConfig, claudeSettings
 	}
 	home, _ := os.UserHomeDir()
