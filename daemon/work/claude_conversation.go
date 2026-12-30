@@ -745,7 +745,15 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 			return
 		}
 		activityID := providerActivityID(firstNonEmpty(b.sessionID, b.sourceID), recordID, lineNumber)
-		if b.consumeTaskNotification(timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
+		// A compaction's summary carries the origin of the turn it lands in and
+		// is no notice of it: it stays in the conversation. A turn compacted
+		// before its first reply is still dated and named from the summary,
+		// which Brain's delivery of events taken meanwhile holds to.
+		if envelope.IsCompactSummary {
+			if strings.TrimSpace(envelope.TurnOrigin) == "task_notification" && !b.activityLifecycle.running() {
+				b.pendingTaskTurn = claudePendingTaskTurn{id: activityID, startedAt: timestamp}
+			}
+		} else if b.consumeTaskNotification(timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
 			if !b.activityLifecycle.running() {
 				b.pendingTaskTurn = claudePendingTaskTurn{id: activityID, startedAt: timestamp}
 			}
