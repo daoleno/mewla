@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import manifest from "../nsh.json";
 import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
@@ -26,10 +27,9 @@ describe("where a phone finds an update", () => {
     await app.press("id:home-cat");
     // The update is About's, under this app's version (owner 12-17), never a card of its own.
     await app.waitFor("id:settings-about >> id:app-update");
-    expect(app.shows("text:Update available")).toBe(true);
-    expect(app.shows("text:v0.4.4")).toBe(true);
+    expect(app.shows(`text:${manifest.version} → 0.4.4`)).toBe(true);
     expect(app.count("id:app-update")).toBe(1);
-    expect(app.texts().indexOf("About")).toBeLessThan(app.texts().indexOf("Update available"));
+    expect(app.texts().indexOf("About")).toBeLessThan(app.texts().indexOf(`${manifest.version} → 0.4.4`));
     await app.press("id:app-update-action");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
     // Back is the computer page (the cat's own page), its Settings row still dotted; home's cat lets it go, seen.
@@ -45,6 +45,22 @@ describe("where a phone finds an update", () => {
     await app.host.send("app.appUpdate", { kind: "current" });
     await app.waitUntil(() => !app.shows("id:computer-settings-update"));
   }, 40_000);
+
+  test("the version held down is copied with what runs, for support, and the row says so for a moment", async () => {
+    const app = await open(APP, setup({ appUpdate: { kind: "current" } }));
+    await app.waitFor("id:home-cat", { timeout: 10_000 });
+    await app.press("id:home-cat");
+    await app.press("id:computer-settings");
+    await app.waitFor("text:Up to date");
+    await app.longPress("id:settings-version");
+    await app.waitUntil(() => app.clipboard()?.startsWith(`Mewla ${manifest.version}`) === true);
+    expect(app.shows("text:Copied")).toBe(true);
+    await app.waitFor(`text:${manifest.version}`, { timeout: 4_000 });
+    // It only copied: nothing was looked for.
+    expect(app.host.posts().some((post) => post.name === "app.appUpdatePressed")).toBe(false);
+    await app.press("id:settings-version");
+    await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
+  }, 30_000);
 
   test("a newer release lights the cat again; none, or one installed, leaves it plain", async () => {
     const app = await open(APP, setup({ appUpdate: { kind: "current" } }));
@@ -79,15 +95,13 @@ describe("where a phone finds an update", () => {
     await app.waitFor("id:home-cat-update", { timeout: 10_000 });
     await app.press("id:home-cat");
     await app.waitFor("id:settings-about >> id:app-update");
-    expect(app.shows("text:Update ready")).toBe(true);
-    expect(app.shows("text:v0.4.5")).toBe(true);
+    expect(app.shows(`text:${manifest.version} → 0.4.5`)).toBe(true);
     expect(app.shows("text:Restart")).toBe(true);
     expect(app.shows("text:Up to date")).toBe(false);
     await app.press("id:app-update-action");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
     await app.host.send("app.appUpdate", { kind: "packageRestarting", version: "0.4.5" });
-    await app.waitFor("text:Restarting");
-    expect(app.shows("id:app-update-action")).toBe(false);
+    await app.waitUntil(() => !app.shows("id:app-update-action"));
   }, 40_000);
 
   test("Restart with a file attached asks first, and Cancel keeps it; typed text alone, which is kept, does not ask", async () => {

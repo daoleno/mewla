@@ -14,6 +14,7 @@ import (
 type Feed interface {
 	View() (feed.View, error)
 	Set(on bool) error
+	SetHour(hour string, on bool) error
 	Again() error
 	Seen(round string) error
 	Read(cards []string) error
@@ -36,9 +37,10 @@ const (
 )
 
 type feedRequest struct {
-	// Action is "set" (Enabled), "again" (a round now), "seen" (Round), "read" (Cards), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
+	// Action is "set" (Enabled), "hour" (Hour, Enabled), "again" (a round now), "seen" (Round), "read" (Cards), "card" (Card, Did), "say" (Text, instead of the line At when it has one) or "unsay" (At).
 	Action  string   `json:"action"`
 	Enabled *bool    `json:"enabled,omitempty"`
+	Hour    string   `json:"hour,omitempty"`
 	Round   string   `json:"round,omitempty"`
 	Cards   []string `json:"cards,omitempty"`
 	Card    string   `json:"card,omitempty"`
@@ -92,12 +94,16 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unknown action", http.StatusBadRequest)
 			return
 		}
-	case "set":
+	case "set", "hour":
 		if request.Enabled == nil {
 			http.Error(w, "enabled is required", http.StatusBadRequest)
 			return
 		}
-		err = s.feed.Set(*request.Enabled)
+		if request.Action == "hour" {
+			err = s.feed.SetHour(request.Hour, *request.Enabled)
+		} else {
+			err = s.feed.Set(*request.Enabled)
+		}
 	case "again":
 		err = s.feed.Again()
 	case "seen":
@@ -123,7 +129,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = readErr
 	}
-	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "needs": view.Needs, "making": view.Making, "empty": view.Empty, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost}
+	answer := map[string]any{"ok": err == nil, "enabled": view.Enabled, "needs": view.Needs, "making": view.Making, "empty": view.Empty, "trouble": view.Trouble, "rounds": view.Rounds, "said": view.Said, "cost": view.Cost, "hours": view.Hours}
 	if err != nil {
 		answer["error"] = err.Error()
 	}

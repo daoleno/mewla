@@ -35,6 +35,7 @@ const PAGES: ReadonlyArray<{ name: string; page: unknown; answer?: (type: string
   { name: "Model Providers", page: { name: "settings-providers" }, answer: (type) => (type === "list_providers" ? providers : null) },
   { name: "Computer", page: { name: "settings-computer", id: "s1" } },
   { name: "Friends", page: { name: "settings-friends" } },
+  { name: "Feed", page: { name: "settings-feed" } },
   { name: "Pet", page: { name: "settings-pet" } },
   { name: "Open-source Licenses", page: { name: "settings-licenses" } },
   { name: "iPhone use", page: { name: "settings-iphone" } },
@@ -50,7 +51,12 @@ function options(page: unknown, size: { width: number; fontScale: number }, sche
     colorScheme: scheme,
     network: {
       "GET http://desk.test:9877/auth-check": { status: 503 },
-      "GET http://desk.test:9877/usage": json({ enabled: false, locked: "development" }),
+      "GET http://desk.test:9877/usage": json({ enabled: true, locked: "" }),
+      "GET http://desk.test:9877/feed": json({
+        enabled: true, rounds: [],
+        cost: { last_usd: 1.2, days7_usd: 1284.37, days30_usd: 4120.75, more: true, by_day: [{ day: "2030-03-05", usd: 210.1 }, { day: "2030-03-06", usd: 1074.27 }] },
+        hours: [{ hour: "morning", at: "07:30", on: true, usd: 112.5 }, { hour: "noon", at: "12:00", on: false, usd: 48.25 }, { hour: "evening", at: "18:00", on: true, usd: 48.25 }],
+      }),
     },
     host: {
       params: { page },

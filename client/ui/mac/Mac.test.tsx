@@ -1,3 +1,4 @@
+import manifest from "../nsh.json";
 import { describe, expect, open, test } from "nsh/test";
 import { confirmPairing, framesOf, item, paired, pairedTwo, phoneHost, pressWhenEnabled } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
@@ -469,9 +470,7 @@ describe("Mewla for Mac", () => {
     expect(app.shows("id:mac-place-settings >> id:selected-well")).toBe(true);
     expect(app.shows("id:settings-general >> text:Quick chat")).toBe(true);
     expect(app.shows("id:settings-general >> text:Appearance")).toBe(true);
-    expect(app.shows("id:settings-about >> id:mac-settings-version")).toBe(true);
-    // The phone's version rows are the Mac's one row here.
-    expect(app.shows("id:app-update")).toBe(false);
+    expect(app.shows("id:settings-about >> id:settings-version")).toBe(true);
     // Back is the gear's page, whose Settings row opens this page again.
     await app.press("id:page-back");
     await app.waitFor("id:computer-settings", { timeout: 10_000 });
@@ -1007,20 +1006,20 @@ describe("Mewla for Mac", () => {
     expect(app.shows("id:mac-access-watch")).toBe(false);
   }, 30_000);
 
-  test("Settings › About carries this app's update beside its version: Update to X, and the tap goes to the update", async () => {
+  test("Settings › About carries this app's update beside its version, and the tap goes to the update", async () => {
     const update = { kind: "available", update: { version: "0.4.18", versionCode: 0, fileName: "", url: "", sha256: "", size: 0 } };
     const base = phoneHost({ brain, conversations: { "brain-host": [] } }, { "app.pairing": () => pairing, "app.appUpdatePressed": () => undefined });
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: { ...base, params: { ...base.params, devScript: { settings: "general" }, appUpdate: update } } });
-    await app.waitFor("id:mac-settings-update");
-    expect(app.shows("text:Update to 0.4.18")).toBe(true);
-    await app.press("id:mac-settings-update");
+    await app.waitFor("id:app-update-action");
+    expect(app.shows(`text:${manifest.version} → 0.4.18`)).toBe(true);
+    await app.press("id:app-update-action");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"), { timeout: 5_000 });
   }, 30_000);
 
   test("Settings › About shows no update button while no update waits", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }) });
-    await app.waitFor("id:mac-settings-version");
-    expect(app.shows("id:mac-settings-update")).toBe(false);
+    await app.waitFor("id:settings-version");
+    expect(app.shows("id:app-update-action")).toBe(false);
   }, 30_000);
 
   // The keystroke itself is core/mac/shortcut.test.ts's: the test keyboard reaches only the main window.

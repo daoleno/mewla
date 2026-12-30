@@ -156,7 +156,7 @@
   "tray/Tray.test.tsx": 11,
   "tray/TrayChips.test.tsx": 2,
   "tray/TrayTitle.test.tsx": 12,
-  "update/AboutUpdateRow.test.tsx": 2,
+  "update/AboutRow.test.tsx": 2,
   "update/ChatUpdateRow.test.tsx": 4,
   "update/MacUpdate.test.tsx": 3,
   "update/MovedRows.test.tsx": 3,

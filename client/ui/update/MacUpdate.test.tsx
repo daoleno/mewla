@@ -1,3 +1,4 @@
+import manifest from "../nsh.json";
 import { describe, expect, open, test } from "nsh/test";
 import { desktopArtifact } from "../../core/update/desktopUpdate";
 import { paired, pairedTwo, phoneHost } from "../testing/fixtures";
@@ -49,31 +50,28 @@ describe("Mewla for Mac's own update", () => {
     expect(app.shows("id:update-button-busy")).toBe(false);
   }, 30_000);
 
-  test("Settings › version: Check for updates, busy while it looks, Up to date, the download, Restart to update, Try again with why", async () => {
+  test("Settings › version: up to date (a press looks again), busy while it looks, the download, Restart, Retry with why", async () => {
     const app = await open(APP, setup({ kind: "current" }, { settings: true }));
-    const row = "id:mac-settings-version";
-    await app.waitFor(`${row} >> id:mac-settings-update`, { timeout: 10_000 });
-    expect(app.shows(`${row} >> text:Check for updates`)).toBe(true);
-    expect(app.shows(`${row} >> text:Up to date`)).toBe(true);
-    await app.press("id:mac-settings-update");
+    const row = "id:settings-version";
+    await app.waitFor(`${row} >> text:Up to date`, { timeout: 10_000 });
+    await app.press(row);
     await app.waitUntil(() => pressed(app) === 1, { timeout: 5_000 });
 
     await app.host.send("app.appUpdate", { kind: "checking" });
     await app.waitUntil(() => !app.shows(`${row} >> text:Up to date`), { timeout: 5_000 });
-    await app.waitFor(`${row} >> id:mac-settings-update-ring`, { timeout: 5_000 });
 
     await app.host.send("app.appUpdate", { kind: "downloading", update, progress: 0.42 });
-    await app.waitFor(`${row} >> text:Downloading 42%`, { timeout: 5_000 });
-    expect(app.shows(`${row} >> id:mac-settings-update`)).toBe(false);
+    await app.waitFor(`${row} >> text:42%`, { timeout: 5_000 });
+    expect(app.shows(`${row} >> id:app-update-action`)).toBe(false);
 
     await app.host.send("app.appUpdate", { kind: "ready", update, fileName: "" });
-    await app.waitFor(`${row} >> text:Restart to update`, { timeout: 5_000 });
-    expect(app.shows(`${row} >> text:0.4.18 ready`)).toBe(true);
-    await app.press("id:mac-settings-update");
+    await app.waitFor(`${row} >> text:Restart`, { timeout: 5_000 });
+    expect(app.shows(`${row} >> text:${manifest.version} → 0.4.18`)).toBe(true);
+    await app.press("id:app-update-action");
     await app.waitUntil(() => pressed(app) === 2, { timeout: 5_000 });
 
     await app.host.send("app.appUpdate", { kind: "failed", update, message: "Mewla 0.4.18 did not start; still on 0.4.17" });
-    await app.waitFor(`${row} >> text:Try again`, { timeout: 5_000 });
+    await app.waitFor(`${row} >> text:Retry`, { timeout: 5_000 });
     expect(app.shows(`${row} >> text:Mewla 0.4.18 did not start; still on 0.4.17`)).toBe(true);
 
     await app.host.send("app.appUpdate", { kind: "checkFailed" });

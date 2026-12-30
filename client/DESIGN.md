@@ -230,12 +230,20 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   message waits in the queue and goes out by itself; one that could not be
   delivered shows a "!" you tap to send it again.
   Other actions (New chat, a Work action) fail with a toast.
+- **Design says it, not a sentence** (owner 12-30: 「用文字来表达功能，而不是良好设计」). A row is one line: its name, and one
+  value or one control at the right. A second line is only for a state the person must act on (an error, "No current
+  server"), never for how something works, what it costs, where it is kept or which build runs. An amount is a figure at the
+  right, or a figure with a picture on the row's own page; a time or a choice is a thing one touches; a control that
+  cannot be used is not shown. What only support needs is copied from the thing itself (held down, right click). Words are
+  deleted, not moved into a tooltip; an accessibility label may say more than the eye sees.
 - Settings (owner 12-17) is four groups a person can name, the most used
   first, none of one row where it can be helped: **Agents** (Permissions,
-  Model Providers: the computer's), **General** (Appearance as one segmented
-  row, Pet, Strong calendar alerts off the web, Friends), **Privacy** (usage
-  counts, Privacy Policy) and **About** (this app's version with its update
-  right under it, What's new, Support, licenses). There is no Virtual screen
+  Model Providers: the computer's), **General** (Appearance, Pet, Strong
+  calendar alerts off the web, Feed, Friends), **Privacy** (usage
+  counts, but not where the computer never sends any; Privacy Policy) and
+  **About** (`ui/update/AboutRow.tsx`: the app's mark, name and version with
+  the one state of its update in the same row, "0.5.46 → 0.5.47" and a button
+  while one waits; What's new, Support, licenses). There is no Virtual screen
   switch: agents always get a screen of their own where the computer can give
   one. Browser stays hidden from the menu.
 - **Mewla for Mac's places** (owner 12-16, the Mac redesign's option 1): Brain,
@@ -254,13 +262,12 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   there. The Mac adds its own rows to the groups
   (`ui/mac/MacSettingsRows.tsx`): Start at login, Quick chat and Screen in
   Quick Chat in General, Watch in Agents, Connections (where phones reach
-  this Mac, Turn off LAN) while This Mac is in use, and the version with its
-  one update control in About.
+  this Mac, Turn off LAN) while This Mac is in use.
 - **A row's label never breaks inside a word** (owner 12-17, "Appeara / nce" on a 363-point phone). A choice among a few
   words is a value row ("Appearance  Auto ›") whose sheet lists the choices, never a segmented control beside the label;
   a control after a title (`Row` `trailing`: a button, a switch, a state) goes under the title, at the right, when the title
   could not keep its longest word beside it (`longestWordWidth`, `kit/kit.tsx`); a state is a subtitle in its tone, not a word
-  that takes the title's room. No line explains why a switch is off: the disabled switch says it. A headless test holds it:
+  that takes the title's room. No line explains why a switch is off, and one that can never be used here is not shown. A headless test holds it:
   `ui/more/settings/SettingsWrap.test.tsx` measures every text of Settings and its pages at the owner's 363 points and at
   large text, against the width each word needs alone (`ui/testing/WordProbeApp.tsx`).
 - **A short name with a chip stays one line** (owner 12-29: of two agent rows, one had its chip underneath). Where the
@@ -489,7 +496,7 @@ screen at rest, no setting and no words that explain.
   **A press opens the card's page** (`ui/feed/CardPage.tsx`): the picture grows out of its place in the stream and goes back into it
   (`sharedElement`), all of them whole, to swipe at the first one's height, the video with sound, all the words, the source, Save, Share and
   Less in the header, what was said about it, and Brain's box at the foot. **A long press** (a right click) offers Save, Share, Open its
-  page, Less. What it cost is a row under its switch in Settings, General.
+  page, Less. What it took this week is the value of its row in Settings, General; its page there (`ui/more/settings/FeedSettings.tsx`) has the switch, the week as a figure over its days (none before the first that cost something), the agent that pays, and the three rounds of a day as tiles, each with its price and turned off by a press ("≈" for every figure that is not exact).
   In a wide window the Feed is a place in the bar at the left pane's foot, after Brain (`ui/shell/MacRail.tsx`; owner 12-30), only while it is on: marked
   while it or a card's page shows, with Brain's own ink dot while something is unread. The phone has the cat.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving

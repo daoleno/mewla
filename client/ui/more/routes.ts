@@ -18,6 +18,7 @@ export type MorePage =
   | { name: "settings-provider"; connectionId: string }
   | { name: "settings-agents" }
   | { name: "settings-friends" }
+  | { name: "settings-feed" }
   | { name: "settings-iphone" }
   | { name: "settings-phone" }
   | { name: "settings-pet" }

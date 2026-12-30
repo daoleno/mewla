@@ -3,7 +3,7 @@ import nacl from "../vendor/nacl";
 import {
   ANDROID_PACKAGE,
   appUpdatePending,
-  appUpdateRow,
+  aboutUpdate,
   playStateOf,
   updateStateWith,
   AUTO_CHECK_INTERVAL_MS,
@@ -190,47 +190,25 @@ describe("distribution channel", () => {
 describe("About update row", () => {
   const update = parseAndroidUpdateManifest(manifestText())!;
 
-  test("a build that cannot update has no row; otherwise it says where it stands", () => {
-    expect(appUpdateRow({ kind: "hidden" })).toBeNull();
-    expect(appUpdateRow({ kind: "idle" })).toEqual({ title: "Check for updates", busy: true, actionable: false });
-    expect(appUpdateRow({ kind: "checking" })).toEqual({ title: "Check for updates", busy: true, actionable: false });
-    expect(appUpdateRow({ kind: "current" })).toEqual({ title: "Check for updates", value: "Up to date", actionable: true });
-    expect(appUpdateRow({ kind: "checkFailed" })).toEqual({ title: "Check for updates", action: "Retry", actionable: true });
+  test("a build that cannot update says nothing of one; otherwise one state", () => {
+    expect(aboutUpdate({ kind: "hidden" })).toBeNull();
+    expect(aboutUpdate({ kind: "idle" })).toEqual({ busy: true });
+    expect(aboutUpdate({ kind: "checking" })).toEqual({ busy: true });
+    expect(aboutUpdate({ kind: "current" })).toEqual({ value: "Up to date", again: true });
+    expect(aboutUpdate({ kind: "checkFailed" })).toEqual({ problem: "Couldn't check for updates", action: "Retry" });
     // Only a waiting release dots Settings.
     for (const kind of ["hidden", "idle", "checking", "current", "checkFailed"] as const) {
       expect(appUpdatePending({ kind })).toBe(false);
     }
   });
 
-  test("a waiting update is a title, its version and one button, never a sentence", () => {
-    expect(appUpdateRow({ kind: "available", update })).toEqual({
-      title: "Update available",
-      subtitle: "v0.2.9",
-      action: "Update",
-      actionable: true,
-    });
-    expect(appUpdateRow({ kind: "downloading", update, progress: 0.426 })).toEqual({
-      title: "Downloading",
-      value: "42%",
-      progress: 0.426,
-      actionable: false,
-    });
-    expect(appUpdateRow({ kind: "ready", update, fileName: update.fileName })).toEqual({
-      title: "Ready to install",
-      subtitle: "v0.2.9",
-      action: "Install",
-      actionable: true,
-    });
-    expect(appUpdateRow({ kind: "failed", update, message: "x" })).toEqual({
-      title: "Update failed",
-      action: "Retry",
-      actionable: true,
-    });
-    expect(appUpdateRow({ kind: "needsPermission", update, fileName: update.fileName })).toEqual({
-      title: "Allow app installs",
-      action: "Continue",
-      actionable: true,
-    });
+  test("a waiting update is its version and one button, never a sentence", () => {
+    expect(aboutUpdate({ kind: "available", update })).toEqual({ next: "0.2.9", action: "Update" });
+    expect(aboutUpdate({ kind: "downloading", update, progress: 0.426 })).toEqual({ next: "0.2.9", value: "42%", progress: 0.426 });
+    expect(aboutUpdate({ kind: "ready", update, fileName: update.fileName })).toEqual({ next: "0.2.9", action: "Install" });
+    expect(aboutUpdate({ kind: "installing", update })).toEqual({ next: "0.2.9", busy: true });
+    expect(aboutUpdate({ kind: "failed", update, message: "x" })).toEqual({ next: "0.2.9", problem: "Update failed", action: "Retry" });
+    expect(aboutUpdate({ kind: "needsPermission", update, fileName: update.fileName })).toEqual({ next: "0.2.9", problem: "Allow app installs", action: "Continue" });
     expect(appUpdatePending({ kind: "available", update })).toBe(true);
     expect(appUpdatePending({ kind: "downloading", update, progress: 0 })).toBe(true);
   });
@@ -270,21 +248,21 @@ describe("the app's update and its code's package in one row", () => {
   test("a package that waits is never up to date: its version and a Restart, and the dot", () => {
     for (const app of [{ kind: "current" }, { kind: "checkFailed" }, { kind: "hidden" }, { kind: "available", update }] as const) {
       const state = updateStateWith(app, waiting);
-      expect(appUpdateRow(state)).toEqual({ title: "Update ready", value: "v0.5.12", action: "Restart", actionable: true });
+      expect(aboutUpdate(state)).toEqual({ next: "0.5.12", action: "Restart" });
       expect(appUpdatePending(state)).toBe(true);
     }
   });
 
   test("an early build has the row, and no dot: they come many times a day", () => {
     const state = updateStateWith({ kind: "current" }, { kind: "waiting", version: "0.5.12-early.3", build: 51203 });
-    expect(appUpdateRow(state)).toMatchObject({ title: "Update ready", value: "v0.5.12-early.3", action: "Restart" });
+    expect(aboutUpdate(state)).toEqual({ next: "0.5.12-early.3", action: "Restart" });
     expect(appUpdatePending(state)).toBe(false);
     expect(appUpdateMark(state)).toBeNull();
   });
 
   test("one coming in shows its share, without the dot", () => {
     const state = updateStateWith({ kind: "current" }, { ...waiting, kind: "downloading", progress: 0.42 });
-    expect(appUpdateRow(state)).toMatchObject({ title: "Downloading", value: "42%" });
+    expect(aboutUpdate(state)).toEqual({ next: "0.5.12", value: "42%", progress: 0.42 });
     expect(appUpdatePending(state)).toBe(false);
   });
 
@@ -388,7 +366,7 @@ describe("TestFlight availability", () => {
   test("the row matches Android's, and tapping opens TestFlight's app page before the invite link", () => {
     const update = { version: "0.2.88", buildNumber: 130, appId: "6790486999", publicLink: "https://testflight.apple.com/join/nMQheDCE" };
     const state = { kind: "testflightAvailable", update } as const;
-    expect(appUpdateRow(state)).toEqual({ title: "Update available", subtitle: "v0.2.88", action: "Update", actionable: true });
+    expect(aboutUpdate(state)).toEqual({ next: "0.2.88", action: "Update" });
     expect(appUpdatePending(state)).toBe(true);
     expect(testFlightUrls(update)).toEqual([
       "itms-beta://beta.itunes.apple.com/v1/app/6790486999",
@@ -418,12 +396,12 @@ describe("Play update", () => {
     expect(playStateOf({ status: "available", versionCode: 143 })).toMatchObject({ update: { version: "143" } });
   });
 
-  test("the row: Update, a download, then Restart to update; only a waiting build dots Settings", () => {
+  test("the row: Update, a download, then Restart; only a waiting build dots Settings", () => {
     const update = { version: "0.4.61", versionCode: 46199 };
-    expect(appUpdateRow({ kind: "playAvailable", update })).toEqual({ title: "Update available", subtitle: "v0.4.61", action: "Update", actionable: true });
-    expect(appUpdateRow({ kind: "playDownloading", update, progress: 0.5 })).toEqual({ title: "Downloading", value: "50%", progress: 0.5, actionable: false });
-    expect(appUpdateRow({ kind: "playDownloaded", update })).toEqual({ title: "Ready to update", subtitle: "v0.4.61", action: "Restart to update", actionable: true });
-    expect(appUpdateRow({ kind: "playFailed", update, message: "x" })).toEqual({ title: "Update failed", action: "Retry", actionable: true });
+    expect(aboutUpdate({ kind: "playAvailable", update })).toEqual({ next: "0.4.61", action: "Update" });
+    expect(aboutUpdate({ kind: "playDownloading", update, progress: 0.5 })).toEqual({ next: "0.4.61", value: "50%", progress: 0.5 });
+    expect(aboutUpdate({ kind: "playDownloaded", update })).toEqual({ next: "0.4.61", action: "Restart" });
+    expect(aboutUpdate({ kind: "playFailed", update, message: "x" })).toEqual({ next: "0.4.61", problem: "Update failed", action: "Retry" });
     for (const state of [{ kind: "playAvailable", update }, { kind: "playDownloaded", update }] as const) expect(appUpdatePending(state)).toBe(true);
   });
 });

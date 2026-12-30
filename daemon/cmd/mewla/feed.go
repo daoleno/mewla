@@ -352,7 +352,7 @@ const feedUsage = `Usage: mewla feed <command>
 A stream of things out in the world that matter to the person, made on this
 computer by Brain's own agent unless they turned it off in Settings, General,
 Feed: a round before they usually start, a small one before 12:00 and before
-18:00, and one when they pull it down. After a round nobody was there for, it
+18:00 (each can be turned off there), and one when they pull it down. After a round nobody was there for, it
 rests until they are back; for somebody who never opened it one is made, and no
 more.
 

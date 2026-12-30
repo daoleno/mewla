@@ -127,47 +127,6 @@ export function desktopUpdateButton(state: AppUpdateState): boolean {
 }
 
 /**
- * Settings' version row (mac/MacSettingsRows `MacVersionRow`): one control for every state of the update. `label` is the
- * button, `null` when the state has none (it is under way); `value` is the short state beside it; `detail` why it
- * failed; `progress` a download's share.
- */
-export interface DesktopUpdateControl {
-  label: string | null;
-  busy?: boolean;
-  value?: string;
-  detail?: string;
-  progress?: number;
-}
-
-export function desktopUpdateControl(state: AppUpdateState): DesktopUpdateControl | null {
-  switch (state.kind) {
-    case "hidden":
-      return null;
-    case "idle":
-    case "checking":
-      return { label: "Check for updates", busy: true };
-    case "current":
-      return { label: "Check for updates", value: "Up to date" };
-    case "checkFailed":
-      return { label: "Try again", detail: "Couldn't check for updates" };
-    case "available":
-      return { label: `Update to ${state.update.version}` };
-    case "downloading":
-      return { label: null, value: `Downloading ${Math.floor(state.progress * 100)}%`, progress: state.progress };
-    case "installing":
-      return state.progress !== undefined
-        ? { label: null, value: `Downloading ${Math.floor(state.progress * 100)}%`, progress: state.progress }
-        : { label: "Restart to update", busy: true, value: `Installing ${state.update.version}` };
-    case "ready":
-      return { label: "Restart to update", value: `${state.update.version} ready` };
-    case "failed":
-      return { label: "Try again", detail: state.message || `Mewla ${state.update.version} could not be installed` };
-    default:
-      return null;
-  }
-}
-
-/**
  * The updater reads `releases/latest/download/latest.json`; a release published without the Mac files answers that with
  * `HTTP 404`, and NSH rejects as "<manifest url>: HTTP 404". That is "no update here", not a failed check (a manifest
  * without its signature, `latest.json.sig: HTTP 404`, is a broken release and stays one).

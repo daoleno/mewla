@@ -419,70 +419,59 @@ export function updateOnOffer(state: AppUpdateState): boolean {
   return state.kind === "available" || state.kind === "testflightAvailable";
 }
 
-/** What the About section's update row shows: a short state, and the one action when there is one. */
-export interface AppUpdateRowModel {
-  title: string;
-  /** The version a waiting update carries. */
-  subtitle?: string;
-  /** A short state beside the title. */
+/** What stands beside this app's version in Settings › About: at most one state and one thing to do. */
+export interface AboutUpdate {
+  /** The version that comes, after this one ("0.5.46 → 0.5.47"). */
+  next?: string;
+  /** What went wrong, or what only the person can do, under the version. */
+  problem?: string;
+  /** The state in a word or a figure. */
   value?: string;
-  /** The compact button, when the state has an action. */
+  /** The button. */
   action?: string;
-  /** Whether tapping does something: the action, or checking again. */
-  actionable: boolean;
+  /** Nothing waits: a press looks again. */
+  again?: boolean;
   busy?: boolean;
   /** Download progress, 0 to 1. */
   progress?: number;
 }
 
-/**
- * The update row under the app's version. Null where this build cannot update
- * itself; otherwise it always says where it stands in a few words.
- */
-export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
+/** Null where this build cannot update itself. `desktop`: Mewla for Mac, whose update starts the window again and says why it failed. */
+export function aboutUpdate(state: AppUpdateState, desktop = false): AboutUpdate | null {
+  const coming = (version: string, progress?: number): AboutUpdate => (progress === undefined ? { next: version, busy: true } : { next: version, value: `${Math.floor(progress * 100)}%`, progress });
   switch (state.kind) {
     case "hidden":
       return null;
     case "idle":
     case "checking":
-      return { title: "Check for updates", busy: true, actionable: false };
+      return { busy: true };
     case "current":
-      return { title: "Check for updates", value: "Up to date", actionable: true };
+      return { value: "Up to date", again: true };
     case "checkFailed":
-      return { title: "Check for updates", action: "Retry", actionable: true };
+      return { problem: "Couldn't check for updates", action: "Retry" };
     case "available":
-      return { title: "Update available", subtitle: `v${state.update.version}`, action: "Update", actionable: true };
     case "testflightAvailable":
-      return { title: "Update available", subtitle: `v${state.update.version}`, action: "Update", actionable: true };
-    case "downloading":
-      return {
-        title: "Downloading",
-        value: `${Math.floor(state.progress * 100)}%`,
-        progress: state.progress,
-        actionable: false,
-      };
-    case "needsPermission":
-      return { title: "Allow app installs", action: "Continue", actionable: true };
-    case "ready":
-      return { title: "Ready to install", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
-    case "installing":
-      return state.progress !== undefined
-        ? { title: "Installing", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false }
-        : { title: "Installing", subtitle: `v${state.update.version}`, busy: true, actionable: false };
-    case "failed":
-    case "playFailed":
-      return { title: "Update failed", action: "Retry", actionable: true };
     case "playAvailable":
-      return { title: "Update available", subtitle: `v${state.update.version}`, action: "Update", actionable: true };
+      return { next: state.update.version, action: "Update" };
+    case "downloading":
     case "playDownloading":
-      return { title: "Downloading", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false };
-    case "playDownloaded":
-      return { title: "Ready to update", subtitle: `v${state.update.version}`, action: "Restart to update", actionable: true };
+      return coming(state.update.version, state.progress);
     case "packageDownloading":
-      return { title: "Downloading", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false };
+      return coming(state.version, state.progress);
+    case "needsPermission":
+      return { next: state.update.version, problem: "Allow app installs", action: "Continue" };
+    case "ready":
+      return { next: state.update.version, action: desktop ? "Restart" : "Install" };
+    case "installing":
+      return coming(state.update.version, state.progress);
+    case "failed":
+      return { next: state.update.version, problem: (desktop && state.message) || "Update failed", action: "Retry" };
+    case "playFailed":
+      return { next: state.update.version, problem: "Update failed", action: "Retry" };
+    case "playDownloaded":
     case "packageReady":
-      return { title: "Update ready", value: `v${state.update.version}`, action: "Restart", actionable: true };
+      return { next: state.update.version, action: "Restart" };
     case "packageRestarting":
-      return { title: "Restarting", value: `v${state.version}`, busy: true, actionable: false };
+      return coming(state.version);
   }
 }

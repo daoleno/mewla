@@ -9,7 +9,7 @@ const states = [
   ["5-failed", { kind: "failed", update, message: "Mewla 0.4.88 did not start; still on 0.4.87" }],
   ["6-check-failed", { kind: "checkFailed" }],
 ];
-await app.waitFor("id:mac-settings-version", { timeout: 20000 });
+await app.waitFor("id:settings-version", { timeout: 20000 });
 await app.setViewport(720, 760);
 // The first event reaches the page late: one sent ahead, so each picture shows its own state.
 await app.host.send("app.appUpdate", { kind: "current" });
