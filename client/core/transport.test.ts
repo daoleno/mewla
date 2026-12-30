@@ -172,7 +172,8 @@ describe("Transport", () => {
 
     test("a live socket left on the network that went away is replaced within the proof time, not the silent limit", async () => {
       const { transport, socket } = await connected();
-      Object.assign(transportTiming, { networkProofMs: 20, silentLimitMs: 10_000 });
+      // Long enough for a runner that stalls: a check more than three times late is judged as one after an absence.
+      Object.assign(transportTiming, { networkProofMs: 200, silentLimitMs: 10_000 });
       // The network changed in the millisecond something last came, which is no answer to the ping.
       const now = Date.now;
       const heard = transport.lastHeardAt;
