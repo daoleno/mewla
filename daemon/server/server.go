@@ -125,6 +125,9 @@ type notificationRecorder interface {
 
 // Server handles WebSocket connections from the Mewla mobile app.
 type Server struct {
+	// What Session pages keep in localStorage (session_page_store.go).
+	pageStores sessionPageStores
+
 	releaseMail func(context.Context) error
 	// liveText holds the replies streaming to the Brain host (Brain Chat's
 	// live text); nil, or off, shows none.

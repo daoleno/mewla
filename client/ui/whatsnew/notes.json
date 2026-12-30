@@ -14,6 +14,8 @@
         }
       ],
       "fixes": [
+        "An HTML page keeps your place and marks after you close it.",
+        "Android's Back goes back inside an HTML page before it closes the file.",
         "In a wide window the Feed has its own button at the lower left."
       ]
     },

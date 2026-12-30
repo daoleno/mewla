@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageUrl } from "./sessionPage";
+import { sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, sessionPageStepper, sessionPageUrl } from "./sessionPage";
 
 describe("Session page", () => {
   test("its URL is the grant's path on the computer as this client reaches it", () => {
@@ -83,5 +83,45 @@ describe("a page's download link", () => {
     });
     await expect(sessionPageFileMetadata(file, answer(401, {}))).rejects.toThrow("expired");
     await expect(sessionPageFileMetadata(file, answer(200, {}))).rejects.toThrow("how large");
+  });
+});
+
+describe("Back inside a page", () => {
+  /** A web view whose page is `depth` steps into its history: it runs what is injected, in a stand-in window. */
+  function page(depth: number, length = depth + 1) {
+    const listeners = new Map<string, Set<() => void>>();
+    const history = {
+      length,
+      back: () => void queueMicrotask(() => {
+        if (depth === 0) return;
+        depth -= 1;
+        for (const listener of listeners.get("popstate") ?? []) listener();
+      }),
+    };
+    const add = (name: string, listener: () => void) => void (listeners.get(name) ?? listeners.set(name, new Set()).get(name)!).add(listener);
+    const remove = (name: string, listener: () => void) => void listeners.get(name)?.delete(listener);
+    const steps = sessionPageStepper();
+    const window = { nsh: { postMessage: (data: string) => void steps.hear(data) } };
+    const web = { injectJavaScript: (script: string) => void new Function("window", "history", "addEventListener", "removeEventListener", script)(window, history, add, remove) };
+    return { depth: () => depth, take: () => steps.take(web) };
+  }
+
+  test("takes a step while the page has one, then none", async () => {
+    const web = page(2);
+    expect(await web.take()).toBe(true);
+    expect(await web.take()).toBe(true);
+    expect(web.depth()).toBe(0);
+    expect(await web.take()).toBe(false);
+  });
+
+  test("a page with no history is not asked to go anywhere", async () => {
+    expect(await page(0).take()).toBe(false);
+  });
+
+  test("a page that does not answer lets Back close it, and only an answer is taken for one", async () => {
+    const steps = sessionPageStepper(1);
+    expect(await steps.take({ injectJavaScript: () => {} })).toBe(false);
+    for (const data of ["{", "null", '{"open":"https://x"}', '{"back":1}']) expect(steps.hear(data)).toBe(false);
+    expect(steps.hear('{"back":true}')).toBe(true);
   });
 });

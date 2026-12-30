@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net/http"
@@ -28,7 +29,8 @@ import (
 // daemon's or the app's origin (every response is a CSP sandbox without allow-same-origin),
 // its requests are confined to the grant's path and https, and it cannot frame or navigate
 // the app. The storage its opaque origin is refused (localStorage, sessionStorage, cookies) it
-// gets in memory, for one load, from a script served at the top of each of its HTML files.
+// gets in memory from a script served at the top of each of its HTML files; what it puts in
+// localStorage the daemon keeps for that file (session_page_store.go).
 const (
 	sessionPagePrefix = "/session-page/"
 	// A page's later loads (a chart's data, a tab's script) come while the person reads it.
@@ -55,8 +57,10 @@ type sessionPageGrant struct {
 	Entry    string `json:"entry"`
 	Siblings bool   `json:"siblings"`
 	// Copied: the page is on another computer, served from this one's copy of it, so it has no files beside it.
-	Copied      bool  `json:"copied,omitempty"`
-	ExpiresAtMS int64 `json:"exp"`
+	Copied bool `json:"copied,omitempty"`
+	// Store names the file whose localStorage the page keeps (sessionPageStoreIdentity).
+	Store       string `json:"store,omitempty"`
+	ExpiresAtMS int64  `json:"exp"`
 }
 
 // handleSessionPageGrant signs a grant for an HTML file of a live Session (device-signed,
@@ -107,7 +111,10 @@ func (s *Server) handleSessionPageGrant(w http.ResponseWriter, r *http.Request) 
 	entry := resolved.canonicalPath
 	// A page of a Session on another computer: its path is that computer's, never looked up on this disk. The page
 	// itself is served from the copy just made of it; the files beside it stay where they are.
-	copied := s.remoteWorkerComputer(strings.TrimSpace(request.WorkerID)) != ""
+	computer := s.remoteWorkerComputer(strings.TrimSpace(request.WorkerID))
+	copied := computer != ""
+	// Before entry becomes the local copy's path: the store belongs to the file where it is.
+	store := sessionPageStoreIdentity(computer, resolved.canonicalPath)
 	if copied {
 		local, ok := resolved.file.(*os.File)
 		if !ok {
@@ -126,8 +133,9 @@ func (s *Server) handleSessionPageGrant(w http.ResponseWriter, r *http.Request) 
 		DeviceID:    device.ID,
 		Root:        root,
 		Entry:       filepath.Base(entry),
-		Siblings:    !copied && sessionPageServesFolder(root),
+		Siblings:    !copied && sessionPageServesFolder(root, s.auth.StorageDir()),
 		Copied:      copied,
+		Store:       store,
 		ExpiresAtMS: s.sessionFileCapabilityNow().Add(sessionPageGrantTTL).UnixMilli(),
 	}
 	token, err := s.signSessionPageGrant(grant)
@@ -151,7 +159,8 @@ func isSessionPageFile(resolved *resolvedSessionFile) bool {
 // the folder downward is the account's or the daemon's private ground: the filesystem root, the
 // home folder or a folder holding it, the state root or a folder holding it, and the state root's
 // own files (identity, paired devices, credentials) but for the folders agents write pages in.
-func sessionPageServesFolder(root string) bool {
+// stateDirs are the ones this daemon uses besides the state root (`-state-dir`).
+func sessionPageServesFolder(root string, stateDirs ...string) bool {
 	root = filepath.Clean(root)
 	if filepath.Dir(root) == root {
 		return false
@@ -161,13 +170,20 @@ func sessionPageServesFolder(root string) bool {
 		return false
 	}
 	home = statedir.Canonical(home)
-	state := statedir.Canonical(statedir.Default(home))
-	if pathWithin(home, root) || pathWithin(state, root) {
+	if pathWithin(home, root) {
 		return false
 	}
-	if !pathWithin(root, state) {
-		return true
+	for _, state := range append(stateDirs, statedir.Default(home)) {
+		state = statedir.Canonical(state)
+		if pathWithin(state, root) || (pathWithin(root, state) && !sessionPageFolderOfAgents(root, state)) {
+			return false
+		}
 	}
+	return true
+}
+
+// sessionPageFolderOfAgents: root is in one of the folders of a state directory that agents write pages in.
+func sessionPageFolderOfAgents(root, state string) bool {
 	for _, open := range []string{filepath.Join("brain", "workspace"), "worktrees", "t"} {
 		if pathWithin(root, filepath.Join(state, open)) {
 			return true
@@ -195,6 +211,11 @@ func (s *Server) signSessionPageGrant(grant sessionPageGrant) (string, error) {
 
 // verifySessionPageGrant: the token's grant, signed by this daemon for a device still paired, not expired.
 func (s *Server) verifySessionPageGrant(token string) (sessionPageGrant, error) {
+	return s.sessionPageGrantWithin(token, 0)
+}
+
+// sessionPageGrantWithin is verifySessionPageGrant that also takes a grant expired no longer than grace ago.
+func (s *Server) sessionPageGrantWithin(token string, grace time.Duration) (sessionPageGrant, error) {
 	var grant sessionPageGrant
 	encoded, signature, ok := strings.Cut(token, ".")
 	if !ok || encoded == "" || signature == "" {
@@ -217,7 +238,7 @@ func (s *Server) verifySessionPageGrant(token string) (sessionPageGrant, error) 
 	}
 	now := s.sessionFileCapabilityNow()
 	expires := time.UnixMilli(grant.ExpiresAtMS)
-	if !now.Before(expires) || expires.After(now.Add(sessionPageGrantTTL+time.Second)) {
+	if !now.Before(expires.Add(grace)) || expires.After(now.Add(sessionPageGrantTTL+time.Second)) {
 		return grant, errors.New("expired Session page grant")
 	}
 	return grant, nil
@@ -229,6 +250,10 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	token, escaped, _ := strings.Cut(rest, "/")
 	// Every answer, a refusal too, is sandboxed: nothing served here runs with the daemon's origin.
 	setSessionPageHeaders(w, r.Host, sessionPagePrefix+token+"/")
+	if escaped == sessionPageStorePath && r.Method == http.MethodPost {
+		s.handleSessionPageStore(w, r, token)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -254,12 +279,21 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	serveSessionPageFile(w, r, relative, info, file)
+	// Read after the file, so a write the page sent just before loading again is in.
+	store := sessionPageSources(r.Host, sessionPagePrefix+token+"/"+sessionPageStorePath)
+	serveSessionPageFile(w, r, relative, info, file, func(page []byte) []byte {
+		kept := s.sessionPageKept(grant)
+		if kept != "null" {
+			page = allowSessionPageStore(page, store)
+		}
+		return withSessionPageScripts(page, kept)
+	})
 }
 
 // serveSessionPageFile answers one file of a page: an HTML file with the page's scripts added, everything else as
 // it is, streamed. `disposition=attachment` (as for /session-file) saves the file's own bytes, named `filename`.
-func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative string, info os.FileInfo, file io.ReaderAt) {
+// serve makes an HTML file what is sent: its scripts added, with what its storage holds.
+func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative string, info os.FileInfo, file io.ReaderAt, serve func([]byte) []byte) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	attachment := r.URL.Query().Get("disposition") == "attachment"
 	if !attachment && isSessionPageReadWhole(relative) && info.Size() > maxSessionPageFileBytes {
@@ -281,7 +315,10 @@ func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative strin
 			return
 		}
 		w.Header().Set("Content-Type", sessionPageHTMLContentType(page))
-		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withSessionPageScripts(page)))
+		// It carries the store, which changes while the file does not: never from a cache, and no date to
+		// answer "not modified" against.
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, info.Name(), time.Time{}, bytes.NewReader(serve(page)))
 		return
 	}
 	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" && !attachment {
@@ -302,11 +339,12 @@ func isSessionPageReadWhole(relative string) bool {
 func writeSessionPageTooBig(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusRequestEntityTooLarge)
-	_, _ = w.Write(withSessionPageScripts([]byte(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:17px system-ui,sans-serif;padding:24px">` +
-		`<p>This is too big to show here (over 64 MB). Download it to open it.</p><p><a href="?disposition=attachment" download>Download it</a></p>`)))
+	_, _ = w.Write(withSessionPageScripts([]byte(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:17px system-ui,sans-serif;padding:24px">`+
+		`<p>This is too big to show here (over 64 MB). Download it to open it.</p><p><a href="?disposition=attachment" download>Download it</a></p>`), "null"))
 }
 
-// sessionPageStorageScript stands in for the storage the page's opaque origin is refused (session_page_storage.js).
+// sessionPageStorageScript stands in for the storage the page's opaque origin is refused (session_page_storage.js):
+// a function, called with what the page's localStorage holds.
 //
 //go:embed session_page_storage.js
 var sessionPageStorageScript string
@@ -332,21 +370,21 @@ func isSessionPageHTML(relative string) bool {
 	return false
 }
 
-// sessionPageScripts is what every HTML file of a page is given.
-func sessionPageScripts() string {
-	return "<script>" + sessionPageStorageScript + "</script><script>" + sessionPageDownloadsScript + "</script>"
+// sessionPageScripts is what every HTML file of a page is given; kept is a JavaScript literal.
+func sessionPageScripts(kept string) string {
+	return "<script>" + sessionPageStorageScript + "(" + kept + ");</script><script>" + sessionPageDownloadsScript + "</script>"
 }
 
 // withSessionPageScripts puts the page's scripts before anything of its own runs: after its doctype,
 // or first (after a byte order mark) when it has none.
-func withSessionPageScripts(page []byte) []byte {
+func withSessionPageScripts(page []byte, kept string) []byte {
 	at := 0
 	if match := sessionPageDoctype.FindIndex(page); match != nil {
 		at = match[1]
 	} else if bytes.HasPrefix(page, sessionPageBOM) {
 		at = len(sessionPageBOM)
 	}
-	scripts := sessionPageScripts()
+	scripts := sessionPageScripts(kept)
 	served := make([]byte, 0, len(page)+len(scripts))
 	served = append(served, page[:at]...)
 	served = append(served, scripts...)
@@ -368,7 +406,7 @@ func sessionPageHTMLContentType(page []byte) string {
 // its own loads go only below its grant, to https and to data:/blob:.
 func setSessionPageHeaders(w http.ResponseWriter, host, grantPath string) {
 	header := w.Header()
-	scope := "http://" + host + grantPath + " https://" + host + grantPath
+	scope := sessionPageSources(host, grantPath)
 	header.Set("Content-Security-Policy", strings.Join([]string{
 		"sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads",
 		"default-src " + scope + " https: data: blob: 'unsafe-inline' 'unsafe-eval'",
@@ -381,6 +419,86 @@ func setSessionPageHeaders(w http.ResponseWriter, host, grantPath string) {
 	header.Set("Access-Control-Allow-Origin", "*")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
+}
+
+// sessionPageSources is a grant's path, or one below it, as a policy's sources, on the host the page was asked from.
+func sessionPageSources(host, path string) string {
+	return "http://" + host + path + " https://" + host + path
+}
+
+var (
+	// A policy the page sets for itself, and where its own content starts: a policy rules what comes after it, so one
+	// that means anything stands before the first script or the body. Nothing past there is touched (a script's text
+	// may hold a tag of its own).
+	sessionPagePolicy  = regexp.MustCompile(`(?is)<meta\b[^>]*?\bhttp-equiv\s*=\s*["']?content-security-policy["']?(?:[^>"']|"[^"]*"|'[^']*')*>`)
+	sessionPageContent = regexp.MustCompile(`(?is)(\bcontent\s*=\s*)(?:"([^"]*)"|'([^']*)')`)
+	sessionPageStarts  = regexp.MustCompile(`(?i)<(?:script|body)\b`)
+)
+
+// allowSessionPageStore adds the page's store to where a policy of the page's own lets it connect: a report that
+// shuts itself off (connect-src 'none', or a default-src that says as much) still keeps its reader's place. Only
+// that one address is added; the sandbox and the daemon's own policy stand as they were.
+func allowSessionPageStore(page []byte, sources string) []byte {
+	head := len(page)
+	if at := sessionPageStarts.FindIndex(page); at != nil {
+		head = at[0]
+	}
+	allowed := sessionPagePolicy.ReplaceAllFunc(page[:head], func(tag []byte) []byte {
+		return sessionPageContent.ReplaceAllFunc(tag, func(attribute []byte) []byte {
+			parts := sessionPageContent.FindSubmatch(attribute)
+			value := string(parts[2]) + string(parts[3])
+			policy, changed := allowConnect(html.UnescapeString(value), sources)
+			if !changed {
+				return attribute
+			}
+			return []byte(string(parts[1]) + `"` + html.EscapeString(policy) + `"`)
+		})
+	})
+	return append(allowed, page[head:]...)
+}
+
+// allowConnect adds sources to what a policy allows connect-src, which falls back to default-src; a policy that
+// says neither already allows them.
+func allowConnect(policy, sources string) (string, bool) {
+	directives := strings.Split(policy, ";")
+	connect, fallback := -1, -1
+	for i, directive := range directives {
+		fields := strings.Fields(directive)
+		if len(fields) == 0 {
+			continue
+		}
+		// A repeated directive is ignored by the browser: the first one rules.
+		switch strings.ToLower(fields[0]) {
+		case "connect-src":
+			if connect < 0 {
+				connect = i
+			}
+		case "default-src":
+			if fallback < 0 {
+				fallback = i
+			}
+		}
+	}
+	from := connect
+	if from < 0 {
+		from = fallback
+	}
+	if from < 0 {
+		return policy, false
+	}
+	allowed := []string{"connect-src"}
+	for _, source := range strings.Fields(directives[from])[1:] {
+		if !strings.EqualFold(source, "'none'") {
+			allowed = append(allowed, source)
+		}
+	}
+	added := " " + strings.Join(append(allowed, sources), " ")
+	if connect >= 0 {
+		directives[connect] = added
+	} else {
+		directives = append(directives, added)
+	}
+	return strings.Join(directives, ";"), true
 }
 
 // sessionPageRelativePath: the path below the page's folder, refused when any part is empty,
