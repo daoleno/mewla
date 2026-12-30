@@ -54,6 +54,12 @@ describe("Select text on a held piece", () => {
     expect(words).not.toContain("deploy");
   });
 
+  test("a paragraph over a card in the same piece, without the card's words", async () => {
+    const piece = "The clip is ready.\n\n```ask\nPost the clip?\n```";
+    expect(await selected(piece, "The clip is ready.")).toBe("The clip is ready.");
+    expect(await selected(piece, "Post the clip?")).toBe("Post the clip?");
+  });
+
   test("a quoted line, and a heading", async () => {
     expect(await selected("## Tonight\nTwo things.\n\n> said before\n>\n> and again", "and again")).toBe("and again");
     expect(await selected("## Tonight\nTwo things.", "Tonight")).toBe("Tonight");
