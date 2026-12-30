@@ -108,6 +108,7 @@ type CardView struct {
 	ID        string `json:"id"`
 	Headline  string `json:"headline"`
 	Why       string `json:"why,omitempty"`
+	Cover     *Cover `json:"cover,omitempty"`
 	URL       string `json:"url"`
 	Source    string `json:"source"`
 	Published string `json:"published"`
@@ -129,6 +130,7 @@ type PictureView struct {
 	Path   string `json:"path"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	Look   *Look  `json:"look,omitempty"`
 }
 
 // FilmView is a card's video.
@@ -138,7 +140,7 @@ type FilmView struct {
 }
 
 func (s *Store) pictureView(one Picture) PictureView {
-	return PictureView{filepath.Join(s.Dir, filepath.Base(one.File)), one.Width, one.Height}
+	return PictureView{filepath.Join(s.Dir, filepath.Base(one.File)), one.Width, one.Height, one.Look}
 }
 
 // inOrder are the rounds as they are read: the latest first, each followed by
@@ -207,7 +209,7 @@ func (m *Maker) View() (View, error) {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
 				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Read: card.ReadAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
 			if card.Picture != "" {
-				c.Pictures = append(c.Pictures, m.Store.pictureView(Picture{card.Picture, card.Width, card.Height}))
+				c.Pictures = append(c.Pictures, m.Store.pictureView(Picture{card.Picture, card.Width, card.Height, card.Look}))
 				c.Picture = c.Pictures[0].Path
 			}
 			for _, one := range card.More {

@@ -34,7 +34,9 @@ type Card struct {
 	Headline string `json:"headline"`
 	// Why is what it means for the person; empty on a small one, whose
 	// headline tells it all.
-	Why    string `json:"why,omitempty"`
+	Why string `json:"why,omitempty"`
+	// Cover is what stands large on the card when it has no picture to show.
+	Cover  *Cover `json:"cover,omitempty"`
 	URL    string `json:"url"`
 	Source string `json:"source"`
 	// Published is the day it came out (YYYY-MM-DD): the page's own word, else
@@ -50,6 +52,7 @@ type Card struct {
 	Picture string    `json:"picture,omitempty"`
 	Width   int       `json:"width,omitempty"`
 	Height  int       `json:"height,omitempty"`
+	Look    *Look     `json:"look,omitempty"`
 	More    []Picture `json:"more,omitempty"`
 	Film    *CardFilm `json:"film,omitempty"`
 
@@ -67,6 +70,7 @@ type Picture struct {
 	File   string `json:"file"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	Look   *Look  `json:"look,omitempty"`
 }
 
 // CardFilm is a page's video on its card, with its still.

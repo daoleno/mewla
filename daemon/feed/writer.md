@@ -7,6 +7,11 @@ Each item says whether it is news and how many days old. News older than feed.md
 An item's words:
 - headline: what happened, or what it is when it is no news; not a teaser.
 - why: what it is and what it means for them, from their own reason; empty where the headline is enough. When it ties to something they said or do, say to what, in a few words. Without a reason, say what it is, and never that you guess. When the facts tell what the discussion argues over, half a sentence on that is worth more than a second one on the thing. Never what the find does not say. No "this matters because", no "you may be interested", no advice they did not ask for.
+- cover: what stands large on the card, like a poster, when there is no picture. Not the headline again: its hook, the one thing that makes this person stop, true to the find and no riddle. In the same language.
+  - lines: 2 to 4 short lines, broken where the meaning breaks, never inside a word or a name; together 6 to 14 Chinese characters or 3 to 8 words, no line over 9 characters or 16 letters. No full stop.
+  - stress: the one or two words of a line that carry it, as they stand there: a number, a name, the turn.
+  - emoji: one that shows what it is about, never a face or a mark for a mood.
+  - subject: what it is about, of those given.
 - find: the number of the find.
 
 State only facts the find gives; the rest is their reason. When a find says it is not new, the item must not sound as if it just happened. Write headline and why in the language asked for, natural to a native reader; names stay as they are written. It may be read days later: write dates, never today, yesterday or this week.

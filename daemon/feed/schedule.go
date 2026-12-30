@@ -212,6 +212,7 @@ func (m *Maker) back(kept state, wrote func() []time.Time) {
 func (m *Maker) Run(ctx context.Context, every time.Duration, wrote func() []time.Time, zone func() *time.Location) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
+	m.Store.lookAgain(ctx)
 	for {
 		m.look(ctx, wrote, zone())
 		select {

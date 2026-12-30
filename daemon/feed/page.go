@@ -472,7 +472,8 @@ func fitPicture(raw []byte, least, edge int) (fetched, bool) {
 	if size, _, err = image.DecodeConfig(bytes.NewReader(fit)); err != nil {
 		return fetched{}, false
 	}
-	return fetched{raw: fit, kind: kind, width: size.Width, height: size.Height, print: printOf(picture)}, true
+	look := lookAt(picture)
+	return fetched{raw: fit, kind: kind, width: size.Width, height: size.Height, print: printOf(picture), look: &look}, true
 }
 
 // keepPicture writes a card's picture beside the feed.
@@ -481,5 +482,5 @@ func (s *Store) keepPicture(name string, picture fetched) (Picture, bool) {
 	if extension == "" || os.MkdirAll(s.Dir, 0o700) != nil || atomicfile.Write(filepath.Join(s.Dir, name+extension), picture.raw, 0o600) != nil {
 		return Picture{}, false
 	}
-	return Picture{File: name + extension, Width: picture.width, Height: picture.height}, true
+	return Picture{File: name + extension, Width: picture.width, Height: picture.height, Look: picture.look}, true
 }

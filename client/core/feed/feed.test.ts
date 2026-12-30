@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withRead, type Feed, type FeedRow } from "./feed";
+import { feedCameTo, feedCostLine, feedNew, feedResult, feedReveal, feedRows, feedSource, feedTalk, feedTalked, feedTime, filmLength, readCards, readFeed, withRead, type Feed, type FeedRow } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; cards: object[] };
@@ -46,21 +46,25 @@ describe("the feed", () => {
     expect([filmLength(5), filmLength(83), filmLength(3723)]).toEqual(["0:05", "1:23", "1:02:03"]);
   });
 
-  test("one line on top says what the computer is about, and what waits stands nowhere yet", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b")] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
-    const line = feedLine(feed(rounds, { making: true }));
-    expect(told(feedRows(feed(rounds), { line }))).toEqual(["line", "a", "b", "c"]);
-    expect(told(feedRows(feed(rounds), { line, saved: true }))).toEqual([]);
+  test("what waits stands nowhere yet; Saved holds only what is kept", () => {
+    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a"), card("b", { saved: true })] }, { id: "r1", made_at: "2030-03-04", cards: [card("c")] }];
+    expect(told(feedRows(feed(rounds)))).toEqual(["a", "b", "c"]);
     expect(told(feedRows(feed(rounds), { waiting: new Set(["b"]) }))).toEqual(["a", "c"]);
+    expect(told(feedRows(feed(rounds), { saved: true, waiting: new Set(["b"]) }))).toEqual(["b"]);
   });
 
-  test("the line: it looks, it found nothing, why it could not; else none", () => {
-    const rounds = [{ id: "r2", made_at: "2030-03-05", cards: [card("a")] }];
-    const state = (more: object, asking = false) => feedLine(feed(rounds, more), asking)?.state;
-    expect([state({}), state({}, true), state({ making: true, trouble: "No." }), state({ empty: true }), state({ trouble: "No." })]).toEqual([undefined, "looking", "looking", "nothing", "trouble"]);
-    expect(feedLine(feed(rounds, { trouble: "No." }))?.text).toBe("No.");
-    // Without a card the middle of the page says it.
-    expect([feedLine(feed([], { trouble: "No." })), feedLine(feed([], { empty: true })), feedLine(null, true), feedLine({ ...feed(rounds, { making: true }), enabled: false })]).toEqual([null, null, null, null]);
+  test("what a look came to is said only when it came to nothing", () => {
+    expect([feedCameTo(feed([])), feedCameTo(feed([], { empty: true })), feedCameTo(feed([], { trouble: "No.", empty: true })), feedCameTo(null)]).toEqual(["", "Nothing new", "No.", ""]);
+  });
+
+  test("a picture's look and a cover's words are taken as the computer gives them, and left out when they are no such thing", () => {
+    const one = readFeed({ enabled: true, rounds: [{ id: "r", made_at: "2030-03-05", cards: [
+      card("a", { cover: { lines: [" The kettle ", "", "that waits"], stress: "waits", emoji: "🫖", subject: "life" }, pictures: [{ path: "/a", width: 9, height: 9, look: { x: 0.2, y: 3, shape: 1.16, ground: "#FFFFFF" } }, { path: "/b", width: 9, height: 9, look: { kind: "words", x: 0.5, y: 0.5, shape: 1, ground: "red" } }] }),
+      card("b", { cover: { lines: [] }, pictures: [{ path: "/c", width: 9, height: 9, look: "none" }] }),
+    ] }] }).rounds[0]!.cards;
+    expect(one[0]!.cover).toEqual({ lines: ["The kettle", "that waits"], stress: "waits", emoji: "🫖", subject: "life" });
+    expect(one[0]!.pictures.map((picture) => picture.look)).toEqual([{ kind: "cut", x: 0.2, y: 1, shape: 1.16, ground: "#FFFFFF" }, { kind: "words", x: 0.5, y: 0.5, shape: 1, ground: "" }]);
+    expect([one[1]!.cover, one[1]!.pictures[0]!.look]).toEqual([null, null]);
   });
 
   test("a scheduled action's result is on top under its name", () => {
