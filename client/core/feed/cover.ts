@@ -31,15 +31,16 @@ const SUBJECTS: Record<string, Subject> = {
 export const subjectOf = (cover: FeedCover): Subject => SUBJECTS[cover.subject] ?? SUBJECTS[""]!;
 
 const FULL = /[\u1100-\u115F\u2E80-\u303E\u3041-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]|[\uD83C-\uDBFF]/;
-/** A character's width in its text's size, on the generous side of the system fonts: too few lines would cut words, one too many only leaves a gap. */
+/** A character's width in its text's size, a little over the system fonts' (Roboto, SF): too few lines would cut words, one too many only leaves a gap. */
 export function em(char: string): number {
   if (FULL.test(char)) return 1;
   if (/[“”‘’…—]/.test(char)) return 1;
-  if (/[ .,:;'|!ijl]/.test(char)) return 0.31;
-  if (/[frtI()[\]/-]/.test(char)) return 0.42;
-  if (/[mwMW%@]/.test(char)) return 0.94;
-  if (/[A-Z&]/.test(char)) return 0.72;
-  return 0.6;
+  if (/[ .,:;'|!ijlI]/.test(char)) return 0.28;
+  if (/[frt()[\]/]/.test(char)) return 0.38;
+  if (/[mwMW@]/.test(char)) return 0.92;
+  if (/[%CDGHNOQU&]/.test(char)) return 0.76;
+  if (/[A-Z]/.test(char)) return 0.66;
+  return /[a-z-]/.test(char) ? 0.57 : 0.62;
 }
 export const ems = (text: string): number => [...text].reduce((sum, char) => sum + em(char), 0);
 
