@@ -86,6 +86,9 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		case "/signin":
 			// A sign-in an agent leaves for the person.
 			io.WriteString(w, `<title>signin</title><body style="margin:40px"><input id=email aria-label="Email" style="width:300px;height:40px"><br><br><input id=pw type=password aria-label="Password" style="width:300px;height:40px">`)
+		case "/list":
+			// A field that opens Chrome's own picker.
+			io.WriteString(w, `<title>list</title><body style="margin:40px"><select id=size aria-label="Size" style="width:200px;height:40px"><option>Small<option>Large</select>`)
 		case "/person":
 			io.WriteString(w, `<title>person</title><input id=p autofocus><body>the person's page`)
 		default:
@@ -444,6 +447,65 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	personType("s3cret")
 	waitTyped("pw", "s3cret")
 	t.Logf("the person's click and keys reached the left sign-in page (window %s, app in front %d)", windowKey, frontAppPID())
+
+	// 12-30: laid out for the person's phone, the page is half as wide and drawn twice as large, from page to page and
+	// without the tab's zoom, whose bubble Chrome shows over each new page. The person's tap and the agent's click land
+	// where they are aimed. A press on a list zooms its page, where Chrome can place the list, until the next one.
+	pageNow := func(want string) {
+		var got string
+		for i := 0; i < 40; i++ {
+			for _, target := range cdpTargets(t) {
+				if target["type"] == "page" && strings.HasPrefix(fmt.Sprint(target["url"]), site.URL) && !strings.HasSuffix(fmt.Sprint(target["url"]), "/person") {
+					_ = json.Unmarshal([]byte(evalIn(t, fmt.Sprint(target["webSocketDebuggerUrl"]), `JSON.stringify(location.pathname+' '+Math.round(innerWidth/10))`)), &got)
+				}
+			}
+			zoom := extensionEval(t, `chrome.tabs.query({}).then(async ts => String(Math.round(10 * await chrome.tabs.getZoom(ts.find(x => x.url && x.url.startsWith('`+site.URL+`') && !x.url.endsWith('/person')).id))))`)
+			if got = strings.TrimSpace(got) + " zoom " + zoom; got == want {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("the page is %q, want %q", got, want)
+	}
+	var home struct{ Left, Top int }
+	_ = json.Unmarshal([]byte(extensionEval(t, `chrome.tabs.query({}).then(async ts => { const w = await chrome.windows.get(ts.find(x => x.url && x.url.endsWith('/signin')).windowId); return JSON.stringify({Left: w.left, Top: w.top}); })`)), &home)
+	if _, err := bridge.Reflow(windowKey, WindowBounds{Left: home.Left, Top: home.Top, Width: 720, Height: 560}, 2); err != nil {
+		t.Fatalf("lay the page out for a phone: %v", err)
+	}
+	pageNow("/signin 36 zoom 10")
+	x, y = fieldAt("email")
+	personClick(x, y)
+	time.Sleep(300 * time.Millisecond)
+	personType("!")
+	for i := 0; i < 50 && !strings.Contains(typedIn("email"), "!"); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := typedIn("email"); !strings.Contains(got, "!") {
+		t.Fatalf("the person's tap missed the field of a page laid out for a phone: it has %q", got)
+	}
+	hitsBefore := hits.Load()
+	mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/"})
+	pageNow("/ 36 zoom 10")
+	out = mcp.call(t, "browser_run_code_unsafe", map[string]any{"code": `async (page) => { await page.getByLabel('Name').fill('phone'); await page.getByRole('button', { name: 'Send' }).click(); await page.waitForFunction(() => document.title === 'sent'); }`})
+	if hits.Load() != hitsBefore+1 || typed.Load() != "phone" {
+		t.Fatalf("the agent's click missed on a page laid out for a phone: %s", out)
+	}
+	mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/list"})
+	pageNow("/list 36 zoom 10")
+	for _, target := range cdpTargets(t) {
+		if target["type"] == "page" && strings.HasSuffix(fmt.Sprint(target["url"]), "/list") {
+			signinWS = fmt.Sprint(target["webSocketDebuggerUrl"])
+		}
+	}
+	x, y = fieldAt("size")
+	personClick(x, y)
+	pageNow("/list 36 zoom 20")
+	mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/signin"})
+	pageNow("/signin 36 zoom 10")
+	if _, err := bridge.Reflow(windowKey, WindowBounds{}, 0); err != nil {
+		t.Fatalf("put the page back: %v", err)
+	}
+	t.Logf("laid out for a phone and back: the person's tap, the agent's click and a list")
 
 	// 12-07: the window showed a tab the agent no longer worked in (Chrome had taken it from the agent, which went on
 	// in another tab behind it): the person saw a stale step and their keys went there. The tab of the agent's action
