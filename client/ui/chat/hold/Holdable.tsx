@@ -65,8 +65,8 @@ export function Holdable(props: {
   onPress?: () => void;
   /** The words selected with a mouse, when a view around it holds the selection. */
   selected?: (piece: Box) => Promise<Picked | null>;
-  /** The system's menu on words selected here (a phone, after Select text); `picked` are those words now. */
-  selectionMenu?: (picked: () => string) => ViewProps["selectionMenu"];
+  /** The menu on words selected here (a phone, after Select text), in place of the system's; `picked` are those words now. */
+  contextMenu?: (picked: () => string) => ViewProps["contextMenu"];
 }) {
   const { layer } = props;
   const touch = !platform.desktop;
@@ -128,7 +128,7 @@ export function Holdable(props: {
       <HoldPress.Provider value={touch ? hold : null}>
         <View class={props.class} style={props.side === "end" && props.emoji?.on() ? { marginTop: 10 } : undefined}>
         <View ref={(view) => { node = view; }} testID="holdable" style={{ opacity: layer.lifted() === props.id() ? 0 : 1, transitionProperty: "opacity", transitionDuration: layer.flown() && layer.lifted() !== props.id() ? motion.dur.base : 0 }}
-          selectable={selects()} selectionMenu={touch && selects() ? props.selectionMenu?.(() => picked) : undefined}
+          selectable={selects()} contextMenu={touch && selects() ? props.contextMenu?.(() => picked) : undefined}
           onSelectionChange={selects() ? ({ text }) => {
             picked = text.trim();
             if (touch && !text) layer.select(null, untracked(props.id));

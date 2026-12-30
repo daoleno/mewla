@@ -70,7 +70,7 @@ print(min(xs), max(xs)) if xs else sys.exit("no highlight")
 ' "$dir/hl.raw" "$1" "$2"
 }
 
-# Taps the selection toolbar's Copy (not in a uiautomator dump: found by its colour, its first item at its left; y: the
+# Taps the selection toolbar's Copy (not in a uiautomator dump: found by its colour, its second word, after Reply; y: the
 # selection's top row), pastes into the composer and prints what the composer holds, then empties it (unless KEEP=1).
 copy_paste() {
   local y=$1
@@ -85,7 +85,13 @@ top = int(sys.argv[2])
 for y in range(max(0, top - h // 5), top, 2):
     xs = [x for x in range(0, w, 4) if sum(abs(px[(y * w + x) * 4 + k] - v) for k, v in enumerate((227, 226, 233))) < 6]
     if len(xs) > w // 4 * 0.4:  # a row of the toolbar: its colour over 40 % of the width
-        print(min(xs) + w // 15, y + h // 48)  # its first item, Copy, half its height down
+        # Its words, half its height down: columns with ink, a new word after a gap of 4 % of the width.
+        rows, words, last = range(y + h // 96, y + h // 32), [], None
+        for x in range(min(xs), max(xs) + 1):
+            if any(px[(row * w + x) * 4] < 130 for row in rows):
+                if last is None or x - last > w // 25: words.append([x, x])
+                words[-1][1] = last = x
+        if len(words) > 1: print(sum(words[1]) // 2, y + h // 48)
         break
 ' "$dir/shot.raw" "$y")"
   [[ -n "$at" ]] || { echo "no selection toolbar above $y" >&2; return 1; }

@@ -18,8 +18,8 @@ val beta = versionParts.groupValues[4].takeIf { it.isNotEmpty() }?.toInt()
 if (minor > 99 || patch > 99 || (beta ?: 0) > 98) throw GradleException("$version has no version code (minor, patch ≤ 99, beta ≤ 98)")
 val mewlaVersionCode = major * 1_000_000 + minor * 10_000 + patch * 100 + (beta ?: 99)
 val devServer = providers.gradleProperty("mewla.devServer").orElse("").get().trim().also {
-  if (it.isNotEmpty() && !Regex("""^wss?://[A-Za-z0-9.\-]+:\d+(/[A-Za-z0-9._\-/]*)?$""").matches(it))
-    throw GradleException("mewla.devServer must be ws://<host>:<port>/ws, not $it")
+  if (it.isNotEmpty() && !Regex("""^wss?://[A-Za-z0-9.\-]+:\d+(/[A-Za-z0-9._\-/]*(\?token=[0-9a-f]+)?)?$""").matches(it))
+    throw GradleException("mewla.devServer must be ws://<host>:<port>/ws, with ?token=<the server's> for another machine's, not $it")
 }
 val nshHome = providers.environmentVariable("NSH_HOME").orElse("${System.getProperty("user.home")}/.nsh").get()
 val nshCli = providers.environmentVariable("NSH").orElse("$nshHome/bin/nsh").get()

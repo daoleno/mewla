@@ -16,7 +16,7 @@ so a phone keeps its pairing and its drafts. The terminal links libghostty-vt fr
 ## Set up
 
 ```sh
-client/scripts/fetch-nsh.sh          # NSH 0.11.1 and its Android AARs into $NSH_HOME (default ~/.nsh, checksums pinned); --ios also fetches the framework
+client/scripts/fetch-nsh.sh          # NSH 0.12.0 and its Android AARs into $NSH_HOME (default ~/.nsh, checksums pinned); --ios also fetches the framework
 cd client && bun test core           # core
 cd client/ui && nsh check && nsh test
 ```
@@ -24,11 +24,12 @@ cd client/ui && nsh check && nsh test
 ## Run it
 
 - **Android, hot reload:** `client/scripts/dev-android.sh` builds the Dev app (preview debug) with this host's `nsh dev`
-  server (`-Pmewla.devServer=ws://<LAN address>:8790/ws`: `DEV_HOST`, or the private LAN address `lan-address.sh` picks and prints,
+  server (`-Pmewla.devServer=ws://<LAN address>:8790/ws?token=…`, the address the server prints, whose token lets another machine in: `DEV_HOST`, or the private LAN address `lan-address.sh` picks and prints,
   never a proxy's or VPN's tunnel; with none it stops before building), installs it on the one device `adb` sees and serves client/.
   Mewla Dev opens on that server from its icon, asking once (Load); every save reloads it. When the server does not
   answer within two seconds, it starts on its built-in bundle and reopens on the server once it answers and the app
-  comes to the front. `mewla-dev://start?server=ws://…` points it at another server, confirmed first.
+  comes to the front. `mewla-dev://start?server=ws://…` points it at another server, confirmed first (its `?token=…` too, percent-encoded, unless
+  the phone is an emulator or reaches it over `adb reverse`).
 - **Android, a build to install:** `cd client/android && ./gradlew assemblePreviewRelease -Pmewla.abis=arm64-v8a`.
   The preview identity (`ai.mewla.preview`, "Mewla Preview") installs beside the store app. A local
   build is signed with your debug key; the Preview `client.yml` keeps on dispatch carries the release key

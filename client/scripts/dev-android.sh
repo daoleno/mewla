@@ -13,14 +13,17 @@ if [ -n "$host" ]; then
 else
   host="$("$client/scripts/lan-address.sh")" || { echo "Not building: the Dev app would not reach this host." >&2; exit 1; }
 fi
-(cd "$client/android" && ./gradlew -q installPreviewDebug "-Pmewla.devServer=ws://$host:$port/ws")
-nsh dev --server-only --port "$port" "$client/ui" &
+# The server lets another machine in only with the app's token (NSH 0.12), which stays the same from run to run: the Dev
+# app is built with the whole address the server prints.
+printed="$(mktemp)"
+nsh dev --server-only --port "$port" "$client/ui" > >(tee "$printed") 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-until (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do
+trap 'kill "$server" 2>/dev/null || true; rm -f -- "$printed"' EXIT
+until token="$(grep -oEm1 '/ws\?token=[0-9a-f]+' "$printed")"; do
   kill -0 "$server" || exit 1
   sleep 0.2
 done
+(cd "$client/android" && ./gradlew -q installPreviewDebug "-Pmewla.devServer=ws://$host:$port$token")
 adb shell monkey -p ai.mewla.preview.debug -c android.intent.category.LAUNCHER 1 >/dev/null
 echo "Mewla Dev opens on ws://$host:$port/ws: tap Load on the device the first time."
 wait "$server"

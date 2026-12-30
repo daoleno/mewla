@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { comicLabel, menuIcon, messageMenu } from "../chat/Timeline";
+import { comicLabel, menuIcon, messageMenu, selectionMenu } from "../chat/Timeline";
 import comicIcon from "../icons/menu/comic.png";
 import copyIcon from "../icons/menu/copy.png";
 import { answering, phoneHost } from "../testing/fixtures";
@@ -48,14 +48,27 @@ describe("comics", () => {
     await app.waitUntil(() => asked(app).some((body) => body.action === "make" || typeof body.text === "string"));
   }, 40_000);
 
-  test("each of the app's items in a message's menu has an icon: its own on Android, Apple's on an iPhone, none on a desktop", () => {
+  test("each of the app's items in a message's menu has an icon on Android, and words alone elsewhere", () => {
     const menu = messageMenu(() => MOMENT, { onComic: () => {} } as never) as ReturnType<typeof menuIcon>[];
     expect(menu.map((item) => item.icon)).toEqual([menuIcon("comic").icon, menuIcon("copy").icon]);
     // Full-colour pictures (core/menuIcons.test.ts looks at them): NSH would draw an SVG in the menu's one ink.
     expect([menuIcon("comic", "android"), menuIcon("copy", "android")]).toEqual([{ icon: comicIcon }, { icon: copyIcon }]);
     expect([comicIcon, copyIcon].map((icon) => icon.url)).toEqual(["asset:/icons/menu/comic.png", "asset:/icons/menu/copy.png"]);
-    expect([menuIcon("comic", "ios"), menuIcon("copy", "ios")]).toEqual([{ symbol: "pawprint" }, { symbol: "doc.on.doc" }]);
-    expect(menuIcon("copy", "macos")).toEqual({});
+    expect([menuIcon("copy", "ios"), menuIcon("copy", "macos")]).toEqual([{}, {}]);
+  });
+
+  test("the menu on a message's words begins with the system's Copy and Select all; a Mac keeps the system's own whole once words are selected", () => {
+    const names = (menu: ReturnType<typeof selectionMenu>) => menu.items()?.map((item) => ("role" in item && item.role) || ("label" in item && item.label));
+    const items = () => messageMenu(() => MOMENT, {} as never);
+    const phone = selectionMenu(items, false);
+    expect(names(phone)).toEqual(["copy", "selectAll", "Copy message"]);
+    expect(phone.selected).toBeUndefined();
+    const mac = selectionMenu(items, true);
+    expect(names(mac)).toEqual(["copy", "selectAll", "Copy message"]);
+    mac.selected!({ text: "the pudding" });
+    expect(mac.items()).toBeUndefined();
+    mac.selected!({ text: "" });
+    expect(names(mac)).toEqual(["copy", "selectAll", "Copy message"]);
   });
 
   test("going to the empty sheet asks for one more ending, once; the row changing or the window growing asks for nothing", async () => {
