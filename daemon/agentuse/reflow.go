@@ -8,9 +8,10 @@ import (
 
 // Reflow: while the person views an agent's window from a phone, the window is
 // laid out for the phone. The extension makes it the phone's shape (a real
-// window, content bounds in the screen's pixels) and zooms its tab, so the
-// page lays itself out at the phone's width and is drawn sharp; restoring puts back the window's bounds and zoom.
-// The page sees what a person zooming a desktop window would make it see.
+// window, content bounds in the screen's pixels) and draws its page larger, so the
+// page lays itself out at the phone's width and is drawn sharp; restoring puts back the window's bounds and scale.
+// The page sees what a person zooming a desktop window would make it see. While the agent's tools hold the tab the
+// scale is DevTools' own, which holds over navigations; any other tab is zoomed (extension/background.js, _fit).
 
 // reflowVersion is the first extension version that reflows a window.
 const reflowVersion = "0.4.0"

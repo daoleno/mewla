@@ -193,6 +193,8 @@ class AgentWindow {
     // The person's input runs one event at a time, in the order it came: a click's page offset takes a moment,
     // and the keys typed right after it must not reach the page before it.
     this._inputs = Promise.resolve();
+    // The tabs zoomed for a picker of their page (picker).
+    this.picking = new Set();
     // Why the person's input last could not reach the page ('' when it did), as last told to the daemon.
     this._inputProblem = '';
     this._onUpdated = (tabId, changeInfo, tab) => {
@@ -202,8 +204,10 @@ class AgentWindow {
         tell({ type: 'page', id: this.id, host: hostOf(changeInfo.url) });
       // Chrome puts a tab's own zoom back on every navigation (a reload, the next step of a sign-in): laid out
       // for the phone, the page keeps the phone's zoom.
+      if (changeInfo.status === 'loading')
+        this.picking.delete(tabId);
       if (this.reflowed && changeInfo.status !== undefined && this._laidOut(tab.windowId))
-        void this._zoom(tabId, this.reflowed.zoom).catch(() => {});
+        void this._fit(tabId, this.reflowed.zoom).catch(() => {});
       if (tab.windowId !== this.windowId || this.connection?.attachedTabs.has(tabId))
         return;
       if (changeInfo.url !== undefined && !isNonDebuggableUrl(changeInfo.url))
@@ -227,7 +231,7 @@ class AgentWindow {
     // While the window is laid out for the phone, a tab that comes to the front is zoomed the same way.
     this._onActivated = ({ tabId, windowId }) => {
       if (this.reflowed && windowId === this.windowId)
-        void this._zoom(tabId, this.reflowed.zoom).catch(() => {});
+        void this._fit(tabId, this.reflowed.zoom).catch(() => {});
       // The window shows another tab: it takes that tab's pinned size, or lets go of the last one's.
       if (windowId === this.windowId && (this.pins.size > 0 || this.pinned))
         void this.pin(undefined, undefined).catch(error => debugLog('pin', error));
@@ -238,7 +242,7 @@ class AgentWindow {
         return;
       void chrome.tabs.get(tabId).then(tab => {
         if (this.reflowed && this._laidOut(tab.windowId))
-          return this._zoom(tabId, this.reflowed.zoom);
+          return this._fit(tabId, this.reflowed.zoom);
       }).catch(() => {});
     };
   }
@@ -259,7 +263,7 @@ class AgentWindow {
     await chrome.windows.update(tab.windowId, { ...(this.reflowed?.window ?? this.bounds), state: 'normal' }).catch(() => {});
     if (this.reflowed) {
       this.reflowed.popups.add(tab.windowId);
-      await this._zoom(tab.id, this.reflowed.zoom);
+      await this._fit(tab.id, this.reflowed.zoom);
     }
   }
 
@@ -283,7 +287,7 @@ class AgentWindow {
       const before = await chrome.windows.get(this.windowId);
       this.reflowed ??= { saved: { left: before.left, top: before.top, width: before.width, height: before.height }, tabs: new Set(), popups: new Set() };
       this.reflowed.zoom = zoom;
-      await this._zoom(tab.id, zoom);
+      await this._fit(tab.id, zoom);
       // What the window draws above and beside its page (tabs, toolbar, an infobar) stays at its own size.
       const chromeTop = Math.max(0, before.height - (tab.height ?? before.height));
       const chromeSide = Math.max(0, before.width - (tab.width ?? before.width));
@@ -388,19 +392,59 @@ class AgentWindow {
       return;
     this._pointedAt = Date.now();
     // The event counts in the page's own pixels, the tab in its window's: a page zoomed for the phone has fewer.
-    void Promise.all([chrome.tabs.get(tabId), chrome.tabs.getZoom(tabId)]).then(([tab, zoom]) => {
+    const scale = this.connection?.scaleOf(tabId) ?? 1;
+    void Promise.all([chrome.tabs.get(tabId), chrome.tabs.getZoom(tabId)]).then(([tab, tabZoom]) => {
+      const zoom = tabZoom * scale;
       if (tab?.active && tab.width && tab.height && tab.windowId === this.windowId)
         tell({ type: 'pointer', id: this.id, act, x: x * zoom / tab.width, y: y * zoom / tab.height });
     }).catch(() => {});
   }
 
-  async _zoom(tabId, zoom) {
+  /**
+   * Draws a tab's page `zoom` times as large, laid out for a window that much smaller. The agent's tools hold the
+   * tab as a rule, and draw it so over every navigation (relay.js, layOut). A page they do not hold (a popup, a
+   * window kept for the person after them), and one whose own picker the person opens (picker), is zoomed: Chrome
+   * drops that on every navigation, and shows its bubble over the page when it is set again.
+   */
+  async _fit(tabId, zoom) {
+    this.reflowed?.tabs.add(tabId);
+    const drawn = await this.connection?.layOut(tabId, this.picking.has(tabId) ? 1 : zoom).catch(error => { debugLog('lay out', error); return false; });
+    if (drawn && !this.picking.has(tabId)) {
+      if (Math.abs(await chrome.tabs.getZoom(tabId).catch(() => 1) - 1) > 0.001)
+        await chrome.tabs.setZoom(tabId, 0).catch(() => {});
+      return;
+    }
     await chrome.tabs.setZoomSettings(tabId, { mode: 'automatic', scope: 'per-tab' }).catch(() => {});
     // Chrome shows its zoom bubble over the page on every set: a refit at the same scale (a taller view) sets nothing.
     const current = await chrome.tabs.getZoom(tabId).catch(() => 0);
     if (Math.abs(current - zoom) > 0.001)
       await chrome.tabs.setZoom(tabId, zoom);
-    this.reflowed?.tabs.add(tabId);
+  }
+
+  /** The agent's tools took hold of a tab, or let go of it: a page laid out for the phone stays so. */
+  held(tabId) {
+    if (!this.reflowed || this.closed)
+      return;
+    void chrome.tabs.get(tabId).then(tab => {
+      if (this._laidOut(tab.windowId))
+        return this._fit(tabId, this.reflowed.zoom);
+    }).catch(() => {});
+  }
+
+  /**
+   * A press at x, y of a tab's page, on a field that opens Chrome's own picker (a list, a calendar), was held back
+   * (frames.js): Chrome places and sizes a picker by the tab's zoom only. The page is zoomed until its next one,
+   * which looks the same, and pressed there again.
+   */
+  async picker(tabId, x, y) {
+    if (!this.reflowed || (this.connection?.scaleOf(tabId) ?? 1) === 1)
+      return;
+    this.picking.add(tabId);
+    await this._fit(tabId, this.reflowed.zoom);
+    // The page lays itself out for its zoom first.
+    await new Promise(resolve => setTimeout(resolve, 120));
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await this.connection?.inputTo(tabId, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
 
   /**
@@ -426,8 +470,11 @@ class AgentWindow {
     for (const windowId of [this.windowId, ...reflowed.popups])
       for (const tab of await chrome.tabs.query({ windowId }).catch(() => []))
         tabs.add(tab.id);
-    for (const tabId of tabs)
+    this.picking.clear();
+    for (const tabId of tabs) {
+      await this.connection?.layOut(tabId, 1).catch(() => {});
       await chrome.tabs.setZoom(tabId, 0).catch(() => {});
+    }
     for (const windowId of reflowed.popups)
       await chrome.windows.update(windowId, { ...this.bounds, state: 'normal' }).catch(() => {});
     await chrome.windows.update(this.windowId, { ...(this.bounds ?? reflowed.saved), state: 'normal' }).catch(() => {});
@@ -607,6 +654,11 @@ class AgentWindow {
       event.y = Number(event.y) - top;
       if (event.y < 0 || event.x < 0)
         return ''; // on the window's own controls, not the page
+      // The daemon counts in the page's own pixels, laid out for the phone or not (agentwindows.go, points); Chrome
+      // takes a page drawn larger (layOut) in its window's.
+      const scale = this.connection?.scaleOf(tab.id) ?? 1;
+      event.x *= scale;
+      event.y *= scale;
     }
     await send(method, event);
     return '';
@@ -864,6 +916,10 @@ async function checkAwayWindows() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'status' && sender.id === chrome.runtime.id)
     sendResponse({ connected: !!port, sessions: sessions.size });
+  if (message?.type === 'mewla-picker' && sender.id === chrome.runtime.id && sender.tab) {
+    const window = [...sessions.values()].find(session => session.windowId === sender.tab.windowId);
+    void Promise.resolve(window?.picker?.(sender.tab.id, Number(message.x), Number(message.y))).catch(error => debugLog('picker', error));
+  }
 });
 chrome.runtime.onStartup.addListener(() => {});
 chrome.runtime.onInstalled.addListener(() => {});

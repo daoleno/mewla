@@ -135,6 +135,23 @@ tabZoom = 1;
 await page('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 100, width: 400, height: 800, scale: 1 } });
 assert.deepEqual(sent.at(-1)[1].clip, { x: 0, y: 100, width: 400, height: 800, scale: 1 }, 'a page at its own size is captured as asked');
 
+// 2026-12-30: a page drawn larger for the person's phone (layOut). The agent's tools count in the page's own pixels and
+// Chrome takes their input in the window's; distances to scroll stay. A page size the agent pins comes first.
+assert.equal(await relay.layOut(7, 2), true);
+assert.equal(await relay.layOut(99, 2), false, 'a tab these tools do not hold is the caller\'s to zoom');
+const over = () => sent.filter(([method]) => /DeviceMetricsOverride$/.test(method)).map(([, params]) => params.scale ?? params.width ?? 'cleared');
+sent.length = 0;
+await page('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 10, y: 20, deltaX: 0, deltaY: 100 });
+assert.deepEqual(sent.at(-1)[1], { type: 'mouseWheel', x: 20, y: 40, deltaX: 0, deltaY: 100 });
+await page('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 10, y: 20, id: 1 }] });
+assert.deepEqual(sent.at(-1)[1], { type: 'touchStart', touchPoints: [{ x: 20, y: 40, id: 1 }] });
+await page('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+await page('Input.dispatchMouseEvent', { type: 'mousePressed', x: 10, y: 20 });
+assert.equal(sent.at(-1)[1].x, 10, 'a pinned page is not drawn larger');
+await page('Emulation.clearDeviceMetricsOverride');
+assert.deepEqual(over(), [800, 'cleared', 2], 'the layout did not come back once the agent let its size go');
+assert.equal(relay.scaleOf(7), 2);
+
 // ---- Chrome takes the tab: a password manager's menu put two frames of its own into the page ----------------
 sent.length = 0;
 frames = 2;
@@ -161,8 +178,9 @@ assert.equal(ws.out.slice(outBefore).filter(m => m.params?.[1] === 'Target.detac
 assert.deepEqual(sent.map(([method]) => method), [
   'Emulation.setFocusEmulationEnabled', 'Page.enable', 'Log.enable', 'Page.setLifecycleEventsEnabled', 'Runtime.enable',
   'Page.addScriptToEvaluateOnNewDocument', 'Target.setAutoAttach', 'Page.createIsolatedWorld', 'Page.setInterceptFileChooserDialog',
-  'Network.enable', 'Runtime.evaluate',
+  'Network.enable', 'Emulation.setDeviceMetricsOverride', 'Runtime.evaluate',
 ]);
+assert.equal(sent.at(-2)[1].scale, 2, "the person's layout did not come back with the page");
 assert.deepEqual(sent.find(([method]) => method === 'Network.enable')[1], { maxPostDataSize: 1 });
 assert.equal(heals.at(-1).outcome, 'healed');
 assert.equal(heals.at(-1).frames, 2);

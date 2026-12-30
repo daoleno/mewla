@@ -2,8 +2,7 @@
 // a frame of another extension started loading there (a password manager's
 // inline menu, kept in a closed shadow root): takes the frames of other
 // extensions out of this frame, as Chrome gives the page back only once none
-// is left (relay.js, heal). It does nothing on its own, in the person's pages
-// or anywhere else.
+// is left (relay.js, heal).
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type !== 'mewla-drop-foreign-frames' || sender.id !== chrome.runtime.id)
     return;
@@ -34,3 +33,19 @@ function dropForeignFrames() {
   visit(document);
   return dropped;
 }
+
+// A press on a field that opens Chrome's own picker, in a page the extension draws larger than its own pixels for
+// the person's phone (relay.js, layOut): Chrome would open the picker small and out of place, so the extension
+// zooms the page first, which looks the same, and presses there again. Any other page, the person's own among
+// them, is left alone.
+if (window === top)
+  addEventListener('mousedown', event => {
+    const field = event.composedPath()[0]?.closest?.('select, input');
+    if (!event.isTrusted || event.button !== 0 || !field || field.disabled || devicePixelRatio !== 1 || outerWidth < innerWidth * 1.2)
+      return;
+    const list = field.tagName === 'SELECT' && !field.multiple && field.size <= 1;
+    if (!list && !(field.tagName === 'INPUT' && /^(date|time|datetime-local|month|week|color)$/.test(field.type)))
+      return;
+    event.preventDefault();
+    chrome.runtime.sendMessage({ type: 'mewla-picker', x: event.clientX, y: event.clientY }).catch(() => {});
+  }, true);

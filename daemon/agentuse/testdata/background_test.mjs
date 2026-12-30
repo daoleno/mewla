@@ -220,7 +220,79 @@ tabs.get(agent.tabId).active = true;
 await hostMessage({ type: 'input', id: 'nobody', input: key('keyDown', 'g').input });
 assert.deepEqual(told('input').at(-1), { type: 'input', id: 'nobody', message: 'the agent window is gone' });
 
-// ---- laying the window out for the phone ---------------------------------------------------------------
+// ---- laying a page its agent's tools hold out for the phone ----------------------------------------------
+// 2026-12-30: laid out by the tab's zoom, every page the agent opened stood under Chrome's zoom bubble for a second
+// and a half, and one gone back to showed small first: Chrome drops a tab's zoom on each navigation. DevTools' own
+// scale holds over them all, and follows the window's size.
+const drawn = () => callsOf('debugger.sendCommand').filter(call => /DeviceMetricsOverride$/.test(call.args[1])).map(call => call.args[2].scale ?? 'cleared');
+calls.length = 0;
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h1', ...phone() });
+assert.equal(lastTold('reflowed').message, undefined);
+assert.deepEqual(callsOf('debugger.sendCommand').at(-1).args, [{ tabId: agent.tabId }, 'Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 0, mobile: false, scale: 2.5, dontSetVisibleSize: true }]);
+assert.equal(callsOf('tabs.setZoom').length, 0, 'a page its tools hold was zoomed (Chrome shows its zoom bubble)');
+// Neither the next page nor a refit asks anything again.
+calls.length = 0;
+for (const status of ['loading', 'complete'])
+  chromeEvents.tabsUpdated.fire(agent.tabId, { status }, { ...tabs.get(agent.tabId) });
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h2', ...phone({ bounds: { left: 40, top: 20, width: 390, height: 500 } }) });
+assert.deepEqual([drawn(), callsOf('tabs.setZoom').length], [[], 0]);
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h3', ...phone() });
+
+// ---- the agent's pointer, for the person's view ----------------------------------------------------------
+// The agent's mouse is told as parts of the page: its events count in the page's own pixels, 156 across a window of
+// 390 zoomed 2.5 times (12-30: the arrow stood three stories above the link that was pressed).
+const agentMouse = async (type, x, y) => {
+  sockets.at(-1).onmessage({ data: JSON.stringify({ id: 900, method: 'chrome.debugger.sendCommand', params: [{ tabId: agent.tabId }, 'Input.dispatchMouseEvent', { type, x, y }] }) });
+  await settle();
+};
+await agentMouse('mousePressed', 78, 84.4);
+assert.deepEqual(lastTold('pointer'), { type: 'pointer', id: 'phone', act: 'press', x: 0.5, y: 0.25 });
+// Moves in quick succession are told once in a while (the view glides between them); a press always.
+let pointers = told('pointer').length;
+await agentMouse('mouseMoved', 10, 10);
+await agentMouse('mouseReleased', 10, 10);
+assert.equal(told('pointer').length, pointers);
+await agentMouse('mousePressed', 15.6, 84.4);
+assert.equal(lastTold('pointer').x, 0.1);
+// Chrome takes the event in the window's pixels.
+assert.deepEqual(callsOf('debugger.sendCommand').at(-1).args[2], { type: 'mousePressed', x: 39, y: 211 });
+// The person's input comes from the daemon (a Mac's, Windows') in the page's own pixels past what lies above and beside
+// the page as the page measures it: a window of 390 less its page's 156, and 844 with the bar less its page's 338.
+measured = [234, TOP_BAR + 506];
+port.onMessage.fire({ type: 'input', id: 'phone', input: { method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 234 + 78, y: TOP_BAR + 506 + 100, button: 'left', clickCount: 1 } } });
+await settleInput();
+measured = undefined;
+assert.deepEqual([callsOf('debugger.sendCommand').at(-1).args[2].x, callsOf('debugger.sendCommand').at(-1).args[2].y], [195, 250], "the person's tap missed on a page drawn larger");
+
+// A field that opens Chrome's own picker: Chrome places that by the tab's zoom, so the page is zoomed until its next
+// one and the press, held back meanwhile, is made there again.
+calls.length = 0;
+chrome.runtime.onMessage.fire({ type: 'mewla-picker', x: 50, y: 60 }, { id: chrome.runtime.id, tab: { ...tabs.get(agent.tabId) } }, () => {});
+await settleInput();
+assert.deepEqual(callsOf('debugger.sendCommand').slice(1).map(call => [call.args[2].type, call.args[2].x, call.args[2].y]), [['mousePressed', 50, 60], ['mouseReleased', 50, 60]]);
+assert.deepEqual([drawn(), callsOf('tabs.setZoom').map(call => call.args)], [['cleared'], [[agent.tabId, 2.5]]]);
+calls.length = 0;
+chromeEvents.tabsUpdated.fire(agent.tabId, { status: 'loading' }, { ...tabs.get(agent.tabId) });
+await settle();
+assert.deepEqual([drawn(), callsOf('tabs.setZoom').map(call => call.args)], [[2.5], [[agent.tabId, 0]]]);
+// Let go of, the page is its own size again.
+calls.length = 0;
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h4', zoom: 0 });
+assert.deepEqual(drawn(), ['cleared']);
+// Nobody watches it as their page: its pointer is not told.
+pointers = told('pointer').length;
+await agentMouse('mousePressed', 78, 84.4);
+assert.equal(told('pointer').length, pointers);
+// Its tools let go of the tab while the person looks: the page is zoomed instead.
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h5', ...phone() });
+calls.length = 0;
+await hostMessage({ type: 'keep', id: 'phone', keep: true });
+sockets.at(-1).onclose();
+await settle();
+assert.deepEqual(callsOf('tabs.setZoom').map(call => call.args), [[agent.tabId, 2.5]]);
+await hostMessage({ type: 'reflow', id: 'phone', req: 'h6', zoom: 0 });
+
+// ---- laying any other page out: by its tab's zoom ---------------------------------------------------------
 calls.length = 0;
 await hostMessage({ type: 'reflow', id: 'phone', req: 1, ...phone() });
 let reflowed = lastTold('reflowed');
@@ -243,23 +315,6 @@ await hostMessage({ type: 'reflow', id: 'phone', req: 3, ...phone({ zoom: 3 }) }
 assert.deepEqual(callsOf('tabs.setZoom').map(call => call.args), [[agent.tabId, 3]]);
 await hostMessage({ type: 'reflow', id: 'phone', req: 4, ...phone() });
 assert.equal(zoom.get(agent.tabId), 2.5);
-
-// ---- the agent's pointer, for the person's view ----------------------------------------------------------
-// The agent's mouse is told as parts of the page: its events count in the page's own pixels, 156 across a window of
-// 390 zoomed 2.5 times (12-30: the arrow stood three stories above the link that was pressed).
-const agentMouse = async (type, x, y) => {
-  sockets.at(-1).onmessage({ data: JSON.stringify({ id: 900, method: 'chrome.debugger.sendCommand', params: [{ tabId: agent.tabId }, 'Input.dispatchMouseEvent', { type, x, y }] }) });
-  await settle();
-};
-await agentMouse('mousePressed', 78, 84.4);
-assert.deepEqual(lastTold('pointer'), { type: 'pointer', id: 'phone', act: 'press', x: 0.5, y: 0.25 });
-// Moves in quick succession are told once in a while (the view glides between them); a press always.
-let pointers = told('pointer').length;
-await agentMouse('mouseMoved', 10, 10);
-await agentMouse('mouseReleased', 10, 10);
-assert.equal(told('pointer').length, pointers);
-await agentMouse('mousePressed', 15.6, 84.4);
-assert.equal(lastTold('pointer').x, 0.1);
 
 // 2026-11-19 (2fd5d0891): Chrome puts a tab's own zoom back on every navigation (a reload, the next step of a
 // sign-in). The page keeps the phone's zoom: Chrome's zoom change event, a navigation's status and a tab
@@ -300,10 +355,6 @@ late.active = false;
 await hostMessage({ type: 'reflow', id: 'phone', req: 5, zoom: 0 });
 assert.equal(lastTold('reflowed').req, 5);
 assert.equal(lastTold('reflowed').message, undefined);
-// At the window's own size nobody watches it as their page: its pointer is not told.
-pointers = told('pointer').length;
-await agentMouse('mousePressed', 78, 84.4);
-assert.equal(told('pointer').length, pointers);
 assert.deepEqual(new Set(callsOf('tabs.setZoom').map(call => call.args[0])), new Set([agent.tabId, second.id, late.id]));
 assert.ok(callsOf('tabs.setZoom').every(call => call.args[1] === 0), 'a tab was zoomed instead of put back');
 assert.deepEqual(callsOf('windows.update').at(-1).args, [agent.windowId, { left: 0, top: 0, width: 1000, height: 800, state: 'normal' }]);
