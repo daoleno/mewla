@@ -1,11 +1,13 @@
 package vdisplay
 
-import "math"
+import (
+	"errors"
+	"math"
+)
 
 // ViewScale is how many display points one point of the person's view takes
-// while an agent's display is laid out for that view: two, as a Mac lays its
-// own screen out for a phone (screen.phoneDisplayScale), so an agent's page
-// on a phone looks the way the Mac's own desktop does there.
+// at most while an agent's display is laid out for that view: what the page is
+// drawn with, not how wide it is (PageZoom).
 const ViewScale = 2
 
 // The smallest view, in points, a display is laid out for (the client's MIN_FIT_WIDTH and MIN_FIT_HEIGHT): a phone
@@ -14,6 +16,22 @@ const (
 	MinViewWidth  = 240
 	MinViewHeight = 160
 )
+
+// ErrNoPageZoom is a browser that cannot zoom a page its agent works on (an
+// older extension, until it reloads): the page is laid out at its own size.
+var ErrNoPageZoom = errors.New("the browser can't zoom the page yet")
+
+// PageZoom is the zoom of a page w display points wide in a view width points
+// wide: the page lays itself out for the view's own width, as in a browser on
+// that device, and its text is read there at its own size. Drawing it in more
+// points only makes it sharper. A page is never zoomed out: a view wider than
+// the display can be gets the page at its own size.
+func PageZoom(w, width int) float64 {
+	if width <= 0 {
+		return 1
+	}
+	return math.Max(1, float64(w)/float64(width))
+}
 
 // ViewShape is the page an agent's display shows a view of width x height
 // points in, in display points: the view's shape at ViewScale points a point,

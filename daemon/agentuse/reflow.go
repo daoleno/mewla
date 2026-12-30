@@ -6,11 +6,10 @@ import (
 	"time"
 )
 
-// Reflow: while the person holds an agent's window from a phone, the window is
+// Reflow: while the person views an agent's window from a phone, the window is
 // laid out for the phone. The extension makes it the phone's shape (a real
-// window, content bounds in the screen's pixels) and zooms its tab to the
-// phone's pixel ratio, so the page lays itself out at the phone's width and is
-// drawn at its sharpness; restoring puts back the window's bounds and zoom.
+// window, content bounds in the screen's pixels) and zooms its tab, so the
+// page lays itself out at the phone's width and is drawn sharp; restoring puts back the window's bounds and zoom.
 // The page sees what a person zooming a desktop window would make it see.
 
 // reflowVersion is the first extension version that reflows a window.
@@ -19,6 +18,13 @@ const reflowVersion = "0.4.0"
 // frontVersion is the first extension version that brings a window onto the
 // person's screen and leaves it the focus there.
 const frontVersion = "0.4.6"
+
+// zoomVersion is the first extension version whose agent takes whole screenshots of a zoomed page.
+const zoomVersion = "0.4.11"
+
+// ErrNoZoom means the extension in Chrome predates a page zoomed for a view while its agent works on it: the agent's
+// screenshots would be a corner of the page. The page is laid out at its own size until the extension reloads.
+var ErrNoZoom = errors.New("the Mewla extension in Chrome is too old to zoom a page its agent works on")
 
 // ErrNoFront means the extension in Chrome predates Front.
 var ErrNoFront = errors.New("the Mewla extension in Chrome is too old to bring a window onto this screen: reload it in Chrome")
@@ -65,6 +71,10 @@ func (b *Bridge) reflow(id string, content WindowBounds, zoom float64, front boo
 	if versionOlder(host.version, reflowVersion) {
 		b.mu.Unlock()
 		return Reflowed{}, ErrNoReflow
+	}
+	if zoom > 1 && versionOlder(host.version, zoomVersion) {
+		b.mu.Unlock()
+		return Reflowed{}, ErrNoZoom
 	}
 	if front && versionOlder(host.version, frontVersion) {
 		b.mu.Unlock()

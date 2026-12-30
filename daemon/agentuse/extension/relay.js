@@ -535,10 +535,17 @@ export class RelayConnection {
       await this._home.pin?.(tabId, pin);
     if (root && method === 'Page.removeScriptToEvaluateOnNewDocument' && session?.scripts.has(params.identifier))
       args[2] = { ...params, identifier: session.scripts.get(params.identifier) };
+    // A page laid out for the person's view is zoomed, and Chrome then measures and clips in the zoomed pixels where
+    // Playwright counts in the page's own: a screenshot came out as the page's top left corner.
+    const zoom = root && MEASURES.has(method) ? await chrome.tabs.getZoom?.(tabId).catch(() => 1) ?? 1 : 1;
+    if (method === 'Page.captureScreenshot' && params.clip && zoom !== 1)
+      args[2] = { ...params, clip: zoomedClip(params.clip, zoom) };
     let result;
     const sentAt = Date.now();
     try {
       result = await chrome.debugger.sendCommand(...args);
+      if (method === 'Page.getLayoutMetrics' && zoom !== 1)
+        result = pageMetrics(result);
     } catch (error) {
       if (!TAKEN.test(String(error?.message || error)))
         throw error;
@@ -596,6 +603,24 @@ export class RelayConnection {
     if (this._ws.readyState === WebSocket.OPEN)
       this._ws.send(JSON.stringify(message));
   }
+}
+
+/** The commands whose sizes are in a zoomed page's pixels on Chrome's side and in the page's own on Playwright's. */
+const MEASURES = new Set(['Page.getLayoutMetrics', 'Page.captureScreenshot']);
+
+/** A screenshot's clip in the page's own pixels, as Chrome takes it from a page zoomed by `zoom`: the picture keeps the clip's size. */
+export function zoomedClip(clip, zoom) {
+  return { x: clip.x * zoom, y: clip.y * zoom, width: clip.width * zoom, height: clip.height * zoom, scale: (clip.scale ?? 1) / zoom };
+}
+
+/** A page's metrics with every size in the page's own pixels. */
+export function pageMetrics(metrics) {
+  return {
+    ...metrics,
+    layoutViewport: metrics.cssLayoutViewport ?? metrics.layoutViewport,
+    visualViewport: metrics.cssVisualViewport ?? metrics.visualViewport,
+    contentSize: metrics.cssContentSize ?? metrics.contentSize,
+  };
 }
 
 /**
