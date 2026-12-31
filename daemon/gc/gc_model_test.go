@@ -722,7 +722,7 @@ func (m *gcModel) collect(rt *rapid.T) {
 	}
 	m.expectTrash("expire keeps", want)
 
-	deleted, err := Finalize(m.root, m.now)
+	deleted, _, err := Finalize(m.root, m.now)
 	if err != nil {
 		rt.Fatalf("finalize: %v", err)
 	}

@@ -123,8 +123,11 @@ func WhyPath(l WhyLookup, path string) (Why, error) {
 		}
 		for _, item := range items {
 			if at := resolved(item.Path); abs == at || abs == at+".json" || within(abs, at) {
-				why.Chain = []WhyLink{subject, {Kind: "trash", ID: item.ID, Name: item.Original,
-					State: "deleted after " + item.DeleteAfter().Local().Format("2006-01-02 15:04"), By: item.Reason}}
+				state := "deleted after " + item.DeleteAfter().Local().Format("2006-01-02 15:04")
+				if len(item.NeedsRoot) > 0 {
+					state = "belongs to another user; " + item.RootCommand() + " deletes it"
+				}
+				why.Chain = []WhyLink{subject, {Kind: "trash", ID: item.ID, Name: item.Original, State: state, By: item.Reason}}
 				if item.Owner != "" {
 					why.Chain = append(why.Chain, l.sessionChain(item.Owner, "it was this Session's")...)
 				}

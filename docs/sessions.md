@@ -576,7 +576,10 @@ mewla service tunnel stop   -id SERVICE_ID -generation PROCESS_GENERATION
 
 When a Session ends, every process it started ends with it, and its TMPDIR
 scratch goes to the trash for three days (`mewla gc restore ID` puts an item
-back). Inside a Session, `mewla gc status` lists what it holds.
+back). Inside a Session, `mewla gc status` lists what it holds. Files a
+container wrote there as root stay in the trash after the three days:
+`mewla gc status --all` shows the command that deletes them. Run such a
+container with `--user "$(id -u):$(id -g)"` and there are none.
 
 To keep something on purpose:
 

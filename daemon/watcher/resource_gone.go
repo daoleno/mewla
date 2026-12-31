@@ -233,9 +233,15 @@ func (m *portableDelegatedResourceManager) collect() {
 	for _, k := range ended {
 		logger.Info("kept file ended", "keep", k.ID, "path", k.Path, "until", k.Until.Format(time.RFC3339))
 	}
-	deleted, err := gc.Finalize(root, now)
+	deleted, needRoot, err := gc.Finalize(root, now)
 	if err != nil {
-		logger.Warn("cannot empty the trash", applog.Err(err))
+		changes.Err(logger, slog.LevelWarn, "empty trash", "cannot empty the trash", err)
+	} else {
+		changes.Cleared("empty trash")
+	}
+	for _, item := range needRoot {
+		logger.Warn("deleted a trashed item but for what belongs to another user; the command deletes the rest",
+			"item", item.ID, "path", item.Original, "left", strings.Join(item.NeedsRoot, ", "), "command", item.RootCommand())
 	}
 	for _, item := range deleted {
 		logger.Info("deleted trashed item", "item", item.ID, "path", item.Original, "trashed", item.TrashedAt.Format(time.RFC3339))

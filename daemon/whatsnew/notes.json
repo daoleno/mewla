@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.57",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Leftovers of ended Sessions no longer pile up when a container wrote root's files among them."
+      ]
+    },
+    {
       "version": "0.5.56",
       "date": "2026-12-31",
       "highlights": [],

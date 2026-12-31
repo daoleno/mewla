@@ -49,6 +49,10 @@ type Item struct {
 	GitDir string `json:"git_dir,omitempty"`
 	// Bytes is the item's size when it was known before the move, 0 else.
 	Bytes int64 `json:"bytes,omitempty"`
+	// NeedsRoot is what is left of an item past its grace because it belongs
+	// to another user: a container ran as root with the folder mounted. The
+	// rest of the item is deleted; RootCommand deletes this.
+	NeedsRoot []string `json:"needs_root,omitempty"`
 	// Path is where the item is now; set by List, never stored.
 	Path string `json:"-"`
 	// Moved says the item is in the trash (false: the move never happened).
@@ -66,6 +70,29 @@ func (i Item) Size() int64 {
 
 // gitPath is where the git folder of a worktree in the trash is.
 func (i Item) gitPath() string { return i.Path + ".git" }
+
+// RootCommand is the one command that deletes what Finalize could not. The
+// next pass sees it gone and drops the record.
+func (i Item) RootCommand() string {
+	command := "sudo rm -rf"
+	for _, path := range []string{i.Path, i.gitPath()} {
+		if _, err := os.Lstat(path); err == nil {
+			command += " '" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+		}
+	}
+	return command
+}
+
+// waitsForRoot says something of another user's is still there, so a pass
+// would only fail again.
+func (i Item) waitsForRoot() bool {
+	for _, path := range i.NeedsRoot {
+		if info, err := os.Lstat(path); err == nil && anothers(info) {
+			return true
+		}
+	}
+	return false
+}
 
 // DeleteAfter is when Finalize deletes the item.
 func (i Item) DeleteAfter() time.Time { return i.TrashedAt.Add(TrashGrace) }
@@ -125,15 +152,11 @@ func trash(stateRoot string, item Item, now time.Time) (Item, error) {
 		}
 	}
 	item.ID, item.Original, item.TrashedAt = id, original, now
-	raw, err := json.MarshalIndent(item, "", "  ")
-	if err != nil {
-		return Item{}, err
-	}
-	record := filepath.Join(day, id+".json")
-	if err := atomicfile.Write(record, append(raw, '\n'), 0o600); err != nil {
+	target := filepath.Join(day, id)
+	record := target + ".json"
+	if err := writeRecord(record, item); err != nil {
 		return Item{}, fmt.Errorf("write trash record: %w", err)
 	}
-	target := filepath.Join(day, id)
 	if err := os.Rename(original, target); err != nil {
 		_ = os.Remove(record)
 		return Item{}, fmt.Errorf("move %s to the trash: %w", original, err)
@@ -196,6 +219,14 @@ func List(stateRoot string) ([]Item, error) {
 	return items, nil
 }
 
+func writeRecord(path string, item Item) error {
+	raw, err := json.MarshalIndent(item, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, append(raw, '\n'), 0o600)
+}
+
 func readRecord(path string) (Item, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -234,6 +265,9 @@ func Restore(stateRoot, id string) (Item, error) {
 	item, err := find(stateRoot, id)
 	if err != nil {
 		return Item{}, err
+	}
+	if len(item.NeedsRoot) > 0 {
+		return Item{}, fmt.Errorf("%s is past its three days and deleted, but for what belongs to another user; %s deletes that", id, item.RootCommand())
 	}
 	if !item.Moved {
 		return Item{}, fmt.Errorf("%s was never moved to the trash; it is still at %s", id, item.Original)
@@ -312,28 +346,40 @@ func removeGitDir(item Item) error {
 }
 
 // Finalize deletes every item trashed more than TrashGrace before now, and
-// drops records whose item was never moved. It returns what it deleted.
-func Finalize(stateRoot string, now time.Time) ([]Item, error) {
+// drops records whose item was never moved. It returns what it deleted, and
+// the items of which only root can delete the rest: each once, when it finds
+// that out, and not tried again while the rest is there.
+func Finalize(stateRoot string, now time.Time) (deleted, needRoot []Item, err error) {
 	items, err := List(stateRoot)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var deleted []Item
 	var errs []error
 	for _, item := range items {
 		record := item.Path + ".json"
-		if !item.Moved {
+		if !item.Moved && len(item.NeedsRoot) == 0 {
 			if now.Sub(item.TrashedAt) > time.Hour {
 				_ = os.Remove(record)
 			}
 			continue
 		}
-		if now.Before(item.DeleteAfter()) {
+		if now.Before(item.DeleteAfter()) || item.waitsForRoot() {
 			continue
 		}
 		bytes := item.Size()
 		if err := errors.Join(removeGitDir(item), RemoveTree(item.Path)); err != nil {
-			errs = append(errs, fmt.Errorf("delete %s: %w", item.ID, err))
+			item.NeedsRoot = append(anothersIn(item.Path), anothersIn(item.gitPath())...)
+			if len(item.NeedsRoot) == 0 {
+				errs = append(errs, fmt.Errorf("delete %s: %w", item.ID, err))
+				continue
+			}
+			item.Bytes = 0 // what is left is measured, not what was
+			if err := writeRecord(record, item); err != nil {
+				errs = append(errs, fmt.Errorf("write trash record: %w", err))
+				continue
+			}
+			Record(stateRoot, Event{At: now, Action: ActionDeleted, Kind: item.Kind, Subject: item.Original, Owner: item.Owner, Bytes: bytes - item.Size(), Detail: item.ID + ": the rest needs root"})
+			needRoot = append(needRoot, item)
 			continue
 		}
 		_ = os.Remove(record)
@@ -341,7 +387,28 @@ func Finalize(stateRoot string, now time.Time) ([]Item, error) {
 		deleted = append(deleted, item)
 	}
 	removeEmptyDays(TrashRoot(stateRoot))
-	return deleted, errors.Join(errs...)
+	return deleted, needRoot, errors.Join(errs...)
+}
+
+// anothersIn is what under root belongs to another user, only the topmost of
+// each: what such a folder holds goes or stays with it.
+func anothersIn(root string) []string {
+	var paths []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || !anothers(info) {
+			return nil
+		}
+		paths = append(paths, path)
+		if d.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return paths
 }
 
 func removeEmptyDays(root string) {
@@ -375,17 +442,19 @@ func Size(path string) int64 {
 
 // RemoveTree deletes a tree the caller has already validated as its own.
 // Nested tool caches (for example Go module dirs) may be mode 0555/000 with
-// 0444 files; owner rwx is restored on directories first so WalkDir can
-// traverse and RemoveAll can unlink them. Symlinks are never followed.
+// 0444 files; owner rwx is restored on directories first so RemoveAll can
+// unlink them. Symlinks are never followed. What cannot be deleted does not
+// keep the rest: the error names one such path.
 func RemoveTree(root string) error {
-	if err := MakeDirsOwnerAccessible(root); err != nil {
-		return err
-	}
+	// A folder that cannot be opened up (another user's) is RemoveAll's to
+	// report; it may even be empty and go.
+	_ = MakeDirsOwnerAccessible(root)
 	return os.RemoveAll(root)
 }
 
 // MakeDirsOwnerAccessible walks root without following symlinks and adds
-// owner read+write+execute only to real directories inside that tree.
+// owner read+write+execute only to real directories inside that tree. It goes
+// on past a directory it cannot change and returns the first such error.
 func MakeDirsOwnerAccessible(root string) error {
 	info, err := os.Lstat(root)
 	if err != nil {
@@ -394,21 +463,18 @@ func MakeDirsOwnerAccessible(root string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil
 	}
-	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
+	var first error
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			var info fs.FileInfo
+			if info, err = d.Info(); err == nil && info.Mode().Perm()&0o700 != 0o700 {
+				err = os.Chmod(path, info.Mode().Perm()|0o700)
+			}
 		}
-		if d.Type()&os.ModeSymlink != 0 || !d.IsDir() {
-			return nil
+		if first == nil {
+			first = err
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		mode := info.Mode().Perm()
-		if mode&0o700 == 0o700 {
-			return nil
-		}
-		return os.Chmod(path, mode|0o700)
+		return nil
 	})
+	return first
 }
