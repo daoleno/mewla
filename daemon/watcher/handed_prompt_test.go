@@ -388,3 +388,61 @@ func TestAPersonsMessageLostInARestartIsShownAsNotSent(t *testing.T) {
 		t.Errorf("%q stands over the lost message", relaunch.Line)
 	}
 }
+
+// doneTold counts the times the first turn's Done is told as that turn's.
+func (r *handedRig) doneTold() (told int, others []string) {
+	r.t.Helper()
+	for len(r.w.events) > 0 {
+		event := <-r.w.events
+		switch {
+		case event.Type != "worker_state_change":
+		case event.NewState == "done" && event.TurnID == "turn:first":
+			told++
+		case event.TurnID != "":
+			others = append(others, event.OldState+">"+event.NewState+" "+event.TurnID)
+		}
+	}
+	return told, others
+}
+
+// A message written into a turn at work belongs to that turn once it is read:
+// the turn's own Done ends both, at once, and is told as ever.
+func TestAMessageReadInATurnAtWorkDoesNotHoldBackItsDone(t *testing.T) {
+	for _, read := range []bool{true, false} {
+		r := newHandedRig(t)
+		done := r.ledger.snapshot(handedSession)
+		running := done
+		running.Status, running.Summary = TurnRunning, "On the first"
+		r.ledger.seed(handedSession, running)
+		r.poll(3 * time.Second)
+		drainWatcherEvents(r.w)
+		r.person("one more thing")
+		r.poll(2 * time.Second)
+		r.want("at work", "running", "")
+		if read {
+			r.takenMidTurn()
+			r.poll(2 * time.Second)
+			r.now = r.now.Add(time.Second)
+		}
+		settled := r.now
+		done.UpdatedAt, done.SettledAt = settled, &settled
+		r.ledger.seed(handedSession, done)
+		r.poll(3 * time.Second)
+		if read {
+			r.want("its turn is done, its program still in it", "done", "")
+		} else {
+			r.want("done before it was read", "running", "waiting")
+			r.takenMidTurn()
+			r.poll(2 * time.Second)
+			r.now = r.now.Add(time.Second)
+			hook, taken := r.probe.hook, r.probe.transcript
+			hook.Status, hook.SettledAt, taken.Status, taken.SettledAt = "completed", r.now, "completed", r.now
+			r.probe.set(hook, taken)
+			r.poll(time.Second)
+			r.want("answered", "done", "")
+		}
+		if told, others := r.doneTold(); told != 1 || len(others) > 0 {
+			t.Errorf("read=%v: its Done was told %d times, want once; also told %v", read, told, others)
+		}
+	}
+}

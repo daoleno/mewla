@@ -1501,6 +1501,9 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 		// Control terminal projection until provider admission resolves it, but
 		// cannot mutate or replace the previous terminal Turn. A message a
 		// person handed it holds the line the same way.
+		if TurnTerminal(turn.Status) {
+			w.noteHandedOverLocked(id, oldState, turn.TurnID)
+		}
 		view.apply(worker)
 	} else if hasCurrentTurn {
 		// The canonical turn owns the Session projection: status, attention,
@@ -1649,6 +1652,9 @@ func (w *Watcher) RebindDelegatedTurnProjection(id string) (*classifier.Worker, 
 	worker.Handed = ""
 	view, handed := w.handedViewLocked(id, turn, hasTurn, pendingList)
 	if handed {
+		if TurnTerminal(turn.Status) {
+			w.noteHandedOverLocked(id, oldState, turn.TurnID)
+		}
 		view.apply(worker)
 	} else {
 		newState, summary := projectDelegatedTurn(worker, turn)
@@ -2321,19 +2327,18 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 				worker.Handed = handed.handed
 			}
 		}
-		// The finished turn coming back once the message is done with is no
-		// news of that turn: it was told when it finished.
+		// A handed message is no news of the finished turn it stands over, nor
+		// is that turn coming back once the message is done with: it was told
+		// when it finished. One that finished under the message was not.
 		turnID := r.turn.TurnID
-		if over, shown := w.handedOver[r.id]; r.turnErr == nil && shown && !isHanded {
+		if isHanded {
+			turnID = ""
+			w.noteHandedOverLocked(r.id, r.oldState, r.overTurnID)
+		} else if over, shown := w.handedOver[r.id]; r.turnErr == nil && shown {
 			delete(w.handedOver, r.id)
 			if over == turnID {
 				turnID = ""
 			}
-		} else if isHanded && r.overTurnID != "" {
-			if w.handedOver == nil {
-				w.handedOver = map[string]string{}
-			}
-			w.handedOver[r.id] = r.overTurnID
 		}
 		// A working Session carries when that run began: for one the person
 		// started, the poll that first saw its terminal say it works; for a

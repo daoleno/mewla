@@ -22,6 +22,10 @@ type handedPrompt struct {
 	// TakenAt is when the agent read it: the newest message of its conversation
 	// is no longer older than At.
 	TakenAt *time.Time `json:"taken_at,omitempty"`
+	// SeenAt is when Mewla saw that. A message read out of the queue is stamped
+	// with when it was queued, so TakenAt alone does not say which side of a
+	// turn's end it was read on.
+	SeenAt time.Time `json:"seen_at,omitzero"`
 	// NotSent: the agent stopped, or ended, and its conversation holds nothing
 	// newer than At.
 	NotSent bool `json:"not_sent,omitempty"`
@@ -106,7 +110,8 @@ func pendingStandsIn(turn TurnSnapshot, pending []InputAdmission) bool {
 
 // syncHandedLocked brings the Session's handed message up to the ledger: a
 // prompt still pending there is one handed over, and a turn begun with it or
-// after it speaks for the Session from then on. Callers hold mu.
+// after it speaks for the Session from then on. So does the turn it was read
+// in, once that one is over. Callers hold mu.
 func (w *Watcher) syncHandedLocked(id string, turn TurnSnapshot, hasTurn bool, pending []InputAdmission) *handedPrompt {
 	record := w.handed[id]
 	if prompt, ok := newestPending(pending); ok && (record == nil || record.TurnID != prompt.ProposedTurnID && prompt.AcceptedAt.After(record.At)) {
@@ -120,7 +125,24 @@ func (w *Watcher) syncHandedLocked(id string, turn TurnSnapshot, hasTurn bool, p
 		w.setHandedLocked(id, nil)
 		return nil
 	}
+	if hasTurn && record.TurnID == "" && record.TakenAt != nil && TurnTerminal(turn.Status) && turn.SettledAt != nil && !turn.SettledAt.Before(record.SeenAt) {
+		w.setHandedLocked(id, nil)
+		return nil
+	}
 	return record
+}
+
+// noteHandedOverLocked keeps that a finished turn's own state, already told,
+// gives its place to a handed message: told is the state shown until now.
+// Callers hold mu.
+func (w *Watcher) noteHandedOverLocked(id string, told classifier.WorkerState, turnID string) {
+	if turnID == "" || told != classifier.StateDone && told != classifier.StateFailed {
+		return
+	}
+	if w.handedOver == nil {
+		w.handedOver = map[string]string{}
+	}
+	w.handedOver[id] = turnID
 }
 
 func (w *Watcher) setHandedLocked(id string, record *handedPrompt) {
@@ -239,6 +261,9 @@ func (w *Watcher) showHanded(id string) {
 	old, oldHanded := worker.State, worker.Handed
 	w.nextEpoch++
 	w.workerEpoch[id] = w.nextEpoch
+	if TurnTerminal(turn.Status) {
+		w.noteHandedOverLocked(id, old, turn.TurnID)
+	}
 	view.apply(worker)
 	worker.UpdatedAt = now
 	event := SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: cloneWorker(worker)}
@@ -345,7 +370,7 @@ func (e handedEvidence) record(known bool) ProviderActivityObservation {
 func nextHanded(record handedPrompt, seen handedEvidence) *handedPrompt {
 	conversation := seen.record(record.Conversation)
 	if at := latestInput(conversation); record.TakenAt == nil && at.After(record.At) {
-		record.TakenAt, record.NotSent = &at, false
+		record.TakenAt, record.SeenAt, record.NotSent = &at, seen.now, false
 	}
 	if seen.held && (seen.alive || record.TurnID != "") {
 		// Started again, it is sent its delegated prompt again; a person's

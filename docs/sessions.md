@@ -48,6 +48,13 @@ with Brain's Work ([the tray](brain-and-work.md#follow-the-work)). The tray's
 **⋯** has **Services**. Back from a Session returns to the tray,
 so hopping between Sessions is Back, then a row.
 
+A Worker's Session that has said it is done may still be ending its turn, and
+its agent queues what it is sent until then. The Session says **Waiting** from
+the moment you send until the agent reads it, then that it works, then **Done**
+again. If the agent stops or ends without reading it, the Session says **Not
+sent**, as does the message, with **Try again**; so does the Worker's line on
+its Work's card.
+
 **All Sessions**, at the bottom of the tray, lists every Session, those at rest too, grouped by
 folder; tap a folder's name to fold it. Long-press a row (right-click on the
 web) to select several and terminate them together.

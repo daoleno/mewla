@@ -1,0 +1,8 @@
+{
+  "version": "0.5.54",
+  "date": "2026-12-31",
+  "highlights": [],
+  "fixes": [
+    "Write to a Session that just said Done and it shows your message waiting, or not sent."
+  ]
+}
