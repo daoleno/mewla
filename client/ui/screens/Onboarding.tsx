@@ -4,13 +4,16 @@ import { Button } from "nsh/base";
 import { NavPage } from "../shell/NavPage";
 import { BackHandler } from "nsh/mobile";
 import {
-  COMPUTER_ADDRESS,
   COMPUTER_LINK,
-  INSTALL_COMMAND,
-  INSTALL_NOTE,
+  COMPUTER_WAYS,
+  COMPUTER_WIDTH,
+  COPY_LINK,
+  MAC_CODE,
+  MAC_INSTALL,
   OTHER_WAYS_URL,
+  SEND_LINK,
+  START_CODE,
   START_COMMAND,
-  START_NOTE,
   STEPS,
   WELCOME_TITLE,
   belowHero,
@@ -25,6 +28,7 @@ import {
   previousOnboardingStep,
   sealShown,
   type CatBox,
+  type ComputerWay,
   type Frame,
   type OnboardingStep,
 } from "../../core/onboarding";
@@ -41,29 +45,21 @@ import { OnboardingScanner } from "./OnboardingScanner";
 import { writeClipboard } from "../kit/clipboard";
 
 /**
- * First run: Welcome (the three steps) → Scan → Connected, with Install, the terminal's command, off to the side for
- * Linux and servers. Brain's cat hops between the hero spot
- * and the corner. Also the connected step after any later pairing (Settings, an opened link):
+ * First run: Welcome (the homepage's three steps) → Scan → Connected. Brain's cat hops between the hero spot and the corner. Also the connected step after any later pairing (Settings, an opened link):
  * `justPaired` holds the computer until the person goes on.
  */
 export function Onboarding(props: { onContinue(): void; onSettings(): void }) {
   restorePet();
   const step = signal<OnboardingStep>(justPaired() ? "connected" : "welcome");
-  const cameFrom = signal<OnboardingStep | null>(null);
   const size = signal<{ width: number; height: number } | null>(null);
-  const go = (next: OnboardingStep) => {
-    cameFrom.set(step());
-    step.set(next);
-  };
   effect(() => {
     if (justPaired()) step.set("connected");
   });
   onBackPress(() => {
     // A code that is pairing is not left half done.
     if (pairingBusy()) return true;
-    const previous = previousOnboardingStep(step(), cameFrom());
+    const previous = previousOnboardingStep(step());
     if (!previous) return false;
-    cameFrom.set(null);
     step.set(previous);
     return true;
   });
@@ -96,7 +92,7 @@ export function Onboarding(props: { onContinue(): void; onSettings(): void }) {
         const s = size();
         if (s?.width !== width || s?.height !== height) size.set({ width, height });
       }}>
-      <If when={step() === "welcome"} else={<If when={step() === "install"} else={<If when={step() === "scan"} else={<HeroStep frame={frame()} compact={compact()} live center={
+      <If when={step() === "welcome"} else={<If when={step() === "scan"} else={<HeroStep frame={frame()} compact={compact()} live center={
           <>
             <Text testID="connected-title" role="header" class="text-center text-display font-bold tracking-display text-foreground">
               {connectedCopy(connection(), name(), problem()).title}
@@ -121,24 +117,13 @@ export function Onboarding(props: { onContinue(): void; onSettings(): void }) {
             <OnboardingScanner compact={compact()} />
             <ScanStatus />
           </>
-        } actions={<PairAlternatives />} reveal={pairingIssue} /></If>}><SplitStep compact={compact()} content={
-          <>
-            <StepHeader frame={frame()} compact={compact()} number={2} place={STEPS.computer} title="Install Mewla" />
-            <CommandCard />
-            <Text class="text-body text-muted-foreground">
-              Then run <Text class="font-mono text-code text-foreground">{START_COMMAND}</Text>. {START_NOTE}
-            </Text>
-          </>
-        } actions={<FilledButton testID="next-scan" label={STEPS.code} onPress={() => go("scan")} />} /></If>}><HeroStep frame={frame()} compact={compact()} center={
+        } actions={<PairAlternatives />} reveal={pairingIssue} /></If>}><HeroStep frame={frame()} compact={compact()} center={
           <>
             <Text role="header" class="text-center text-display font-bold tracking-display text-foreground">{WELCOME_TITLE.replace(". ", ".\n")}</Text>
-            <Steps />
+            <Steps wide={(frame()?.width ?? 0) >= COMPUTER_WIDTH} />
           </>
         } actions={
-          <>
-            <FilledButton testID="scan-now" label={STEPS.code} onPress={() => go("scan")} />
-            <PlainButton testID="use-terminal" label="Linux or a server? Use the terminal" onPress={() => go("install")} />
-          </>
+          <FilledButton testID="scan-now" label={STEPS.code} onPress={() => step.set("scan")} />
         } /></If>
       <If when={frame()}><Cat step={step()} frame={frame()!} /></If>
     </View>
@@ -205,19 +190,19 @@ function HeroStep(props: { frame: Frame | null; compact: boolean; center: JSX.El
           <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow pb-4">
             <View class="items-center gap-3" android={{ accessibilityLiveRegion: props.live ? "polite" : "none" }}>{props.center}</View>
           </Scroll>
-          <View class="gap-2">{props.actions}</View>
+          <View class="gap-2 pt-2">{props.actions}</View>
         </View>}><View testID="step-compact" class="flex-1 pb-2 pl-0 pr-6" style={{ marginLeft: props.frame ? heroZoneWidth(props.frame) : 0, ...fade.style }}>
-          <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow justify-center gap-5 py-3">
+          <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow justify-center py-3">
             <View class="items-center gap-3" android={{ accessibilityLiveRegion: props.live ? "polite" : "none" }}>{props.center}</View>
-            <View class="w-full max-w-[480px] gap-2 self-center">{props.actions}</View>
           </Scroll>
+          <View class="w-full max-w-[480px] gap-2 self-center pt-2">{props.actions}</View>
         </View></If>
     </View>
   );
 }
 
 /**
- * Install and scan: the content scrolls, the buttons stay in reach (beside it when the window is short). What `reveal`
+ * Scan: the content scrolls, the buttons stay in reach (beside it when the window is short). What `reveal`
  * brings (the scan's problem, at the content's end) scrolls into view: it came under the buttons, unseen (11-14).
  */
 function SplitStep(props: { compact: boolean; content: JSX.Element; actions: JSX.Element; reveal?: () => unknown }) {
@@ -251,26 +236,41 @@ function StepHeader(props: { frame: Frame | null; compact: boolean; number: numb
 }
 
 /**
- * The homepage's three steps on a phone, in its words (site/index.html), for whoever comes back to the app hours after
- * installing it: the first is done, the second names the address to open on the computer, the third is the button below.
+ * The homepage's three steps, in its words (site/index.html), for whoever opens the app before the computer has Mewla: the
+ * first is done, the second is what to do on the computer, the third is the button below.
  */
-function Steps() {
+function Steps(props: { wide: boolean }) {
+  const way = signal<ComputerWay>("mac");
+  const command = () => COMPUTER_WAYS.find((w) => w.key === way())?.command;
   return (
-    <View testID="steps" class="mt-2 w-full gap-4 rounded-(--radius-group) bg-card p-4">
+    <View testID="steps" class="mt-2 w-full gap-3.5 rounded-(--radius-group) bg-card p-4">
       <View testID="step-app" accessible accessibilityLabel={`${STEPS.app}, done`} class="flex-row items-center gap-3">
         <View class="size-7 items-center justify-center rounded-full bg-muted"><Icon name="check" color="muted-foreground" size={16} /></View>
         <Text class="text-body text-muted-foreground">{STEPS.app}</Text>
       </View>
-      <View testID="step-computer" class="flex-row gap-3">
-        <StepNumber number={2} />
-        <View class="min-w-0 flex-1 gap-0.5 pt-0.5">
-          <Text class="text-body font-semibold text-foreground">{`${STEPS.computer}, open`}</Text>
-          <View class="flex-row items-center gap-2">
-            {/* Never cut: it is the one word to carry to the computer (320 wide, a large system font). */}
-            <Text testID="computer-address" style={{ userSelect: "text" }} class="flex-1 text-display font-bold tracking-display text-foreground">{COMPUTER_ADDRESS}</Text>
-            <ShareAddress />
-          </View>
+      <View testID="step-computer" class="gap-2.5">
+        <View class="flex-row items-center gap-3">
+          <StepNumber number={2} />
+          <Text class="text-body font-semibold text-foreground">{STEPS.computer}</Text>
         </View>
+        <View role="tablist" class="flex-row flex-wrap rounded-xl bg-background p-[3px]">
+          {COMPUTER_WAYS.map((option) => (
+            // Each as wide as its words, sharing what is left: the long one is whole on a 360 phone.
+            <Button testID={`way-${option.key}`} role="tab" selected={way() === option.key} hitSlop={{ top: 5, bottom: 5 }} onPress={() => way.set(option.key)}
+              class={`h-[34px] grow items-center justify-center rounded-lg px-1 ${way() === option.key ? "bg-primary" : "active:opacity-70"}`}>
+              <Text class={`line-clamp-1 text-caption font-medium ${way() === option.key ? "text-primary-foreground" : "text-muted-foreground"}`}>{option.label}</Text>
+            </Button>
+          ))}
+        </View>
+        <If when={command()} else={<View testID="mac-install" class="gap-1">
+            <Text class="text-sub text-muted-foreground">{MAC_INSTALL}</Text>
+            <Text class="text-sub text-muted-foreground">{MAC_CODE[0]}<Text class="font-semibold text-foreground">{MAC_CODE[1]}</Text>{MAC_CODE[2]}</Text>
+          </View>}>
+          <Text class="text-caption text-muted-foreground">{command()!.where}</Text>
+          <Command text={command()!.text} />
+          <Text class="text-sub text-muted-foreground">Run <Text class="font-mono text-code text-foreground">{START_COMMAND}</Text>{START_CODE}</Text>
+        </If>
+        <If when={!props.wide}><SendLink /></If>
       </View>
       <View testID="step-code" class="flex-row items-center gap-3">
         <StepNumber number={3} />
@@ -284,34 +284,36 @@ function StepNumber(props: { number: number }) {
   return <View class="size-7 items-center justify-center rounded-full bg-primary"><Text class="text-sub font-bold text-primary-foreground">{String(props.number)}</Text></View>;
 }
 
-/** The small icon beside the address: the system share sheet, or a copy where there is none. */
-function ShareAddress() {
-  const copied = signal(false);
-  const share = () => {
-    if (host.available()) return void host.call("app.share", { text: COMPUTER_LINK }).catch(() => {});
-    void writeClipboard(COMPUTER_LINK).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); });
-  };
+/** The homepage's link, to the computer: the system share sheet, or a copy where there is none. */
+function SendLink() {
+  const [copied, copy] = copying(COMPUTER_LINK);
+  const send = () => (host.available() ? void host.call("app.share", { text: COMPUTER_LINK }).catch(() => {}) : copy());
   return (
-    <Button testID="share-address" accessibilityLabel={host.available() ? `Share ${COMPUTER_ADDRESS}` : copied() ? "Copied" : `Copy ${COMPUTER_ADDRESS}`} hitSlop={4} onPress={share}
-      class="size-10 items-center justify-center rounded-full active:opacity-60">
-      <Icon name={host.available() ? "share" : copied() ? "check" : "copy"} color="muted-foreground" size={20} />
+    <Button testID="send-link" onPress={send} hitSlop={{ top: 2, bottom: 2 }}
+      class="h-10 flex-row items-center justify-center gap-2 self-stretch rounded-full bg-muted px-4 active:opacity-70">
+      <Icon name={host.available() ? "share" : copied() ? "check" : "copy"} color="foreground" size={16} />
+      <Text class="text-sub font-semibold text-foreground">{host.available() ? SEND_LINK : copied() ? "Link copied" : COPY_LINK}</Text>
     </Button>
   );
 }
 
 /** The one command, with Copy. */
-function CommandCard() {
-  const copied = signal(false);
+function Command(props: { text: string }) {
+  const [copied, copy] = copying(() => props.text);
   return (
-    <View class="gap-3 rounded-(--radius-group) bg-card p-4">
-      <Text testID="install-command" style={{ userSelect: "text" }} class="font-mono text-code text-foreground">{INSTALL_COMMAND}</Text>
-      <Text class="text-caption text-muted-foreground">{INSTALL_NOTE}</Text>
-      <View class="flex-row flex-wrap gap-2">
-        <TintedButton testID="copy-command" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy"}
-          onPress={() => void writeClipboard(INSTALL_COMMAND).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); })} />
-      </View>
+    <View class="flex-row items-center gap-1 rounded-xl bg-background py-1.5 pl-2.5 pr-1">
+      <Text testID="install-command" style={{ userSelect: "text" }} class="min-w-0 flex-1 font-mono text-code text-foreground">{props.text}</Text>
+      <Button testID="copy-command" accessibilityLabel={copied() ? "Copied" : "Copy command"} hitSlop={4} onPress={copy} class="size-9 items-center justify-center rounded-full active:opacity-60">
+        <Icon name={copied() ? "check" : "copy"} color="muted-foreground" size={18} />
+      </Button>
     </View>
   );
+}
+
+/** Whether the text was just copied, and the press that copies it. */
+function copying(text: string | (() => string)): [() => boolean, () => void] {
+  const copied = signal(false);
+  return [copied, () => void writeClipboard(typeof text === "string" ? text : text()).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); })];
 }
 
 /** Under the finder: what the camera is doing, or why the last code did not pair. */
@@ -413,17 +415,6 @@ function PlainButton(props: { testID: string; label: string; icon?: IconName; di
       class="min-h-11 flex-row items-center justify-center gap-2 px-4 py-2.5 active:opacity-70 disabled:opacity-40">
       <If when={props.icon}>{(icon) => <Icon name={icon()} color="muted-foreground" size={16} />}</If>
       <Text class="text-center text-sub font-semibold text-muted-foreground">{props.label}</Text>
-    </Button>
-  );
-}
-
-function TintedButton(props: { testID: string; label: string; icon: IconName; onPress(): void }) {
-  return (
-    <Button testID={props.testID} onPress={props.onPress} accessibilityLabel={props.label}
-      hitSlop={4}
-      class="h-9 flex-row items-center gap-1.5 rounded-full bg-muted px-3.5 active:opacity-70">
-      <Icon name={props.icon} color="foreground" size={16} />
-      <Text class="text-sub font-semibold text-foreground">{props.label}</Text>
     </Button>
   );
 }

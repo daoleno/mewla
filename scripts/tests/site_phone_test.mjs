@@ -48,9 +48,17 @@ assert.match(get, /class="cmd cmd-card" data-link="installScript"><code data-cmd
 assert.match(get, /class="cmd cmd-card"><code>irm https:\/\/mewla\.ai\/install\.ps1 \| iex</);
 assert.match(get, /class="also send" data-count="share"/);
 
+// Google Play's page of Mewla is a 404 for whoever has not joined the testers: only their own page leads there, or
+// get/moved.json once Play is public.
+for (const path of files) assert.doesNotMatch(read(path), /play\.google\.com\/store|market:\/\//, path);
+
 // The iPhone page has both ways too, and the Android page never hides the APK.
 const ios = read("get/ios/index.html");
 for (const [, href] of apps.slice(0, 2)) assert.ok(ios.includes(`href="${href}"`), href);
+// Newcomers first, moving from the old app after them; who comes from the old app finds the way there at the top.
+assert.deepEqual([...ios.matchAll(/<li class="step(?: note)?" id="([^"]+)"/g)].map(([, id]) => id), ["step-install", "step-computer", "step-pair", "step-move"]);
+assert.ok(ios.indexOf('href="#step-move"') > 0 && ios.indexOf('href="#step-move"') < ios.indexOf('id="step-install"'));
+assert.ok(html.includes('id="computer-step"') && ios.includes('href="../../#computer-step"'));
 const tabs = [...read("get/android/index.html").matchAll(/<button class="tab[^>]*>/g)].map(([tag]) => tag);
 assert.equal(tabs.length, 3);
 for (const tab of tabs) assert.doesNotMatch(tab, /\shidden/);

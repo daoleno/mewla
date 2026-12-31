@@ -26,47 +26,64 @@ function phone(camera: { permission?: string; request?: string } = {}, extra: Re
 }
 
 describe("first run", () => {
-  test("the first screen is the homepage's three steps: the app done, mewla.ai to open on the computer, the code to scan", async () => {
+  test("the first screen is the homepage's three steps: the app done, what to do on the computer, the code to scan", async () => {
     const app = await open("../App.tsx", { host: phone(), platform: "android" });
     await app.waitFor("id:steps");
     expect(app.texts().join(" ")).toContain("Naps all day.");
     expect(app.layout("id:step-app")!.y).toBeLessThan(app.layout("id:step-computer")!.y);
     expect(app.layout("id:step-computer")!.y).toBeLessThan(app.layout("id:step-code")!.y);
-    for (const text of ["Get the app", "On your computer, open", "mewla.ai", "Scan the code"]) expect(app.texts()).toContain(text);
-    await app.press("id:share-address");
+    for (const text of ["Get the app", "On your computer", "Mac app", "macOS / Linux / WSL2", "Windows", "Scan the code"]) expect(app.texts()).toContain(text);
+    expect(app.texts().join(" ")).toContain("download Mewla from mewla.ai");
+    await app.press("text:Send to your computer");
     expect(app.host.calls().filter((call) => call.name === "app.share").map((call) => call.data)).toEqual([{ text: "https://mewla.ai/#get" }]);
     await app.press("id:scan-now");
     await app.waitFor("id:finder");
     expect(app.texts()).toContain("Scan the code");
-    expect(app.texts().join(" ")).not.toContain("terminal");
   });
 
-  // The steps and both buttons on the phones people have, the release gate's 320x640 one too: nothing under the buttons.
-  for (const [width, height] of [[390, 844], [411, 914], [360, 780], [375, 667], [320, 640]]) {
-    test(`the three steps end above the buttons at ${width}x${height}`, async () => {
+  test("macOS, Linux and Windows each show their command, copied by its button", async () => {
+    const app = await open("../App.tsx", { host: phone(), platform: "android" });
+    await app.waitFor("id:steps");
+    for (const [way, where, command] of [
+      ["sh", "Terminal", "curl -fsSL https://mewla.ai/install.sh | sh"],
+      ["ps", "PowerShell", "irm https://mewla.ai/install.ps1 | iex"],
+    ]) {
+      await app.press(`id:way-${way}`);
+      await app.waitFor(`text:${command}`);
+      expect(app.shows("id:mac-install")).toBe(false);
+      expect(app.texts().some((text) => text.startsWith(`${where} · `))).toBe(true);
+      await app.press("id:copy-command");
+      expect(app.clipboard()).toBe(command);
+    }
+    await app.press("id:way-mac");
+    await app.waitFor("id:mac-install");
+    expect(app.shows("id:install-command")).toBe(false);
+  });
+
+  // Scan stays where it is on every phone, the release gate's 320x640 one too, whichever computer is chosen; on the phones
+  // people have, the steps end above it (on the shortest, the Mac app's; a command's last row scrolls).
+  for (const [width, height, whole] of [[390, 844, "all"], [411, 914, "all"], [360, 780, "all"], [375, 667, "mac"], [320, 640, ""], [320, 568, ""], [844, 390, ""]] as const) {
+    test(`Scan is in reach under the three steps at ${width}x${height}`, async () => {
       const app = await open("../App.tsx", { host: phone(), platform: "android" });
       await app.setViewport(width, height);
       await app.waitFor("id:steps");
-      const steps = app.layout("id:steps")!, button = app.layout("id:scan-now")!, last = app.layout("id:use-terminal")!;
-      expect(steps.y + steps.height).toBeLessThanOrEqual(button.y);
-      expect(last.y + last.height).toBeLessThanOrEqual(height);
-      // The address stays on one line, whole.
-      expect(app.layout("id:computer-address")!.height).toBeLessThan(48);
-      expect(app.layout("id:computer-address")!.width).toBeGreaterThan(140);
+      for (const way of ["mac", "sh", "ps"]) {
+        await app.press(`id:way-${way}`);
+        const steps = app.layout("id:steps")!, button = app.layout("id:scan-now")!;
+        expect(button.y + button.height).toBeLessThanOrEqual(height);
+        expect(steps.y).toBeLessThan(button.y);
+        if (whole === "all" || whole === way) expect(steps.y + steps.height).toBeLessThanOrEqual(button.y);
+        expect(app.layout("id:way-ps")!.x + app.layout("id:way-ps")!.width).toBeLessThanOrEqual(steps.x + steps.width);
+      }
     });
   }
 
-  test("the terminal's command is the second way, with Copy, and leads to the scan step", async () => {
+  test("as wide as a computer, nothing offers to send the link to one", async () => {
     const app = await open("../App.tsx", { host: phone(), platform: "android" });
-    await app.press("id:use-terminal");
-    await app.waitFor("id:install-command");
-    expect(app.texts()).toContain("curl -fsSL https://mewla.ai/install.sh | sh");
-    await app.press("id:copy-command");
-    expect(app.clipboard()).toBe("curl -fsSL https://mewla.ai/install.sh | sh");
-    await app.waitFor("text:Copied");
-    await app.press("id:next-scan");
-    await app.waitFor("id:finder");
-    expect(app.texts()).toContain("Scan the code");
+    await app.waitFor("id:send-link");
+    await app.setViewport(1280, 800);
+    await app.waitFor("id:steps");
+    await app.waitUntil(() => !app.shows("id:send-link"));
   });
 
   test("the scan step asks for the camera by itself; refused, it points to Settings and Paste still pairs", async () => {

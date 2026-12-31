@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.58",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "A new phone's first screen says how to install Mewla on your computer, and can send you the link."
+      ]
+    },
+    {
       "version": "0.5.57",
       "date": "2026-12-31",
       "highlights": [],
