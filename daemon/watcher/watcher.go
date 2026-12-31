@@ -429,18 +429,22 @@ type Watcher struct {
 	inventoryMu           sync.Mutex       // register resource ownership after in-flight inventory/reconciliation
 	workerEpoch           map[string]int64 // per-agent generation for lock-free probe apply
 	turnLedger            TurnLedger
-	pollSources           *PollSources                // test-only seam (SetPollSources); production is nil
-	ledgerTurns           map[string]TurnSnapshot     // projection cache of the canonical ledger, never a truth owner
-	appliedFactIDs        map[string]string           // session -> last applied provider FactID (skip identical applies)
-	ledgerTurnReadAt      map[string]time.Time        // TTL for authoritative ledger re-reads
-	probeLossSince        map[string]probeLossState   // session -> current turn loss streak
-	gates                 map[string]promptGate       // session -> the pane prompt filed to the ledger as a blocked turn
-	latePrompts           map[string]latePrompt       // session -> the dialog seen on it while it had no live turn
-	approvalHolds         func(sessionID string) bool // whether a permission hook holds the Session's dialog
-	recovery              *turnRecoverySupervisor
-	recoveryOnce          sync.Once
-	relaunch              *agentRelaunchSupervisor
-	relaunchOnce          sync.Once
+	pollSources           *PollSources            // test-only seam (SetPollSources); production is nil
+	ledgerTurns           map[string]TurnSnapshot // projection cache of the canonical ledger, never a truth owner
+	appliedFactIDs        map[string]string       // session -> last applied provider FactID (skip identical applies)
+	// handed is the newest message handed to a delegated Session, and
+	// handedOver the finished turn it is shown instead of (handed_prompt.go).
+	handed           map[string]*handedPrompt
+	handedOver       map[string]string
+	ledgerTurnReadAt map[string]time.Time        // TTL for authoritative ledger re-reads
+	probeLossSince   map[string]probeLossState   // session -> current turn loss streak
+	gates            map[string]promptGate       // session -> the pane prompt filed to the ledger as a blocked turn
+	latePrompts      map[string]latePrompt       // session -> the dialog seen on it while it had no live turn
+	approvalHolds    func(sessionID string) bool // whether a permission hook holds the Session's dialog
+	recovery         *turnRecoverySupervisor
+	recoveryOnce     sync.Once
+	relaunch         *agentRelaunchSupervisor
+	relaunchOnce     sync.Once
 	// providerAvailability is each agent family's provider outage state
 	// (provider_availability.go), fed by every provider observation.
 	providerAvailability *providerAvailability
@@ -598,12 +602,13 @@ type preparedPollWorker struct {
 
 type probedPollWorker struct {
 	preparedPollWorker
-	activity classifier.ActivitySignal
-	provider ProviderActivityObservation
-	turn     TurnSnapshot
-	hasTurn  bool
-	turnErr  error
-	pending  []InputAdmission
+	activity   classifier.ActivitySignal
+	provider   ProviderActivityObservation
+	turn       TurnSnapshot
+	hasTurn    bool
+	turnErr    error
+	overTurnID string
+	pending    []InputAdmission
 	// asleepUntil is set while the agent's running turn sleeps by its choice.
 	asleepUntil time.Time
 }
@@ -1489,13 +1494,14 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 	w.workerEpoch[id] = w.nextEpoch
 	worker.ProgressRefused, worker.ProgressRefusedSummary, worker.ProgressRefusedAt = "", "", nil
 	classifier.ApplyProgress(worker, progress, now)
-	if hasPendingSubmission && (!hasCurrentTurn || TurnTerminal(turn.Status)) {
+	worker.Handed = ""
+	view, handed := w.handedViewLocked(id, turn, hasCurrentTurn, pendingList)
+	if handed && (hasCurrentTurn || hasPendingSubmission) {
 		// Pending is canonical transaction state, not a Turn. It suppresses raw
 		// Control terminal projection until provider admission resolves it, but
-		// cannot mutate or replace the previous terminal Turn.
-		clearStaleAttemptMetadata(worker)
-		worker.State = classifier.StateRunning
-		worker.SetSummary("Delegated input is awaiting provider admission", "")
+		// cannot mutate or replace the previous terminal Turn. A message a
+		// person handed it holds the line the same way.
+		view.apply(worker)
 	} else if hasCurrentTurn {
 		// The canonical turn owns the Session projection: status, attention,
 		// and summary come from the ledger, and stale terminal-attempt
@@ -1514,7 +1520,7 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 		WorkerID: id,
 		Worker:   snapshot,
 		TurnID: func() string {
-			if hasPendingSubmission && (!hasCurrentTurn || TurnTerminal(turn.Status)) {
+			if handed {
 				return ""
 			}
 			return turn.TurnID
@@ -1640,12 +1646,15 @@ func (w *Watcher) RebindDelegatedTurnProjection(id string) (*classifier.Worker, 
 		w.ledgerTurnReadAt[id] = now
 	}
 	clearStaleAttemptMetadata(worker)
-	newState, summary := classifier.StateRunning, "Delegated input is awaiting provider admission"
-	if hasTurn && (!hasPendingSubmission || !TurnTerminal(turn.Status)) {
-		newState, summary = projectDelegatedTurn(worker, turn)
+	worker.Handed = ""
+	view, handed := w.handedViewLocked(id, turn, hasTurn, pendingList)
+	if handed {
+		view.apply(worker)
+	} else {
+		newState, summary := projectDelegatedTurn(worker, turn)
+		worker.State = newState
+		worker.SetSummary(summary, lastWords(newState, turn))
 	}
-	worker.State = newState
-	worker.SetSummary(summary, lastWords(newState, turn))
 	worker.UpdatedAt = now
 	snapshot = cloneWorker(worker)
 	event = SessionEvent{
@@ -1653,7 +1662,7 @@ func (w *Watcher) RebindDelegatedTurnProjection(id string) (*classifier.Worker, 
 		WorkerID: id,
 		Worker:   snapshot,
 		TurnID: func() string {
-			if hasPendingSubmission && (!hasTurn || TurnTerminal(turn.Status)) {
+			if handed {
 				return ""
 			}
 			return turn.TurnID
@@ -2271,9 +2280,21 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 			newState = worker.State
 		} else if r.turnErr != nil {
 		} else if r.hasTurn {
-			w.ledgerTurns[r.id] = r.turn
+			if !pendingStandsIn(r.turn, r.pending) {
+				w.ledgerTurns[r.id] = r.turn
+			}
 			clearStaleAttemptMetadata(worker)
 			newState, summary = projectDelegatedActivity(worker, r.turn, activity)
+		}
+		// A message handed over after the turn that is over speaks for the
+		// Session (handed_prompt.go); a prompt open on its screen comes first.
+		handed, isHanded := handedView{}, false
+		if r.turnErr == nil && worker.Delegated && !worker.Hidden && newState != classifier.StateBlocked {
+			handed, isHanded = w.handedViewLocked(r.id, r.turn, r.hasTurn, r.pending)
+		}
+		said := lastWords(newState, r.turn)
+		if isHanded {
+			newState, summary, said = handed.state, handed.note, ""
 		}
 		// An agent Mewla is starting again, started again, or would not start
 		// again says so on its Session's line (agent_relaunch.go).
@@ -2285,10 +2306,34 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 			// A person's Session that ended unexpectedly stays listed and says so.
 			newState, summary = classifier.StateFailed, line
 		}
+		if isHanded && handed.handed == classifier.HandedNotSent && worker.Relaunch != nil && worker.Relaunch.State == "restarted" {
+			// Working again, but without the message it was last handed.
+			newState, summary, worker.Relaunch = handed.state, handed.note, nil
+		}
 		wasBlocked := worker.State == classifier.StateBlocked
 		worker.State = newState
 		if !held {
-			worker.SetSummary(summary, lastWords(newState, r.turn))
+			worker.SetSummary(summary, said)
+		}
+		if r.turnErr == nil {
+			worker.Handed = ""
+			if isHanded && newState == handed.state && worker.Relaunch == nil {
+				worker.Handed = handed.handed
+			}
+		}
+		// The finished turn coming back once the message is done with is no
+		// news of that turn: it was told when it finished.
+		turnID := r.turn.TurnID
+		if over, shown := w.handedOver[r.id]; r.turnErr == nil && shown && !isHanded {
+			delete(w.handedOver, r.id)
+			if over == turnID {
+				turnID = ""
+			}
+		} else if isHanded && r.overTurnID != "" {
+			if w.handedOver == nil {
+				w.handedOver = map[string]string{}
+			}
+			w.handedOver[r.id] = r.overTurnID
 		}
 		// A working Session carries when that run began: for one the person
 		// started, the poll that first saw its terminal say it works; for a
@@ -2296,6 +2341,9 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 		// time it waits on the person is not the agent's: the answer starts a
 		// new one.
 		switch {
+		case isHanded && newState == classifier.StateRunning && !handed.since.IsZero():
+			since := handed.since
+			worker.RunningSince = &since
 		case newState == classifier.StateRunning && r.hasTurn && r.turnErr == nil:
 			if worker.RunningSince == nil {
 				since := r.now
@@ -2383,7 +2431,7 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 				Worker:   cloneWorker(worker),
 				OldState: string(r.oldState),
 				NewState: string(newState),
-				TurnID:   r.turn.TurnID,
+				TurnID:   turnID,
 			})
 		}
 
@@ -2427,6 +2475,8 @@ func (w *Watcher) projectMissingWorkersLocked(missing []missingPollWorker) []Ses
 		delete(w.ledgerTurns, id)
 		delete(w.appliedFactIDs, id)
 		delete(w.ledgerTurnReadAt, id)
+		delete(w.handed, id)
+		delete(w.handedOver, id)
 		delete(w.probeLossSince, id)
 		delete(w.providerSignals, id)
 		archived := cloneWorker(old)
@@ -2469,6 +2519,7 @@ func (w *Watcher) collectMissingPollEvidence(missing []missingPollWorker, probe 
 				continue // Retain the projection so the next inventory retries persistence, never input.
 			}
 		}
+		w.releaseUnreadPrompt(item, probe)
 		if probe != nil {
 			probe.ForgetProviderActivity(item.id)
 		}
@@ -2491,6 +2542,10 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 			activity = w.standDownUnasked(item.id, activity, item.now)
 		}
 		turn, hasTurn, turnErr := w.ledgerTurnFor(item.id, item.now)
+		overTurnID := ""
+		if hasTurn && turnErr == nil && TurnTerminal(turn.Status) {
+			overTurnID = turn.TurnID
+		}
 		pendingList, pendingErr := w.pendingInputAdmissions(item.id)
 		if turnErr == nil && pendingErr == nil {
 			turn, hasTurn = w.syncPromptGate(item.id, item.workerSnap, item.alive, activity, turn, hasTurn, pendingList)
@@ -2528,14 +2583,18 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		if !held && hasTurn && turnErr == nil && !TurnImmutable(turn.Status) {
 			turn = w.applyPollFacts(item.id, item.alive, item.deadStatus, item.now, turn, provider, ended)
 		}
-		if providerProbe != nil && !item.workerSnap.Hidden && !hasPending && (!hasTurn || turnErr != nil || TurnImmutable(turn.Status)) {
+		waits := false
+		if turnErr == nil && item.workerSnap.Delegated && !item.workerSnap.Hidden {
+			waits = w.observeHanded(item, held, activity, turn, hasTurn, pendingList, provider, providerProbe)
+		}
+		if providerProbe != nil && !item.workerSnap.Hidden && !hasPending && !waits && (!hasTurn || turnErr != nil || TurnImmutable(turn.Status)) {
 			providerProbe.ForgetProviderActivity(item.id)
 		}
 		asleepUntil := time.Time{}
 		if asleep, ok := providerProbe.(ProviderSleepProbe); ok {
 			asleepUntil = asleep.AsleepUntil(item.id)
 		}
-		results = append(results, probedPollWorker{preparedPollWorker: item, activity: activity, provider: provider, turn: turn, hasTurn: hasTurn, turnErr: turnErr, pending: pendingList, asleepUntil: asleepUntil})
+		results = append(results, probedPollWorker{preparedPollWorker: item, activity: activity, provider: provider, turn: turn, hasTurn: hasTurn, turnErr: turnErr, overTurnID: overTurnID, pending: pendingList, asleepUntil: asleepUntil})
 	}
 	return results
 }
@@ -3319,6 +3378,7 @@ type workerMetadataSnapshot struct {
 	expectedNextCheckAt int64
 	leaseSeconds        int
 	asleepUntil         int64
+	handed              string
 	delegated           bool
 	// prompt is the prompt's Shape: its ID, its showing, and what the
 	// transcript completed it with since.
@@ -3346,6 +3406,7 @@ func workerMetadataSnapshotFor(worker *classifier.Worker) workerMetadataSnapshot
 		leaseSeconds:        worker.LeaseSeconds,
 		delegated:           worker.Delegated,
 		asleepUntil:         unixNanoOrZero(worker.AsleepUntil),
+		handed:              worker.Handed,
 		lastProgressAt:      unixNanoOrZero(worker.LastProgressAt),
 		expectedNextCheckAt: unixNanoOrZero(worker.ExpectedNextCheckAt),
 	}
@@ -3552,14 +3613,16 @@ func (w *Watcher) SendInput(sessionID, text string) error {
 	resolver := w.targetForSession
 	body, submit := splitSubmitInput(text)
 	if submit && body != "" {
-		_, err := w.sessionInputOwner().submit(
-			sessionID,
-			identity,
-			resolver,
-			identity.Command,
-			body,
-			"",
-		)
+		_, err := w.handOverMessage(sessionID, body, func() (InputResult, error) {
+			return w.sessionInputOwner().submit(
+				sessionID,
+				identity,
+				resolver,
+				identity.Command,
+				body,
+				"",
+			)
+		})
 		return err
 	}
 	return w.sessionInputOwner().serialized(sessionID, func() error {
@@ -3598,14 +3661,16 @@ func (w *Watcher) SendInputWithReceiptResult(sessionID, text, receipt string) (I
 	if err := w.refuseInputUnderPrompt(pane, sessionID, receipt); err != nil {
 		return InputResult{Outcome: InputNotSubmitted, Receipt: receipt}, err
 	}
-	return w.sessionInputOwner().submit(
-		sessionID,
-		identity,
-		w.targetForSession,
-		identity.Command,
-		text,
-		receipt,
-	)
+	return w.handOverMessage(sessionID, text, func() (InputResult, error) {
+		return w.sessionInputOwner().submit(
+			sessionID,
+			identity,
+			w.targetForSession,
+			identity.Command,
+			text,
+			receipt,
+		)
+	})
 }
 
 // SendInputWithReceiptWhenReadyResult is the initial-provider counterpart to
@@ -3864,18 +3929,12 @@ func (w *Watcher) submitDelegatedInputWhenReadyAttempt(
 	// Kept before it is sent: an agent that dies before it checks in on this
 	// prompt gets it again if its conversation never held it.
 	w.keepDelegatedPrompt(sessionID, payload, draft)
-	result, err := w.sessionInputOwner().submitDelegated(
-		sessionID,
-		identity,
-		resolver,
-		identity.Command,
-		payload,
-		draft,
-		w.delegatedInputConfirmer(
-			sessionID,
-			identity.Command,
-		),
-	)
+	result, err := w.handOver(sessionID, draft.ID, func() (InputResult, error) {
+		return w.sessionInputOwner().submitDelegated(
+			sessionID, identity, resolver, identity.Command, payload, draft,
+			w.delegatedInputConfirmer(sessionID, identity.Command),
+		)
+	})
 	_, _, _ = w.ledgerTurnAuthoritative(sessionID, time.Now().UTC())
 	return result, err
 }
@@ -3906,18 +3965,12 @@ func (w *Watcher) SubmitDelegatedInput(
 		SignalProtocol:    true,
 	}
 	w.keepDelegatedPrompt(sessionID, payload, draft)
-	result, err := w.sessionInputOwner().submitDelegated(
-		sessionID,
-		identity,
-		w.targetForSession,
-		identity.Command,
-		payload,
-		draft,
-		w.delegatedInputConfirmer(
-			sessionID,
-			identity.Command,
-		),
-	)
+	result, err := w.handOver(sessionID, draft.ID, func() (InputResult, error) {
+		return w.sessionInputOwner().submitDelegated(
+			sessionID, identity, w.targetForSession, identity.Command, payload, draft,
+			w.delegatedInputConfirmer(sessionID, identity.Command),
+		)
+	})
 	if err != nil {
 		if errors.Is(err, errDelegatedProviderOwnershipMismatch) {
 			// Provider Activity is admission evidence, not Session control
@@ -3955,10 +4008,12 @@ func (w *Watcher) SubmitDelegatedWorkInput(
 		SignalProtocol: true, Purpose: strings.TrimSpace(purpose), PurposeID: strings.TrimSpace(purposeID),
 	}
 	w.keepDelegatedPrompt(sessionID, payload, draft)
-	result, err := w.sessionInputOwner().submitDelegated(
-		sessionID, identity, w.targetForSession, identity.Command, payload, draft,
-		w.delegatedInputConfirmer(sessionID, identity.Command),
-	)
+	result, err := w.handOver(sessionID, draft.ID, func() (InputResult, error) {
+		return w.sessionInputOwner().submitDelegated(
+			sessionID, identity, w.targetForSession, identity.Command, payload, draft,
+			w.delegatedInputConfirmer(sessionID, identity.Command),
+		)
+	})
 	_, _, _ = w.ledgerTurnAuthoritative(sessionID, time.Now().UTC())
 	return result, err
 }

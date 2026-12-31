@@ -21,6 +21,13 @@ describe("Sessions list rows", () => {
     expect(shortWorkerLabel("  ")).toBe("");
   });
 
+  test("a message not taken yet, or never, keeps its word where a bare state word gives way to the agent", () => {
+    const plain = worker({ cwd: "/home/me/mewla", command: "claude", provider: "claude", status: "done" });
+    expect(sessionRowModel(plain).line).not.toBe("Done");
+    expect(sessionRowModel({ ...plain, status: "running", handed: "waiting" }).line).toBe("Waiting");
+    expect(sessionRowModel({ ...plain, status: "unknown", handed: "not_sent" }).line).toBe("Not sent");
+  });
+
   test("title: nickname, then the Session's name, then its Work, then its command", () => {
     const plain = worker({ cwd: "/home/me/mewla", command: "claude --permission-mode bypassPermissions", provider: "claude" });
     expect(sessionRowModel(plain, { alias: "Fixer" }).title).toBe("Fixer");

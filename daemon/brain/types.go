@@ -27,6 +27,7 @@ type WorkerRef struct {
 	Summary string `json:"summary,omitempty"`
 	Note    string `json:"-"` // what Mewla says of the turn, for Brain (classifier.Worker.Note)
 	Phase   string `json:"phase,omitempty"`
+	Handed  string `json:"handed,omitempty"` // classifier.Worker.Handed
 	Cwd     string `json:"cwd,omitempty"`
 	Command string `json:"command,omitempty"`
 	// ExecutorID and Provider name the executor the Session runs, when Mewla

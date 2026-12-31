@@ -372,6 +372,27 @@ describe("Chat", () => {
     transport.close();
   });
 
+  test("a message the computer took and the agent stopped without is not sent, and goes again as a new one", async () => {
+    const { chat, socket, transport } = await open();
+    snapshot(socket, 1, []);
+    chat.send("And the tests?");
+    await until(() => sent(socket, "send_input").length === 1);
+    chat.notRead(); // Still the queue's to deliver: not its agent's to have missed.
+    expect(chat.current.pendingUserMessages.map((m) => m.lifecycle)).toEqual(["pending"]);
+    const [first] = sent(socket, "send_input");
+    socket.receive({ type: "input_sent", request_id: first.request_id });
+    await wait();
+    chat.notRead();
+    expect(chat.current.pendingUserMessages.map((m) => m.lifecycle)).toEqual(["failed"]);
+    chat.actOnFailed(chat.current.pendingUserMessages[0].id, "retry");
+    await until(() => sent(socket, "send_input").length === 2);
+    const [, again] = sent(socket, "send_input");
+    expect(again.text).toBe("And the tests?");
+    expect(again.request_id).not.toBe(first.request_id);
+    chat.close();
+    transport.close();
+  });
+
   test("messages the app queued before it closed come back as rows", async () => {
     const storage = memoryStore({
       "mewla:v1:send_outbox": JSON.stringify([

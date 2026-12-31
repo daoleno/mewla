@@ -669,6 +669,7 @@ function workCardState(model: WorkCardModel, lines: readonly WorkWorkerLine[]): 
   const running = lines.filter((line) => line.state === "running").length;
   if (running > 0) return { words: `${running} running`, dot: "ink" };
   if (model.state === "Waiting" || lines.some((line) => line.state === "waiting")) return { words: "Waiting", dot: null };
+  if (lines.some((line) => line.notSent)) return { words: "Not sent", dot: null };
   if (model.state === "Running") return lines.length ? { words: "Queued", dot: null } : { words: "1 running", dot: "ink" };
   return { words: model.state, dot: null };
 }

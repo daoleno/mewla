@@ -122,6 +122,18 @@ export class Chat {
     outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text: message.sentText, attachments: sendAttachments(message.attachments), ...(message.work ? { work: message.work } : {}), ...(message.reply ? { reply: message.reply } : {}) });
   }
 
+  /** The computer says the agent stopped without reading what it was handed: a message it took and no transcript holds was not sent. */
+  notRead(): void {
+    for (const message of this.state.pendingUserMessages) {
+      if (message.lifecycle !== "pending" || this.options.outbox.get(message.dispatchRequestId)) continue;
+      this.dispatch({
+        type: "settle_pending_user_message",
+        id: message.id,
+        settlement: { kind: "reject", requestId: message.dispatchRequestId, code: "not_read", message: undeliveredSendError("not_read") },
+      });
+    }
+  }
+
   /** Reads the conversation again ("Try again" on a chat that did not load); a no-op while disconnected. */
   reload(): void {
     this.follow();

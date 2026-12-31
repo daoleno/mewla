@@ -21,6 +21,12 @@ const (
 	StateUnknown WorkerState = "unknown"
 )
 
+// The states of Worker.Handed.
+const (
+	HandedWaiting = "waiting"
+	HandedNotSent = "not_sent"
+)
+
 // Worker holds the current state and metadata for a single execution session.
 // Relaunch is a Session's agent ended while its Work was open: State is
 // "restarting", "waiting" (held for its provider; nothing runs), "restarted"
@@ -96,6 +102,10 @@ type Worker struct {
 	// on by itself for hours (Codex's Persistent), sleeps within its turn
 	// until a time it named: at work, only quiet.
 	AsleepUntil *time.Time `json:"asleep_until,omitempty"`
+	// Handed is where the newest message handed to a delegated Session stands
+	// while its last turn is over: HandedWaiting until its agent takes it,
+	// HandedNotSent when the agent stopped or ended without it, else empty.
+	Handed string `json:"handed,omitempty"`
 	// AwakeSince is when it last woke from such a sleep: a sign of life of a
 	// Worker that has had nothing to report.
 	AwakeSince          *time.Time `json:"-"`

@@ -6,6 +6,7 @@
 import { collapsedToolLabel } from "../timeline/toolCallSemantics";
 import { DateStyle, formatDate } from "../timeline/dates";
 import type { Worker, WorkerApproval, WorkerPrompt } from "./workers";
+import { HANDED_WORD } from "./workerStatusPresentation";
 
 /**
  * A provider's status footer as the daemon read it off the terminal ("⏵⏵ bypass permissions on (shift+tab
@@ -161,7 +162,7 @@ const PHASE_WORDS: Record<string, string> = {
  * report is the daemon reading the terminal, and a blocked, failed or idle Session's summary is the screen's
  * last line even after a report, so those fall to the word.
  */
-export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "asking" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch" | "asleep_until">): string {
+export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "asking" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch" | "handed" | "asleep_until">): string {
   if (worker.asking) return worker.asking;
   const decision = (worker.approvals ?? []).find((approval) => !isQuestionApproval(approval));
   if (decision) return approvalTitle(decision);
@@ -171,6 +172,8 @@ export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "pha
   if (worker.progress_refused) return `Report not recorded: ${worker.progress_refused.replace(/^progress report refused:\s*/i, "")}`;
   // Its agent's program ended and Mewla started it again, or would not: the computer's words, until the agent shows more.
   if (worker.relaunch) return worker.relaunch.line;
+  // What it was last handed is not read yet, or never was: neither the turn before it nor the tool still running says so.
+  if (worker.handed) return HANDED_WORD[worker.handed];
   const sleeping = sleepingLine(worker);
   if (sleeping) return sleeping;
   // The tool call it started last, from its hook (WIRE §9): data, not terminal text, so no footer gate. With its
@@ -210,9 +213,11 @@ export function elapsedShort(since: number | undefined, now: number): string {
  * turn, so never while one of its requests is open (a prompt, a decision) nor once the daemon says it is
  * blocked or ended. An idle-or-older daemon's `unknown` leaves it to the transcript's own activity.
  */
-export function workingLineShown(worker: Pick<Worker, "status" | "prompt" | "approvals"> | undefined, transcriptRunning: boolean): boolean {
+export function workingLineShown(worker: Pick<Worker, "status" | "prompt" | "approvals" | "handed"> | undefined, transcriptRunning: boolean): boolean {
   if (!transcriptRunning) return false;
   if (!worker) return true;
+  // Its agent stopped without the message: a transcript cut off mid-turn still reads as running.
+  if (worker.handed === "not_sent") return false;
   if (worker.prompt || (worker.approvals ?? []).some((approval) => !isQuestionApproval(approval))) return false;
   return worker.status === "running" || worker.status === "unknown";
 }

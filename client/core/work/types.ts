@@ -4,6 +4,7 @@
  * not the Markdown Work files (`workItems.ts`).
  */
 import type { BrainWorkProgress } from "./judgedProgress";
+import type { HandedMessage } from "../sessions/workers";
 import type { WorkDeliverable, WorkThreadItem } from "./thread";
 export type BrainWorkStatus =
   | "open"
@@ -46,6 +47,8 @@ export type WorkWorkerSession = {
   summary?: string;
   /** Live only: the Worker's reported phase. */
   phase?: string;
+  /** Its newest prompt is not read yet ("waiting"), or never was ("not_sent", with state "ended"). */
+  handed?: HandedMessage;
   /** Open and working on this Work. */
   live: boolean;
   joined_at: string;

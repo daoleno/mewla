@@ -55,6 +55,22 @@ describe("the Workers of a Work", () => {
     expect(workDetailWorkerRow(waiting, NOW.getTime())).toMatchObject({ end: "Waiting", live: undefined, needs: undefined });
   });
 
+  test("a prompt handed to a Worker that said done is never that Done", () => {
+    const row = { ...rows[0]!, live: true };
+    const at = (patch: Partial<Worker>) => workWorkerLines([row], new Map([["worker:@a", session("worker:@a", { delegated: true, ...patch })]]), NOW)[0]!;
+    const waiting = at({ status: "running", handed: "waiting" });
+    expect(waiting.state).toBe("waiting");
+    expect(workDetailWorkerRow(waiting, NOW.getTime())).toMatchObject({ end: "Waiting", live: undefined, done: undefined });
+    const lost = at({ status: "unknown", handed: "not_sent" });
+    expect(lost).toMatchObject({ state: "ended", stateLabel: "Not sent" });
+    expect(workDetailWorkerRow(lost, NOW.getTime())).toMatchObject({ end: "Not sent", live: undefined, done: undefined });
+    expect(workDetailWorkerRow(lost, NOW.getTime()).line).not.toContain("Not sent");
+    // Its Session closed over the prompt: the Work's own row says so.
+    const closed = workWorkerLines([{ ...rows[0]!, state: "ended", summary: undefined, handed: "not_sent" }], new Map(), NOW)[0]!;
+    expect(workDetailWorkerRow(closed, NOW.getTime()).end).toBe("Not sent");
+    expect(at({ status: "done" }).state).toBe("done");
+  });
+
   test("a row says in words what is not plain running or done: Needs you, Failed, Ended", () => {
     const states = (["running", "done", "failed", "ended"] as const).map((state) => workWorkerLines([{ ...rows[0]!, state }], new Map(), NOW)[0]!.stateLabel);
     expect(states).toEqual([undefined, undefined, "Failed", "Ended"]);

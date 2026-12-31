@@ -140,7 +140,8 @@ func promptInFlight(st *lifecycle.State, sessionID string) *lifecycle.AdmissionS
 	case newest.Status == lifecycle.AdmissionPrepared:
 		return newest
 	case newest.Status == lifecycle.AdmissionAmbiguous &&
-		newest.Reason != watcher.StaleSignalAdmissionReason && newest.Reason != watcher.AgentEndedAdmissionReason:
+		newest.Reason != watcher.StaleSignalAdmissionReason && newest.Reason != watcher.AgentEndedAdmissionReason &&
+		newest.Reason != watcher.UnreadAdmissionReason:
 		return newest
 	}
 	return nil
@@ -490,7 +491,11 @@ func (s *Service) ReportAgentEnd(end watcher.AgentEnd, plan watcher.AgentRelaunc
 		// The prompt the agent never checked in on is the Turn Brain hears is
 		// lost; released, it no longer fences the Work's next prompt.
 		ref = pending
-		if err := store.MarkInputAdmissionAmbiguous(sessionID, pending, watcher.AgentEndedAdmissionReason); err != nil {
+		reason := watcher.AgentEndedAdmissionReason
+		if end.PromptUnread {
+			reason = watcher.UnreadAdmissionReason
+		}
+		if err := store.MarkInputAdmissionAmbiguous(sessionID, pending, reason); err != nil {
 			logger.Warn("could not release the prompt of an agent that ended", applog.Session(sessionID), applog.Err(err), "prompt", pending)
 		}
 	}

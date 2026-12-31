@@ -38,6 +38,8 @@ type sessionRow struct {
 	NextCheckAt    *time.Time             `json:"next_check_at,omitempty"`
 	LeaseSeconds   int                    `json:"lease_seconds,omitempty"`
 	RunningSince   *time.Time             `json:"running_since,omitempty"`
+	// Handed is the message handed to it that has no turn of its own yet.
+	Handed *handedPrompt `json:"handed,omitempty"`
 }
 
 type sessionRows struct {
@@ -88,6 +90,9 @@ func (w *Watcher) restoreRowLocked(worker *classifier.Worker) {
 	worker.TaskClass, worker.EventKind, worker.DetailsJSON = row.TaskClass, row.EventKind, row.DetailsJSON
 	worker.LastProgressAt, worker.ExpectedNextCheckAt, worker.LeaseSeconds = row.LastProgressAt, row.NextCheckAt, row.LeaseSeconds
 	worker.RunningSince = row.RunningSince
+	if row.Handed != nil {
+		w.setHandedLocked(worker.ID, row.Handed)
+	}
 }
 
 // keepRows writes the rows down when one changed. A delegated Worker's row,
@@ -116,7 +121,7 @@ func (w *Watcher) keepRows() {
 			Phase: worker.Phase, Attention: worker.Attention, NeedsAttention: worker.NeedsAttention,
 			TaskClass: worker.TaskClass, EventKind: worker.EventKind, DetailsJSON: worker.DetailsJSON,
 			LastProgressAt: worker.LastProgressAt, NextCheckAt: worker.ExpectedNextCheckAt, LeaseSeconds: worker.LeaseSeconds,
-			RunningSince: worker.RunningSince,
+			RunningSince: worker.RunningSince, Handed: w.handed[id],
 		}
 	}
 	w.mu.RUnlock()
