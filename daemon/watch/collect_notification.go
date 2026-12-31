@@ -370,10 +370,7 @@ func hasResponse(state *NotificationState, action string) bool {
 func (c *Collector) settleNotifications() {
 	now := c.now()
 	var due []Signal
-	for _, signal := range c.store.Signals(Filter{Source: SourceNotification}) {
-		if signal.Notification != nil && !signal.Notification.SettledAt.IsZero() {
-			continue
-		}
+	for _, signal := range c.store.UnsettledNotifications() {
 		if now.Sub(signal.Time) >= notificationWindow {
 			due = append(due, signal)
 		}

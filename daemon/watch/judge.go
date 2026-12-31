@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -572,19 +571,7 @@ func (j *judge) playbook() string {
 // (only Chinese is recognised), so problems read in it however much English
 // the agents wrote. It is "" otherwise.
 func (j *judge) detectedLanguage() string {
-	han, total := 0, 0
-	for _, signal := range j.store.Signals(Filter{Source: SourceHuman, Kind: kindUserMessage}) {
-		if signal.Refs["author"] != "user" || signal.Refs["session_role"] != "direct" {
-			continue
-		}
-		total++
-		for _, r := range signal.Excerpt {
-			if unicode.Is(unicode.Han, r) {
-				han++
-				break
-			}
-		}
-	}
+	total, han := j.store.directMessages()
 	if total >= 10 && han*2 >= total {
 		return "zh"
 	}

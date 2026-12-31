@@ -151,8 +151,9 @@ func (s *Store) deriveLinksLocked(problem *Problem, works []brain.Work, byID map
 		add(problem.Subject, LinkSubject)
 	}
 	for _, id := range problem.Evidence {
-		if index, ok := s.byID[id]; ok {
-			add(s.signals[index].Refs["work"], LinkEvidence)
+		if index, ok := s.findLocked(id); ok {
+			signal, _ := s.signalLocked(index)
+			add(signal.Refs["work"], LinkEvidence)
 		}
 	}
 	text := problem.Title + "\n" + problem.Detail + "\n" + problem.Reason
