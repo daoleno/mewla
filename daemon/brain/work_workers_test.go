@@ -185,3 +185,45 @@ func reopenStore(t *testing.T, root string) *Store {
 	}
 	return store
 }
+
+// A Worker's row says "Done" of its last turn only while that is its newest
+// prompt: one its agent stopped, or ended, without reading was not sent.
+func TestWorkWorkerRowOfAPromptThatWasNotRead(t *testing.T) {
+	now := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	settled := now.Add(time.Minute)
+	database := presentationDatabase{BrainTurns: []TurnRecord{
+		{SessionID: "worker:@q", TurnID: "t1", WorkID: "work-1", Status: watcher.TurnDone, AcceptedAt: now, SettledAt: &settled, Summary: "First done", UpdatedAt: settled},
+	}}
+	row := func(t *testing.T, reason string, live []WorkerRef) map[string]any {
+		t.Helper()
+		st := &lifecycle.State{Admissions: map[lifecycle.TurnToken]*lifecycle.AdmissionState{
+			"t1": {SessionID: "worker:@q", Status: lifecycle.AdmissionAccepted, PreparedSeq: 1, AttemptedAt: now},
+			"t2": {SessionID: "worker:@q", Status: lifecycle.AdmissionAmbiguous, Reason: reason, PreparedSeq: 5, AttemptedAt: settled.Add(time.Second)},
+		}}
+		rows := newWorkWorkerIndex(database, map[string]WorkWorkerRecord{}, live, "").workWorkerSessions("work-1", st)
+		raw, _ := json.Marshal(rows)
+		var told []map[string]any
+		if err := json.Unmarshal(raw, &told); err != nil || len(told) != 1 {
+			t.Fatalf("rows = %s", raw)
+		}
+		return told[0]
+	}
+	lost := row(t, "the agent stopped without reading this prompt", nil)
+	if lost["state"] != "ended" || lost["handed"] != "not_sent" || lost["summary"] != nil {
+		t.Errorf("closed over an unread prompt = %v", lost)
+	}
+	taken := row(t, watcher.StaleSignalAdmissionReason, nil)
+	if taken["state"] != "done" || taken["handed"] != nil {
+		t.Errorf("read and never reported on = %v", taken)
+	}
+	for _, want := range []struct{ status, handed, state string }{{"running", "waiting", "running"}, {"unknown", "not_sent", "ended"}} {
+		var ref WorkerRef
+		raw, _ := json.Marshal(map[string]any{"id": "worker:@q", "status": want.status, "handed": want.handed, "updated_at": now})
+		if err := json.Unmarshal(raw, &ref); err != nil {
+			t.Fatal(err)
+		}
+		if got := row(t, watcher.StaleSignalAdmissionReason, []WorkerRef{ref}); got["state"] != want.state || got["handed"] != want.handed || got["live"] != true {
+			t.Errorf("open, %s = %v", want.handed, got)
+		}
+	}
+}

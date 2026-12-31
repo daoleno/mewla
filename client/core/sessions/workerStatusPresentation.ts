@@ -1,5 +1,5 @@
 /** From the Expo app's services/workerStatusPresentation.ts. */
-import type { Worker, WorkerStatus } from './workers';
+import type { HandedMessage, Worker, WorkerStatus } from './workers';
 
 /** True only for durable active-turn Running from the daemon contract. */
 export function isWorkerActivelyRunning(status: WorkerStatus): boolean {
@@ -35,9 +35,13 @@ export function workerStatusLabel(status: WorkerStatus): string {
 
 const RELAUNCH_WORD = { restarting: 'Restarting', waiting: 'Waiting', restarted: 'Restarted', stopped: 'Stopped' } as const;
 
-/** The Session header's state word: its agent's restart while that is the news, that it sleeps, else its status. */
-export function sessionStateWord(worker: Pick<Worker, 'status' | 'relaunch' | 'asleep_until'>): string {
+/** Where the message handed to a Session after its last turn stands, in the words a waiting or lost message has in its chat. */
+export const HANDED_WORD: Record<HandedMessage, string> = { waiting: 'Waiting', not_sent: 'Not sent' };
+
+/** The Session header's state word: its agent's restart while that is the news, a message its agent has not taken, that it sleeps, else its status. */
+export function sessionStateWord(worker: Pick<Worker, 'status' | 'relaunch' | 'handed' | 'asleep_until'>): string {
   if (worker.relaunch) return RELAUNCH_WORD[worker.relaunch.state];
+  if (worker.handed) return HANDED_WORD[worker.handed];
   return worker.status === 'running' && worker.asleep_until ? 'Sleeping' : workerStatusLabel(worker.status);
 }
 

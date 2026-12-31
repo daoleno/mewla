@@ -196,6 +196,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const activity = computed(() => thread().conversation?.activity);
   // The "Working" line only while the agent works on a turn: not over an open request, not once it ended (§11).
   const shownItems = derived(() => workingLineShown(worker(), activity()?.status === "running") ? items() : items().filter((item) => !isWorkingRow(item)));
+  effect(() => { if (worker()?.handed === "not_sent") untracked(() => chat.notRead()); });
   const editor = createMessageEdit({
     text,
     brain: false,
@@ -941,7 +942,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 }}
                 requests={() => requestsHere().length} under={composerOver} />
               <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer over={composerOver} text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
-                running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
+                running={() => activity()?.status === "running" && shownWorker()?.handed !== "not_sent"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
                 onStop={() => void stop()} active={() => props.active() && mode() === "chat"} onRecall={recall}
                 suggestion={() => offeredSuggestion(thread(), requestsHere().length > 0)}
                 onFiles={attachDropped}

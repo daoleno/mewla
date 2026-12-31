@@ -8,7 +8,8 @@ import type { TrayRow } from "../tray/model";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
 import type { TerminalFlavor } from "../sessions/terminalFlavor";
 import { agentKindFromProvider, typeLabel, workerWhere, type AgentKind, type WorkerWhere } from "../sessions/workerPresentation";
-import type { Worker } from "../sessions/workers";
+import type { HandedMessage, Worker } from "../sessions/workers";
+import { HANDED_WORD } from "../sessions/workerStatusPresentation";
 import { projectName } from "./surface";
 import type { WorkWorkerSession, WorkWorkerState } from "./types";
 
@@ -25,6 +26,8 @@ export interface WorkWorkerLine {
   summary: string;
   /** A state the row must say in words: "Needs you", "Failed", "Ended"; none while it runs or once it is done. */
   stateLabel?: string;
+  /** Its agent stopped without reading its newest prompt: its end says so where another's says when it finished. */
+  notSent?: boolean;
   /** "live" while it works; else when it finished. */
   time: string;
   /** When its current turn began (ms), else when it joined the Work: a live row's end says how long it has worked. */
@@ -50,6 +53,9 @@ const STATE_LABEL: Partial<Record<WorkWorkerState, string>> = { blocked: "Needs 
 
 const LIVE_STATE: Partial<Record<Worker["status"], WorkWorkerState>> = { running: "running", blocked: "blocked", done: "done", failed: "failed" };
 
+/** A prompt its agent has not read yet waits; one it stopped without is not the last turn's "done". */
+const handedState = (handed: HandedMessage): WorkWorkerState => (handed === "waiting" ? "waiting" : "ended");
+
 /**
  * A live Worker's state. Blocked needs you only on what Brain cannot answer, a prompt or an approval on its
  * terminal; blocked on its own report (`--attention user_input`) it waits on Brain, so it still works for the
@@ -60,6 +66,7 @@ function liveState(session: Worker): WorkWorkerState | undefined {
   if (session.status === "blocked" && session.relaunch?.state === "stopped") return "blocked";
   // Held for its provider: nothing runs, and nothing is asked of the person.
   if (session.relaunch?.state === "waiting") return "waiting";
+  if (!session.relaunch && session.handed) return handedState(session.handed);
   if (session.status === "blocked" && session.delegated && !session.prompt && !session.approvals?.length) return "running";
   return LIVE_STATE[session.status];
 }
@@ -69,6 +76,7 @@ function liveState(session: Worker): WorkWorkerState | undefined {
  * without one it waits on Brain while it is live, and has ended once it is not.
  */
 function unfollowedState(row: WorkWorkerSession): WorkWorkerState {
+  if (row.handed) return handedState(row.handed);
   if (row.state !== "blocked") return row.state;
   return row.live ? "running" : "ended";
 }
@@ -93,6 +101,7 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
     const reported = following && Boolean(session.phase?.trim() || session.event_kind?.trim());
     // Its agent ended and was started again, or not: that, while it is the news.
     const relaunch = following ? session.relaunch : undefined;
+    const notSent = !relaunch && (following ? session.handed : row.handed) === "not_sent";
     const summary = relaunch?.line || (following ? sleepingLine(session) : "") || (reported ? readableSummary(session.summary) : "") || readableSummary(row.summary);
     const joined = Date.parse(row.joined_at);
     // A working Session's time counts from its current turn (SPEC §11 Elapsed time), as its tray row and Working line do.
@@ -109,7 +118,8 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
       state,
       summary,
       // "Stopped after 3 restarts" says it failed.
-      stateLabel: relaunch ? undefined : STATE_LABEL[state],
+      stateLabel: relaunch ? undefined : notSent ? HANDED_WORD.not_sent : STATE_LABEL[state],
+      notSent: notSent || undefined,
       time: working ? "live" : listTime(Number.isFinite(at) ? at : undefined, now),
       since: Number.isFinite(turn) ? turn : Number.isFinite(joined) ? joined : undefined,
       openable: Boolean(row.session_id),
@@ -156,13 +166,13 @@ export function workDetailWorkerRow(worker: WorkWorkerLine, now: number, workPro
   const live = worker.state === "running";
   const needs = worker.state === "blocked";
   const named = worker.name && worker.name !== "Worker";
-  const said = needs ? undefined : worker.stateLabel;
+  const said = needs || worker.notSent ? undefined : worker.stateLabel;
   return {
     key: `worker:${worker.sessionId}`,
     title: named ? worker.name : worker.agentLabel,
     // The project only where the page's eyebrow ("Work · mewla") does not already say it.
     line: [worker.computer, said, worker.summary || (worker.project !== workProject ? worker.project : "")].filter(Boolean).join(" · "),
-    end: live ? elapsedShort(worker.since, now) : needs ? "Needs you" : worker.state === "waiting" ? "Waiting" : worker.time,
+    end: live ? elapsedShort(worker.since, now) : needs ? "Needs you" : worker.state === "waiting" ? "Waiting" : worker.notSent ? HANDED_WORD.not_sent : worker.time,
     live: live || undefined,
     needs: needs || undefined,
     tile: { kind: "agent", agent: worker.agent, flavor: worker.flavor },

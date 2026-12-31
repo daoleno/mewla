@@ -305,6 +305,8 @@ describe("the daemon's run and prompt fields (WIRE §7, §9)", () => {
       .toEqual({ state: "waiting", line: "Waiting for Claude Code's provider" });
     expect(one({ id: "%1", name: "a", status: "done", relaunch: { state: "rebooted", line: "Rebooted" } }).relaunch).toBeUndefined();
     expect(one({ id: "%1", name: "a", status: "done", relaunch: { state: "restarted", line: "" } }).relaunch).toBeUndefined();
+    expect(one({ id: "%1", name: "a", status: "running", handed: "waiting" }).handed).toBe("waiting");
+    expect(one({ id: "%1", name: "a", status: "running", handed: "queued" }).handed).toBeUndefined();
   });
 });
 

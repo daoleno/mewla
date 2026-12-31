@@ -5647,6 +5647,7 @@ func workerRefFromClassifier(worker *classifier.Worker) WorkerRef {
 		Summary:   worker.Summary,
 		Note:      worker.Note,
 		Phase:     worker.Phase,
+		Handed:    worker.Handed,
 		Cwd:       worker.Cwd,
 		Command:   worker.Command,
 		StartedAt: startedAt,

@@ -338,13 +338,15 @@ type Worker struct {
 	// own choice (Codex's Persistent mode): at work, only quiet.
 	AsleepUntil  *time.Time `json:"asleep_until,omitempty"`
 	LeaseSeconds int        `json:"lease_seconds,omitempty"`
-	Cwd          string     `json:"cwd,omitempty"`
-	Command      string     `json:"command,omitempty"`
-	ExecutorID   string     `json:"executor_id,omitempty"`
-	UpdatedAt    time.Time  `json:"updated_at,omitempty"`
-	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
-	Hidden       bool       `json:"hidden,omitempty"`
-	Delegated    bool       `json:"delegated,omitempty"`
+	// Handed is classifier.Worker.Handed: "waiting" or "not_sent".
+	Handed     string     `json:"handed,omitempty"`
+	Cwd        string     `json:"cwd,omitempty"`
+	Command    string     `json:"command,omitempty"`
+	ExecutorID string     `json:"executor_id,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	Hidden     bool       `json:"hidden,omitempty"`
+	Delegated  bool       `json:"delegated,omitempty"`
 	// Computer is the other computer this Worker runs on; LentTo the computer
 	// whose Brain owns this Worker running here.
 	Computer   string `json:"computer,omitempty"`

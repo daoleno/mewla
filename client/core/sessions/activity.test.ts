@@ -16,6 +16,14 @@ describe("a Session's line says what it is doing in words", () => {
     expect(sessionActivity(worker({ status: "failed", summary: "Error: exit 1" }))).toBe("Failed");
   });
 
+  test("a message its agent has not taken waits, and one it stopped without was not sent, whatever still runs", () => {
+    const running = worker({ status: "running", delegated: true, activity: "sleep 20", activity_tool: "Bash", activity_summary: "sleep 20" });
+    expect(sessionActivity({ ...running, handed: "waiting" })).toBe("Waiting");
+    expect(sessionActivity(running)).not.toBe("Waiting");
+    expect(sessionActivity(worker({ status: "unknown", delegated: true, handed: "not_sent" }))).toBe("Not sent");
+    expect(sessionActivity(worker({ status: "running", handed: "waiting", needs_attention: true }))).toBe("Waiting for you");
+  });
+
   test("a turn that sleeps by its own choice says until when, before anything older", () => {
     const at = new Date(2026, 11, 24, 15, 40).getTime();
     const asleep = worker({ status: "running", delegated: true, phase: "working", summary: "Watching the release", asleep_until: at });

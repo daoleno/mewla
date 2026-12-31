@@ -65,7 +65,10 @@ type AgentEnd struct {
 	// plan is asked for.
 	PendingTurnID  string
 	PromptDelivery PromptDelivery
-	pending        InputAdmission
+	// PromptUnread: that prompt is provably not in its conversation, whether or
+	// not it can be sent again.
+	PromptUnread bool
+	pending      InputAdmission
 	// OutOfMemory is set when the kernel's OOM killer ran at the time the
 	// agent was killed (Linux; a likely, not a proven, cause).
 	OutOfMemory bool
@@ -796,7 +799,7 @@ func (w *Watcher) observeAgentEnd(item preparedPollWorker, turn TurnSnapshot, ha
 		end.OutOfMemory = supervisor.oom.killedAround(exit.EndedAt, supervisor.now())
 	}
 	if end.TurnID == "" {
-		w.readPromptInFlight(&end, pending, provider)
+		w.readPromptInFlight(&end, pending, w.deadConversation(item, provider))
 	}
 	end.ProviderTest = w.providerTest(end)
 	plan, err := ledger.PlanAgentRelaunch(end)

@@ -2364,6 +2364,7 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		LastProgressAt:      worker.LastProgressAt,
 		ExpectedNextCheckAt: worker.ExpectedNextCheckAt,
 		AsleepUntil:         worker.AsleepUntil,
+		Handed:              worker.Handed,
 		LeaseSeconds:        worker.LeaseSeconds,
 		Cwd:                 worker.Cwd,
 		Command:             work.ShownCommand(worker.Command),

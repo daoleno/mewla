@@ -70,6 +70,10 @@ type WorkWorkerSession struct {
 	Summary string `json:"summary,omitempty"`
 	// Phase is the live Worker's reported phase; empty once finished.
 	Phase string `json:"phase,omitempty"`
+	// Handed is classifier.Worker.Handed: "waiting" while the newest prompt
+	// waits in its agent's queue, "not_sent" when the agent stopped or ended
+	// without reading it. Then State is never the turn before it.
+	Handed string `json:"handed,omitempty"`
 	// Live is true while the Session is open and working on this Work; the
 	// client opens it and follows it on the Session list by session_id.
 	Live      bool       `json:"live"`
@@ -238,6 +242,7 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 		hasTurn  bool
 	}
 	members := map[string]*member{}
+	newest := map[string]*lifecycle.AdmissionState{}
 	join := func(sessionID string, at time.Time) *member {
 		sessionID = strings.TrimSpace(sessionID)
 		if sessionID == "" || sessionID == index.hostID {
@@ -258,6 +263,10 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 				continue
 			}
 			join(admission.SessionID, admission.AttemptedAt)
+			sessionID := strings.TrimSpace(admission.SessionID)
+			if last := newest[sessionID]; admission.ClaimToken == "" && (last == nil || admission.PreparedSeq > last.PreparedSeq) {
+				newest[sessionID] = admission
+			}
 		}
 	}
 	for _, turn := range index.turnsByWork[workID] {
@@ -312,6 +321,10 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 			}
 			row.Live = true
 			row.State = liveWorkWorkerState(live.Status)
+			row.Handed = live.Handed
+			if row.Handed == classifier.HandedNotSent {
+				row.State = WorkWorkerEnded
+			}
 			row.Summary = classifier.PersonWords(live.Summary)
 			row.Phase = strings.TrimSpace(live.Phase)
 			if !live.Updated.IsZero() {
@@ -337,6 +350,12 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 				}
 			}
 			row.EndedAt = turnEndedAt(m.turn, m.hasTurn)
+			if last := newest[sessionID]; last != nil && last.Status == lifecycle.AdmissionAmbiguous && last.Reason == watcher.UnreadAdmissionReason {
+				row.State, row.Handed, row.Summary = WorkWorkerEnded, classifier.HandedNotSent, ""
+				if at := last.AttemptedAt.UTC(); !at.IsZero() {
+					row.EndedAt, row.UpdatedAt = &at, at
+				}
+			}
 		}
 		out = append(out, row)
 	}

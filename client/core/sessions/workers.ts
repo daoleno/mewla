@@ -81,6 +81,8 @@ export interface Worker {
   progress_refused?: string;
   /** What happened to its agent after the program ended while its Work was open ("Restarted after a crash"), until the agent shows something newer. */
   relaunch?: WorkerRelaunch;
+  /** The newest message handed to it after its last turn was over: "waiting" until its agent takes it, "not_sent" when the agent stopped without it. */
+  handed?: HandedMessage;
   last_output_lines: string[];
   started_at?: number;
   updated_at?: number;
@@ -188,6 +190,7 @@ export type RawWorker = {
   needs_attention?: boolean;
   progress_refused?: string;
   relaunch?: { state?: unknown; line?: unknown };
+  handed?: unknown;
   last_output_lines?: string[];
   started_at?: string | number | Date;
   updated_at?: string | number | Date;
@@ -501,6 +504,7 @@ function agentsEqual(left: Worker, right: Worker): boolean {
       left.progress_refused === right.progress_refused &&
       left.relaunch?.state === right.relaunch?.state &&
       left.relaunch?.line === right.relaunch?.line &&
+      left.handed === right.handed &&
       stringArraysEqual(left.last_output_lines, right.last_output_lines) &&
       left.started_at === right.started_at &&
       left.updated_at === right.updated_at &&
@@ -546,6 +550,12 @@ function stringArraysEqual(left: string[], right: string[]): boolean {
   return true;
 }
 
+export type HandedMessage = "waiting" | "not_sent";
+
+export function normalizeHanded(raw: unknown): HandedMessage | undefined {
+  return raw === "waiting" || raw === "not_sent" ? raw : undefined;
+}
+
 export function normalizeWorker(
   agent: RawWorker,
   serverId: string,
@@ -580,6 +590,7 @@ export function normalizeWorker(
     needs_attention: agent.needs_attention === true && agent.delegated !== true,
     progress_refused: typeof agent.progress_refused === 'string' && agent.progress_refused.trim() ? agent.progress_refused.trim() : undefined,
     relaunch: normalizeRelaunch(agent.relaunch),
+    handed: normalizeHanded(agent.handed),
     last_output_lines: Array.isArray(agent.last_output_lines) ? agent.last_output_lines : [],
     started_at: normalizeTimestamp(agent.started_at),
     updated_at: normalizeTimestamp(agent.updated_at),

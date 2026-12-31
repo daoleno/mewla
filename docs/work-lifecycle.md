@@ -542,8 +542,9 @@ be ready (90 s at most). Brain's one event says which case applied:
   agent to look at the state before repeating any step. Event: "… Mewla started
   it again in the same conversation and asked it to continue the task."
 - **Sent again.** The conversation provably lacks the prompt: it was read, and
-  its newest user message is older than the prompt. Nothing of it ran. The
-  prompt was kept on the Session when it was sent (session-host data
+  its newest user message is older than the prompt. Nothing of it ran. A prompt
+  that only waited in the agent's queue is such a one, though Claude's hook had
+  already named it. The prompt was kept on the Session when it was sent (session-host data
   `delegated-prompt`, up to 60 KB). It is aborted in the ledger and delivered
   again under a new turn id. Event: "… sent it its task again: the task (…)
   had not reached the conversation before it ended, so nothing of it ran."

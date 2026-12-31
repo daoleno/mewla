@@ -803,6 +803,11 @@ const StaleSignalAdmissionReason = "provider settled and stayed idle without thi
 // ended is released with once Brain is told (agent_relaunch.go).
 const AgentEndedAdmissionReason = "the agent ended before it checked in on this prompt"
 
+// UnreadAdmissionReason is the reason a prompt is released with when its agent
+// stopped, or ended, and its conversation does not hold it (handed_prompt.go):
+// not sent, not merely unknown.
+const UnreadAdmissionReason = "the agent stopped without reading this prompt"
+
 // signalAdmissionStaleAfter is how long a provider must stay idle after
 // settling, past a delegated prompt's preparation, before that prompt's
 // missing progress signal proves nothing more will arrive.
@@ -845,7 +850,11 @@ func (w *Watcher) releaseStaleAdmissions(sessionID string, stale []string) {
 		return
 	}
 	for _, pending := range stale {
-		if err := ambiguity.MarkInputAdmissionAmbiguous(sessionID, pending, StaleSignalAdmissionReason); err != nil {
+		reason := StaleSignalAdmissionReason
+		if w.handedUnread(sessionID, pending) {
+			reason = UnreadAdmissionReason
+		}
+		if err := ambiguity.MarkInputAdmissionAmbiguous(sessionID, pending, reason); err != nil {
 			logger.Warn("cannot release a stale input admission", applog.Err(err), applog.Session(sessionID), "admission", pending)
 		}
 	}

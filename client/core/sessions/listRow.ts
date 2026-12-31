@@ -96,7 +96,8 @@ function makeSessionRowModel(worker: Worker, options: { alias?: string; calendar
   // A bare state word repeats the row's section and dot ("Idle" under Idle) and says nothing. What is always
   // known and still tells two rows apart is which agent works where, the subtitle "Claude Code · mewla";
   // the terminal's own text is never read, so this is the honest fallback.
-  const line = BARE_STATE_WORDS.has(activity) ? presented.subtitle || activity : activity;
+  // A message not taken yet, or never, is news no section or dot carries: its word stays.
+  const line = !worker.handed && BARE_STATE_WORDS.has(activity) ? presented.subtitle || activity : activity;
   return {
     title,
     kind: presented.kind,

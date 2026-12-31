@@ -375,6 +375,36 @@ describe("a Work in Brain's thread", () => {
     expect(app.count("id:work-card-worker")).toBe(2);
   }, 20_000);
 
+  // 12-31: a Worker that has said "done" queues what it is handed until its turn stops, and its line went on saying Done.
+  test("a prompt handed to a Worker that said done: its line waits, then says Not sent when its agent stopped without it, never Done", async () => {
+    const id = "mh-dddd";
+    const work = (row: object, revision = 1) => [{ work_id: "w4", revision, title: "Price list", status: "running", unread_result: false, attempt_session_id: id,
+      worker_sessions: [
+        { session_id: "mh-eeee", name: "Photos", provider: "codex", state: "done", summary: "Photos retaken", live: false, joined_at: "2026-11-12T11:00:00Z", ended_at: "2026-11-12T11:01:00Z", updated_at: "2026-11-12T11:01:00Z" },
+        { session_id: id, name: "New prices", provider: "claude", live: true, joined_at: "2026-11-12T11:00:00Z", updated_at: "2026-11-12T11:01:00Z", ...row },
+      ] }];
+    const at = (patch: object) => session(id, { name: "New prices", delegated: true, ...patch });
+    const waiting = at({ status: "running", handed: "waiting" });
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({
+      brain: { ...brain, current_work: work({ state: "running", handed: "waiting" }) }, worker_sessions: [waiting],
+      conversations: { "brain-host": [result({ unread: false, title: "Price list", work_id: "w4" })] },
+    }) });
+    await app.waitFor("id:work-card-state", { timeout: 10_000 });
+    const line = () => app.texts("id:work-card-worker >> nth=1").join(" ");
+    expect(line()).toContain("Waiting");
+    expect(app.texts("id:work-card-state").join()).toBe("Waiting");
+    expect(app.shows("id:work-card-worker >> nth=1 >> id:row-live")).toBe(false);
+    await app.host.send("app.daemonPush", { type: "worker_session_updated", worker_session: at({ status: "unknown", handed: "not_sent", updated_at: Date.now() + 1000 }) });
+    await app.waitUntil(() => line().includes("Not sent"), { timeout: 5_000 });
+    expect(app.texts("id:work-card-state").join()).toBe("Not sent");
+    // Its Session closes over it: the Work's own row says the same.
+    await app.host.send("app.daemonPush", { type: "worker_session_archived", worker_session: at({ status: "removed" }) });
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain, current_work: work({ state: "ended", handed: "not_sent", live: false }, 2) } });
+    await app.wait(500);
+    expect(line()).toContain("Not sent");
+    expect(line()).not.toContain("Done");
+  }, 20_000);
+
   test("a delegated Worker's own report (--attention user_input) is Brain's: no card, no Needs you, no count (owner 2026-11-13, shot 11)", async () => {
     const a = "mh-cccc";
     const current_work = [{ work_id: "w3", revision: 1, title: "Plaza fix", status: "needs_input", unread_result: false, attempt_session_id: a,

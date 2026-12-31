@@ -153,6 +153,7 @@ func (w *Watcher) readPromptInFlight(end *AgentEnd, pending []InputAdmission, pr
 			delivery = PromptUnknown
 		}
 	case PromptNotHeld:
+		end.PromptUnread = true
 		if kept, ok := w.keptPrompt(end.SessionID, admission.ProposedTurnID); !ok || kept.TooLarge || kept.Payload == "" || kept.Purpose != "" {
 			delivery = PromptUnknown
 		}
