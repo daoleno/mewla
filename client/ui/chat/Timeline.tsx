@@ -54,10 +54,9 @@ import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
 import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, workCardAsks, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
-import { withWorkScreens, type WorkPlace } from "../../core/timeline/screenRows";
+import { newestPlace, withWorkScreens, type WorkPlace } from "../../core/timeline/screenRows";
 import { keptPictures } from "../screenfloat/agentDisplays";
-import { createCardScreen, ScreenPicture, type ThreadScreens } from "./ScreenPicture";
-import { workSpans } from "../../core/screen/still";
+import { createCardScreen, ScreenLine, ScreenPicture, type ThreadScreens } from "./ScreenPicture";
 import { withoutSessionId } from "../../core/sessions/listRow";
 import { createToldSeen } from "./toldSeen";
 import { headedWorks, markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
@@ -540,7 +539,7 @@ function ReplyText(props: ReplyTextProps) {
       renderTableActions={(table) => <TableMark table={table} />}
       classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
       onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-      renderCustom={(node) => <If when={node.name === HOLD_BLOCK} else={<If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}>
+      renderCustom={(node) => <If when={node.name === HOLD_BLOCK} else={<If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} screens={node.attributes?.again ? undefined : props.handlers.screens} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}>
         <SelectBlock style={node.attributes?.room ? { marginTop: Number(node.attributes.room) } : undefined}>{drawn(() => null, () => ({ blocks: node.children ?? [] }), () => false)}</SelectBlock>
       </If>}
       renderImage={(image) => {
@@ -605,7 +604,7 @@ function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | 
   );
 }
 
-/** An agent's screen where it began to be used: in Brain's thread under its Work's heading, in a Session's with what it does there. */
+/** An agent's screen where no reply is about it: in Brain's thread under its Work's heading, in a Session's with what it does there. */
 function AgentScreen(props: { item: () => AgentScreenTimelineItem; handlers: MessageHandlers }) {
   return (
     <If when={props.item().work} else={<SessionScreen item={props.item} handlers={props.handlers} />}>
@@ -614,15 +613,15 @@ function AgentScreen(props: { item: () => AgentScreenTimelineItem; handlers: Mes
   );
 }
 
-/** A Session's own screen, in the turn that used it: what the agent does there now, and the picture. */
+/** A Session's own screen: what the agent does there now and the picture; once it is done, a line. */
 function SessionScreen(props: { item: () => AgentScreenTimelineItem; handlers: MessageHandlers }) {
   const worker = () => (props.item().work ? "" : props.handlers.screens?.name ?? "");
   const name = () => withoutSessionId(workers().find((w) => w.id === worker())?.name) || "The agent's screen";
-  const { screen, words } = createCardScreen(() => ({ worker: worker() }), () => ({ since: props.item().since, until: props.item().until }), name);
+  const { screen, words } = createCardScreen(() => ({ worker: worker() }), name);
   return (
     <If when={props.handlers.screens && screen()}>
-      <View class="px-4 py-1"><View testID="session-screen" class="gap-2 rounded-(--radius-group) bg-card p-2">
-        <If when={words()}><View class="px-2 pt-1"><Text testID="session-screen-says" class="text-sub text-muted-foreground line-clamp-1">{words()}</Text></View></If>
+      <View class="px-4 py-1"><View testID="session-screen" class="overflow-hidden rounded-(--radius-group) bg-card">
+        <ScreenLine screen={screen} title={name} words={words} />
         <ScreenPicture screen={screen} title={name} words={words} thread={props.handlers.screens!} />
       </View></View>
     </If>
@@ -783,7 +782,7 @@ function UpdateLine(props: { item: () => UpdateLineItem }) {
 const AT_END = 48;
 
 const named = new WeakMap<object, readonly string[]>();
-/** The replies and cards that show a Work, in order, with when each was said. */
+/** The replies and cards that show a Work, in order. */
 function workPlaces(items: readonly TimelineItem[]): WorkPlace[] {
   const out: WorkPlace[] = [];
   for (const item of items) {
@@ -794,7 +793,7 @@ function workPlaces(items: readonly TimelineItem[]): WorkPlace[] {
       works = named.get(item) ?? headedWorks(item.body ?? "");
       named.set(item, works);
     }
-    if (works.length) out.push({ id: item.type === "message" ? item.messageId ?? item.id : item.id, at: Date.parse(item.timestamp ?? "") || Date.now(), works });
+    if (works.length) out.push({ id: item.type === "message" ? item.messageId ?? item.id : item.id, works });
   }
   return out;
 }
@@ -919,7 +918,7 @@ export function ChatTimeline(props: {
   // A day's label is the same object while its day and its label are: made anew on every update, each one was a new row.
   const dividers = new Map<string, DateDividerItem>();
   type Row = TimelineItem | DateDividerItem | UpdateLineItem | FootRow;
-  // Brain's: each Worker's screen where it began to use it (core/timeline/screenRows.ts).
+  // Brain's: each Work's screen once (core/timeline/screenRows.ts).
   const shownItems = derived((): TimelineItem[] => {
     const items = props.items();
     return props.screens?.works ? withWorkScreens(items, workPlaces(items), keptPictures(), props.screens.works() === "now") as TimelineItem[] : items;
@@ -1272,8 +1271,8 @@ export function ChatTimeline(props: {
   });
   handlers.headerPlaces = toldSeen;
   if (props.screens) {
-    const spans = derived(() => workSpans(workPlaces(shownItems())), { equals: (a, b) => a === b || JSON.stringify([...a]) === JSON.stringify([...b]) });
-    handlers.screens = { name: props.screens.thread, shown: () => shown(), spanOf: (reply, work) => spans().get(`${reply}\n${work}`) };
+    const places = derived(() => workPlaces(shownItems()), { equals: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) });
+    handlers.screens = { name: props.screens.thread, shown: () => shown(), placeOf: (row, work) => newestPlace(places(), work) === row };
   }
   let lastTraced = Number.NaN;
   // With the side rail up (iPhone Duo) the window has no status bar at its top, yet UIKit keeps a tap region there

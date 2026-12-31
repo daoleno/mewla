@@ -7,7 +7,7 @@ const GAP_MS = 500;
 const RETRY_MS = 1_500;
 const RETRY_MAX_MS = 15_000;
 /** A picture that never says it is drawn does not hold up the next. */
-const DRAWN_MS = 900;
+export const DRAWN_MS = 900;
 
 /** Two pictures take turns: the next is drawn behind before it shows, so a new one never blinks. */
 export function createTurns() {

@@ -20,11 +20,12 @@ import (
 	"github.com/gen2brain/webp"
 )
 
-// fakeScreens is one Worker's screen whose picture is a single colour.
+// fakeScreens is one Worker's screen whose picture is a page of one colour with lines on it, or nothing on it (empty).
 type fakeScreens struct {
 	mu      sync.Mutex
 	info    []vdisplay.Info
 	colour  byte
+	empty   bool
 	changed chan struct{}
 	open    int
 	// What the page was asked to be laid out as, and how often that was kept; pinned: the page keeps its size.
@@ -45,6 +46,14 @@ func (f *fakeScreens) paint(c byte) {
 	case f.changed <- struct{}{}:
 	default:
 	}
+}
+
+// goTo is the page turning into an empty one, or back.
+func (f *fakeScreens) goTo(empty bool, c byte) {
+	f.mu.Lock()
+	f.empty = empty
+	f.mu.Unlock()
+	f.paint(c)
 }
 
 func (f *fakeScreens) set(info ...vdisplay.Info) {
@@ -75,6 +84,11 @@ func (f *fakeScreens) Glance(worker string) (*vdisplay.Viewer, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			pix := bytes.Repeat([]byte{f.colour, 0, 0, 0}, 1440*900)
+			for y := 400; y < 700 && !f.empty; y += 60 {
+				copy(pix[(y*1440+700)*4:], bytes.Repeat([]byte{f.colour + 128, 128, 0, 0}, 600))
+				copy(pix[((y+1)*1440+700)*4:], bytes.Repeat([]byte{f.colour + 128, 128, 0, 0}, 600))
+				copy(pix[((y+2)*1440+700)*4:], bytes.Repeat([]byte{f.colour + 128, 128, 0, 0}, 600))
+			}
 			return pix, 1440, 900
 		}, f.changed),
 		Close: func() { once.Do(func() { f.mu.Lock(); f.open--; f.mu.Unlock() }) },

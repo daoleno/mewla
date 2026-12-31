@@ -5,7 +5,7 @@ import { CAPSULE } from "../../core/shell/capsule";
 import { backMark } from "../../core/tray/model";
 import { motion } from "../../core/motion/tokens";
 import { screenActs, siteName, stepWords, type Still } from "../../core/screen/still";
-import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
+import { mayUseScreen } from "../../core/sessions/workerStatusPresentation";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
 import { inFront } from "../kit/inFront";
@@ -64,7 +64,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   });
   effect(() => {
     const at = current();
-    if (over() && at) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
+    if (at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
   });
   // 0: the card's picture in the chat; 1: the whole view.
   const open = createAnimatedValue(0);
@@ -250,7 +250,7 @@ function Header(props: { stage: Stage; title: string; live: boolean; waits: () =
     if (props.waits()) return "Connecting";
     if (agent()?.stopped) return ["Stopped", site()].filter(Boolean).join(" · ");
     const found = workers().find((w) => w.id === (agent()?.id ?? props.worker));
-    const acts = screenActs(display(), Boolean(found) && isWorkerActivelyRunning(found!.status));
+    const acts = screenActs(display(), mayUseScreen(found));
     const words = acts ? stepWords(display()?.step, name()) : "";
     return [words, words.includes(site()) ? "" : site()].filter(Boolean).join(" · ") || "Its screen";
   };
