@@ -3,8 +3,10 @@
 package watcher
 
 import (
+	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +36,7 @@ const (
 	goneScanEvery      = 30 * time.Second
 	goneConfirm        = 2 * time.Minute
 	trashFinalizeEvery = time.Hour
+	roundRetry         = time.Minute
 )
 
 type goneEvidence struct {
@@ -51,6 +54,9 @@ type goneLeases struct {
 	// releasing is set only while a release is due, so a pass that only runs
 	// the collector is not told by it; tests join on this.
 	passes sync.WaitGroup
+	// round is held while a round runs (collectRound): one can outlast the
+	// hour to the next pass.
+	round sync.Mutex
 	// unread is the last list of t/ items the sweep kept because their file
 	// system records no reads; it is logged when it changes.
 	unread string
@@ -239,6 +245,7 @@ func (m *portableDelegatedResourceManager) collect() {
 	} else if measured {
 		logger.Info("measured today's sizes for the collector's ledger")
 	}
+	m.collectRound(root, now)
 	usage, ok := gc.ReadUsage()
 	if !ok {
 		return
@@ -274,4 +281,52 @@ func (m *portableDelegatedResourceManager) collect() {
 	for _, e := range evicted {
 		logger.Info("deleted cache entry over the budget", "path", e.Path, "mb", e.Bytes>>20, "changed", e.Changed.Format(time.RFC3339))
 	}
+}
+
+// collectRound runs the collector's round when one is due: finished worktrees
+// go to the trash and build folders over their limit are cleared (gc.Collect).
+// It needs the live Sessions, so only the daemon the state root belongs to
+// runs it (Watcher.CollectRounds).
+func (m *portableDelegatedResourceManager) collectRound(root string, now time.Time) {
+	m.mu.Lock()
+	sessions := m.roundSessions
+	m.mu.Unlock()
+	if sessions == nil || !gc.RoundDue(root, now) || !m.gone.round.TryLock() {
+		return
+	}
+	defer m.gone.round.Unlock()
+	if _, err := sessions(); err != nil {
+		// The first pass after a start runs before the Sessions are listed:
+		// the next one comes soon, not in an hour.
+		m.mu.Lock()
+		m.gone.lastFinalize = now.Add(roundRetry - trashFinalizeEvery)
+		m.mu.Unlock()
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		logger.Warn("cannot look at the worktrees and build folders", applog.Err(err))
+		return
+	}
+	round, err := gc.Collect(context.Background(), gc.Look{Root: root, Home: home, Sessions: sessions, Now: m.clock})
+	if err != nil {
+		logger.Warn("cannot collect every worktree and build folder", applog.Err(err))
+	}
+	for _, v := range round.Worktrees {
+		if v.Takes {
+			logger.Info("moved worktree to the trash", "path", v.Path, "mb", v.Bytes>>20, "reason", v.Why)
+		}
+	}
+	for _, v := range round.Builds {
+		if v.Takes {
+			logger.Info("cleared build folder", "path", v.Path, "mb", v.Bytes>>20, "reason", v.Why)
+		}
+	}
+	logger.Info("looked at the worktrees and build folders", "worktrees", len(round.Worktrees), "builds", len(round.Builds), "took", m.clock().Sub(now).Round(time.Second).String())
+}
+
+func (m *portableDelegatedResourceManager) setRoundSessions(sessions func() ([]gc.SessionPlace, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.roundSessions = sessions
 }

@@ -46,6 +46,9 @@ type portableDelegatedResourceManager struct {
 
 	// gone is the evidence that a lease's Session is gone (resource_gone.go).
 	gone goneLeases
+	// roundSessions lists the live Sessions for collectRound; nil: this daemon
+	// runs no rounds.
+	roundSessions func() ([]gc.SessionPlace, error)
 	// keptLogged is the last "kept scratch" line logged per unit.
 	keptLogged map[string]string
 }

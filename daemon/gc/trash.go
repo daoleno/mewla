@@ -44,11 +44,28 @@ type Item struct {
 	Owner     string    `json:"owner,omitempty"`  // the resource unit it belonged to
 	Reason    string    `json:"reason,omitempty"` // why it was collected
 	TrashedAt time.Time `json:"trashed_at"`
+	// GitDir is where a worktree's git folder was in its repository; in the
+	// trash it lies beside the item as <id>.git.
+	GitDir string `json:"git_dir,omitempty"`
+	// Bytes is the item's size when it was known before the move, 0 else.
+	Bytes int64 `json:"bytes,omitempty"`
 	// Path is where the item is now; set by List, never stored.
 	Path string `json:"-"`
 	// Moved says the item is in the trash (false: the move never happened).
 	Moved bool `json:"-"`
 }
+
+// Size is the bytes the item holds: what was known when it was moved, else
+// measured now.
+func (i Item) Size() int64 {
+	if i.Bytes > 0 {
+		return i.Bytes
+	}
+	return Size(i.Path)
+}
+
+// gitPath is where the git folder of a worktree in the trash is.
+func (i Item) gitPath() string { return i.Path + ".git" }
 
 // DeleteAfter is when Finalize deletes the item.
 func (i Item) DeleteAfter() time.Time { return i.TrashedAt.Add(TrashGrace) }
@@ -67,7 +84,13 @@ var (
 // what it names, which is fine, but a symlinked root is refused so a swapped
 // path cannot redirect a move).
 func Trash(stateRoot, kind, original, owner, reason string, now time.Time) (Item, error) {
-	original = filepath.Clean(original)
+	return trash(stateRoot, Item{Kind: kind, Original: original, Owner: owner, Reason: reason}, now)
+}
+
+// trash is Trash for an item that is more than one path: a worktree's git
+// folder (GitDir) goes with it.
+func trash(stateRoot string, item Item, now time.Time) (Item, error) {
+	kind, original := item.Kind, filepath.Clean(item.Original)
 	info, err := os.Lstat(original)
 	if err != nil {
 		return Item{}, err
@@ -101,7 +124,7 @@ func Trash(stateRoot, kind, original, owner, reason string, now time.Time) (Item
 			return Item{}, fmt.Errorf("no free trash id for %s", original)
 		}
 	}
-	item := Item{ID: id, Kind: kind, Original: original, Owner: owner, Reason: reason, TrashedAt: now}
+	item.ID, item.Original, item.TrashedAt = id, original, now
 	raw, err := json.MarshalIndent(item, "", "  ")
 	if err != nil {
 		return Item{}, err
@@ -116,7 +139,15 @@ func Trash(stateRoot, kind, original, owner, reason string, now time.Time) (Item
 		return Item{}, fmt.Errorf("move %s to the trash: %w", original, err)
 	}
 	item.Path, item.Moved = target, true
-	Record(stateRoot, Event{At: now, Action: ActionTrashed, Kind: kind, Subject: original, Owner: owner, Bytes: Size(target), Detail: id + ": " + reason})
+	detail := id + ": " + item.Reason
+	if item.GitDir != "" {
+		// On another file system it cannot be moved. It then stays in its
+		// repository, where a restore finds it, until the item is deleted.
+		if err := os.Rename(item.GitDir, item.gitPath()); err != nil {
+			detail += "; its git folder stays in its repository: " + err.Error()
+		}
+	}
+	Record(stateRoot, Event{At: now, Action: ActionTrashed, Kind: kind, Subject: original, Owner: item.Owner, Bytes: item.Size(), Detail: detail})
 	return item, nil
 }
 
@@ -215,14 +246,69 @@ func Restore(stateRoot, id string) (Item, error) {
 	if err := os.MkdirAll(filepath.Dir(item.Original), 0o700); err != nil {
 		return Item{}, err
 	}
+	gitBack, err := restoreGitDir(item)
+	if err != nil {
+		return Item{}, fmt.Errorf("restore %s: %w", id, err)
+	}
 	if err := os.Rename(item.Path, item.Original); err != nil {
+		if gitBack {
+			_ = os.Rename(item.GitDir, item.gitPath())
+		}
 		return Item{}, fmt.Errorf("restore %s: %w", id, err)
 	}
 	_ = os.Remove(item.Path + ".json")
 	now := time.Now()
 	restartInTRoot(stateRoot, item.Original, now)
+	if item.Kind == KindWorktree {
+		// The restore is a use: its 24 h start again.
+		_ = os.Chtimes(item.Original, now, now)
+	}
 	Record(stateRoot, Event{At: now, Action: ActionRestored, Kind: item.Kind, Subject: item.Original, Owner: item.Owner, Detail: id})
 	return item, nil
+}
+
+// restoreGitDir puts a worktree's git folder back into its repository, and
+// reports whether it moved it. A new worktree there with the same name is
+// never replaced.
+func restoreGitDir(item Item) (bool, error) {
+	if item.GitDir == "" {
+		return false, nil
+	}
+	if _, err := os.Lstat(item.gitPath()); errors.Is(err, fs.ErrNotExist) {
+		return false, nil // it never left
+	} else if err != nil {
+		return false, err
+	}
+	if _, err := os.Lstat(item.GitDir); err == nil {
+		return false, fmt.Errorf("its repository has another worktree of that name now: %s", item.GitDir)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	// git removes the worktrees folder with its last worktree.
+	if err := os.Mkdir(filepath.Dir(item.GitDir), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return false, err
+	}
+	return true, os.Rename(item.gitPath(), item.GitDir)
+}
+
+// removeGitDir deletes a trashed worktree's git folder, in the trash or, when
+// it could not be moved there, in its repository, if that is still this
+// worktree's.
+func removeGitDir(item Item) error {
+	if item.GitDir == "" {
+		return nil
+	}
+	if _, err := os.Lstat(item.gitPath()); err == nil {
+		return RemoveTree(item.gitPath())
+	}
+	raw, err := os.ReadFile(filepath.Join(item.GitDir, "gitdir"))
+	if err != nil || filepath.Clean(strings.TrimSpace(string(raw))) != filepath.Join(item.Original, ".git") {
+		return nil
+	}
+	if _, err := os.Lstat(item.Original); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return RemoveTree(item.GitDir)
 }
 
 // Finalize deletes every item trashed more than TrashGrace before now, and
@@ -245,8 +331,8 @@ func Finalize(stateRoot string, now time.Time) ([]Item, error) {
 		if now.Before(item.DeleteAfter()) {
 			continue
 		}
-		bytes := Size(item.Path)
-		if err := RemoveTree(item.Path); err != nil {
+		bytes := item.Size()
+		if err := errors.Join(removeGitDir(item), RemoveTree(item.Path)); err != nil {
 			errs = append(errs, fmt.Errorf("delete %s: %w", item.ID, err))
 			continue
 		}

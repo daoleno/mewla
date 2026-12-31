@@ -136,7 +136,21 @@ func WhyPath(l WhyLookup, path string) (Why, error) {
 		why.Chain = []WhyLink{subject, {Kind: "cache", ID: CacheDir(root), Name: "shared cache; no Session owns it"}}
 		return why, nil
 	case parts[0] == "worktrees" && len(parts) >= 2:
-		why.Chain = []WhyLink{subject, {Kind: "worktree", ID: filepath.Join(root, "worktrees", parts[1]), Name: "no owner recorded"}}
+		link := WhyLink{Kind: "worktree", ID: filepath.Join(root, "worktrees", parts[1]), Name: "not looked at yet"}
+		if last, ok := LastRound(l.Root); ok {
+			for _, v := range last.Worktrees {
+				if v.Path == link.ID {
+					link.Name, link.State = "", "stays: "+v.Why
+				}
+			}
+			if link.State != "" {
+				link.By = "looked at " + last.At.Local().Format("2006-01-02 15:04")
+			}
+		}
+		if state := keptState(l.Root, link.ID); state != "" {
+			link.Name, link.State, link.By = "", state, ""
+		}
+		why.Chain = []WhyLink{subject, link}
 		return why, nil
 	default:
 		return state("Mewla state"), nil
