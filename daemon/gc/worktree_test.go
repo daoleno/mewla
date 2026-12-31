@@ -214,7 +214,7 @@ func TestATrashedWorktreeIsDeletedWithItsGitFolder(t *testing.T) {
 	r := newTreeRig(t)
 	r.round(true)
 	items, _ := List(r.root)
-	if deleted, err := Finalize(r.root, time.Now().Add(TrashGrace+time.Minute)); err != nil || len(deleted) != 1 {
+	if deleted, _, err := Finalize(r.root, time.Now().Add(TrashGrace+time.Minute)); err != nil || len(deleted) != 1 {
 		t.Fatalf("deleted %+v, %v", deleted, err)
 	}
 	if r.there(items[0].Path) || r.there(items[0].gitPath()) {
@@ -243,7 +243,7 @@ func TestAGitFolderThatStayedIsDeletedWithItsTree(t *testing.T) {
 	if err := removeGitDir(Item{GitDir: items[0].GitDir, Original: r.tree + "-other", Path: items[0].Path}); err != nil || !r.there(items[0].GitDir) {
 		t.Fatalf("another tree's git folder was deleted (%v)", err)
 	}
-	if _, err := Finalize(r.root, time.Now().Add(TrashGrace+time.Minute)); err != nil {
+	if _, _, err := Finalize(r.root, time.Now().Add(TrashGrace+time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if r.there(items[0].GitDir) {

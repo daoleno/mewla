@@ -28,7 +28,7 @@ func TestTheLedgerRecordsWhatTheCollectorDid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Finalize(root, now); err != nil {
+	if _, _, err := Finalize(root, now); err != nil {
 		t.Fatal(err)
 	}
 	events, err := Events(root, now.Add(-7*24*time.Hour))

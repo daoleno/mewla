@@ -177,7 +177,10 @@ slice and the processes, then moves the scratch to
 running from the scratch (its executable or working directory inside it) keeps
 the scratch and the lease until it is gone. The trash keeps it
 for three days: `mewla gc status` lists it and `mewla gc restore <id>` puts it
-back. What the Session kept (`mewla gc keep`) moves to `gc/kept/` first and
+back. After that it is deleted. What a container left in it as root (or as
+another user) the daemon cannot delete: it deletes the rest, writes the paths
+and the one `sudo rm -rf` command to its log once, and does not try again
+until they are gone. `mewla gc status` keeps showing the command. What the Session kept (`mewla gc keep`) moves to `gc/kept/` first and
 goes to the trash when its keep ends. Hourly, on Linux, an unmarked item of
 the `t/` root that was not there when this rule came, that no process uses
 (executable, working directory or open file) and in which nothing was changed

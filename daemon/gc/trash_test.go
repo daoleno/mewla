@@ -76,7 +76,7 @@ func TestFinalizeDeletesOnlyPastGrace(t *testing.T) {
 	if err := os.Chmod(filepath.Join(old.Path, "sub"), 0o500); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := Finalize(root, now)
+	deleted, _, err := Finalize(root, now)
 	if err != nil || len(deleted) != 1 || deleted[0].ID != old.ID {
 		t.Fatalf("finalize = %+v, %v", deleted, err)
 	}
@@ -107,7 +107,7 @@ func TestARecordWhoseMoveNeverHappenedIsDropped(t *testing.T) {
 	if _, err := Restore(root, item.ID); err == nil {
 		t.Fatal("restored an item that was never moved")
 	}
-	if _, err := Finalize(root, now.Add(2*time.Hour)); err != nil {
+	if _, _, err := Finalize(root, now.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if items, _ := List(root); len(items) != 0 {

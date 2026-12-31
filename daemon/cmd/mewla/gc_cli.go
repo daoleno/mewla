@@ -278,10 +278,19 @@ func writeGCStatus(out io.Writer, status gcStatus) {
 		if !item.Moved {
 			size = "not moved"
 		}
+		after := item.DeleteAfter.Local().Format("01-02 15:04")
+		if len(item.NeedsRoot) > 0 {
+			after = "needs root"
+		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", item.ID, item.Kind, size,
-			item.TrashedAt.Local().Format("01-02 15:04"), item.DeleteAfter.Local().Format("01-02 15:04"), item.Original, item.Reason)
+			item.TrashedAt.Local().Format("01-02 15:04"), after, item.Original, item.Reason)
 	}
 	_ = tw.Flush()
+	for _, item := range status.Trash {
+		if len(item.NeedsRoot) > 0 {
+			fmt.Fprintf(out, "\nWhat is left of %s belongs to another user. To delete it:\n  %s\n", item.ID, item.RootCommand())
+		}
+	}
 }
 
 // gcOwnRound is what a round said of the worktrees the Session made or is in.
