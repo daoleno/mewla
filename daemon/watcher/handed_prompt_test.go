@@ -446,3 +446,17 @@ func TestAMessageReadInATurnAtWorkDoesNotHoldBackItsDone(t *testing.T) {
 		}
 	}
 }
+
+// Its program ended with a delegated prompt in its queue, and nothing sent it
+// again: it does not wait for ever on a turn the ended program never finished.
+func TestADelegatedPromptARestartDidNotSendAgainIsNotSent(t *testing.T) {
+	r := newHandedRig(t)
+	r.delegated("turn:second", "review")
+	r.poll(2 * time.Second)
+	r.want("queued", "running", "waiting")
+	pending, _ := r.ledger.PendingInputAdmissions(handedSession)
+	ended := preparedPollWorker{id: handedSession, now: r.now, workerSnap: classifier.Worker{ID: handedSession, Delegated: true}}
+	r.w.observeHanded(ended, true, classifier.ActivitySignal{}, r.ledger.snapshot(handedSession), true, pending, r.probe.hook, r.probe)
+	r.poll(2 * time.Second)
+	r.want("started again without it", "unknown", "not_sent")
+}

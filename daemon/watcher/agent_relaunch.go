@@ -799,7 +799,7 @@ func (w *Watcher) observeAgentEnd(item preparedPollWorker, turn TurnSnapshot, ha
 		end.OutOfMemory = supervisor.oom.killedAround(exit.EndedAt, supervisor.now())
 	}
 	if end.TurnID == "" {
-		w.readPromptInFlight(&end, pending, provider)
+		w.readPromptInFlight(&end, pending, w.deadConversation(item, provider))
 	}
 	end.ProviderTest = w.providerTest(end)
 	plan, err := ledger.PlanAgentRelaunch(end)

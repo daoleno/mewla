@@ -542,10 +542,15 @@ func TestHostAgentKilledBeforeItsFirstCheckIn(t *testing.T) {
 	held := ProviderActivityObservation{ID: "msg-1", Status: "running", AdmissionStream: "transcript", AdmissionID: "msg-1", AdmissionCursor: 4,
 		AdmissionAt: sent.Add(time.Second), InputSHA256: "digest-first", ProbeState: ProbeStateOK}
 	unreadable := ProviderActivityObservation{ProbeState: ProbeStateUnreadable}
+	queued := ProviderActivityObservation{ID: "prompt-2", Status: "running", StartedAt: sent.Add(time.Second), AdmissionStream: "events", AdmissionID: "prompt-2", AdmissionCursor: 2,
+		AdmissionAt: sent.Add(time.Second), InputSHA256: "digest-in-its-envelope", ProbeState: ProbeStateOK, AgentReported: true}
 	const prompt = "render the trailer\n--turn-id turn:first --status running"
 	for _, tc := range []struct {
 		name     string
 		provider ProviderActivityObservation
+		// said is what the agent's own hook says, where it is not what its
+		// conversation holds: Claude's runs as a prompt enters its queue.
+		said     ProviderActivityObservation
 		plan     AgentRelaunchPlan
 		delivery PromptDelivery
 		turnID   string
@@ -557,6 +562,8 @@ func TestHostAgentKilledBeforeItsFirstCheckIn(t *testing.T) {
 		resolved []string
 	}{
 		{name: "not held", provider: older, delivery: PromptNotHeld, outcome: "resent", resent: true, aborted: []string{"turn:first"},
+			plan: AgentRelaunchPlan{PendingTurnID: "turn:first", Words: "sleep was killed (SIGKILL); Mewla started it again in the same conversation and sent it its task again."}},
+		{name: "queued, its hook run, not held", provider: older, said: queued, delivery: PromptNotHeld, outcome: "resent", resent: true, aborted: []string{"turn:first"},
 			plan: AgentRelaunchPlan{PendingTurnID: "turn:first", Words: "sleep was killed (SIGKILL); Mewla started it again in the same conversation and sent it its task again."}},
 		{name: "unknown", provider: unreadable, delivery: PromptUnknown, outcome: "prompt_unknown", reported: 1, untold: 1,
 			plan: AgentRelaunchPlan{PendingTurnID: "turn:first", Words: "sleep was killed (SIGKILL); Mewla started it again. Whether its task (turn:first) had reached the conversation is unknown."}},
@@ -573,6 +580,9 @@ func TestHostAgentKilledBeforeItsFirstCheckIn(t *testing.T) {
 				PaneGeneration: h.w.currentPaneGeneration(id)}}}
 			h.w.SetTurnLedger(ledger)
 			h.w.SetProviderActivityProbe(staticProviderProbe{observation: tc.provider})
+			if tc.said.ID != "" {
+				h.w.SetProviderActivityProbe(hookAndTranscriptProbe{staticProviderProbe{observation: tc.said}, tc.provider})
+			}
 			h.w.keepDelegatedPrompt(id, prompt, delegatedTurnDraft{ID: "turn:first", WorkID: "work-1"})
 			var mu sync.Mutex
 			var payloads []string
@@ -1162,4 +1172,14 @@ func TestHostAgentStartedAgainAfterItsLastTurnCanBeClosed(t *testing.T) {
 	if presence, err := h.w.ProbeSession(id); err != nil || presence != SessionPresenceAbsent {
 		t.Fatalf("after the close: %v, %v", presence, err)
 	}
+}
+
+// hookAndTranscriptProbe is an agent whose hook and conversation differ.
+type hookAndTranscriptProbe struct {
+	staticProviderProbe
+	transcript ProviderActivityObservation
+}
+
+func (p hookAndTranscriptProbe) ObserveProviderTranscript(classifier.Worker, time.Time) ProviderActivityObservation {
+	return p.transcript
 }

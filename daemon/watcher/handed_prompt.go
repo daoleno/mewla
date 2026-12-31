@@ -32,6 +32,9 @@ type handedPrompt struct {
 	// Conversation: the agent's conversation was found since. From then on only
 	// it says what was read.
 	Conversation bool `json:"conversation,omitempty"`
+	// Ended: the program it was handed to ended without it. Sent again, it is a
+	// record of its own; an agent back without it does not have it.
+	Ended bool `json:"ended,omitempty"`
 	// command is the one its conversation was found by: an agent that ended, or
 	// is being started again, shows none, or its shell's. Never written down.
 	command string
@@ -61,6 +64,23 @@ func (h *handedPrompt) conversation(probe ProviderActivityProbe, worker classifi
 		}
 	}
 	return seen
+}
+
+// deadConversation is what the conversation of an agent that ended holds,
+// where it can be read; else provider, the agent's own last word. Claude says
+// it has a prompt that only entered its queue, and that ended with it.
+func (w *Watcher) deadConversation(item preparedPollWorker, provider ProviderActivityObservation) ProviderActivityObservation {
+	w.mu.RLock()
+	var record handedPrompt
+	if current := w.handed[item.id]; current != nil {
+		record = *current
+	}
+	probe := w.providerActivityProbe
+	w.mu.RUnlock()
+	if seen := record.conversation(probe, item.workerSnap, item.now); readable(seen) {
+		return seen
+	}
+	return provider
 }
 
 // handedSettle is how long an agent must stay stopped before a message its
@@ -372,9 +392,11 @@ func nextHanded(record handedPrompt, seen handedEvidence) *handedPrompt {
 	if at := latestInput(conversation); record.TakenAt == nil && at.After(record.At) {
 		record.TakenAt, record.SeenAt, record.NotSent = &at, seen.now, false
 	}
+	unread := record.TakenAt == nil && readable(seen.transcript) && !latestInput(seen.transcript).IsZero()
 	if seen.held && (seen.alive || record.TurnID != "") {
 		// Started again, it is sent its delegated prompt again; a person's
 		// message was in the queue that ended with the program.
+		record.Ended = record.Ended || !seen.alive && unread
 		return &record
 	}
 	stoppedAt := time.Time{}
@@ -397,7 +419,7 @@ func nextHanded(record handedPrompt, seen handedEvidence) *handedPrompt {
 		}
 		return &record
 	}
-	if seen.alive {
+	if seen.alive && !(record.Ended && unread) {
 		if !stopped || !providerIdle(seen.provider) {
 			return &record
 		}
@@ -414,7 +436,7 @@ func nextHanded(record handedPrompt, seen handedEvidence) *handedPrompt {
 	if record.NotSent {
 		return &record
 	}
-	if readable(seen.transcript) && !latestInput(seen.transcript).IsZero() {
+	if unread {
 		record.NotSent = true
 		return &record
 	}
