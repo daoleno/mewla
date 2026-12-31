@@ -441,6 +441,12 @@ func (m *lifecycleModel) actions() map[string]func(*rapid.T) {
 			m.now = m.now.Add(d)
 			m.check("clock")
 		},
+		"sources-put-away": func(rt *rapid.T) {
+			// What an hour without a command does to a Work that ended; the
+			// next command on it must decide as if nothing had.
+			m.e.putSourcesAway(m.now.Add(sourcesKept))
+			m.check("sources-put-away")
+		},
 		"restart": func(rt *rapid.T) {
 			before := m.snapshot()
 			m.open()
@@ -496,8 +502,17 @@ func (m *lifecycleModel) snapshot() string {
 	sort.Strings(ids)
 	out := fmt.Sprintf("next=%d", m.e.nextSeq)
 	for _, id := range ids {
-		raw, _ := json.Marshal(m.e.works[WorkID(id)])
+		raw, _ := json.Marshal(m.whole(m.e.works[WorkID(id)]))
 		out += "\n" + string(raw)
+	}
+	return out
+}
+
+// whole is a copy of st with its sources, wherever the engine has them.
+func (m *lifecycleModel) whole(st *State) *State {
+	out, err := withSources(m.db, st)
+	if err != nil {
+		m.rt.Fatalf("read the sources of Work %s: %v", st.ID, err)
 	}
 	return out
 }
@@ -513,7 +528,7 @@ func (m *lifecycleModel) states() map[WorkID]*State {
 	m.e.mu.Lock()
 	defer m.e.mu.Unlock()
 	for id, st := range m.e.works {
-		out[id] = st.Clone()
+		out[id] = m.whole(st)
 	}
 	return out
 }
@@ -579,7 +594,7 @@ func (m *lifecycleModel) check(step string) {
 	}
 	for id, st := range states {
 		a, _ := json.Marshal(st)
-		b, _ := json.Marshal(loaded[id])
+		b, _ := json.Marshal(m.whole(loaded[id]))
 		if string(a) != string(b) {
 			rt.Fatalf("LC-LOAD (%s): Work %s differs after load\nmemory %s\ndisk   %s", step, id, a, b)
 		}

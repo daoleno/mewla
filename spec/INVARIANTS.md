@@ -47,7 +47,7 @@ on real SQLite) and `spec/tla/WorkAdmission.tla`.
 
 | ID | Invariant | Source | Status |
 |---|---|---|---|
-| LC-LOAD | Every reachable durable image loads and passes `validateWorks`, so it cannot stop the daemon from starting. The loaded image equals memory, including `SeenSources` and `next_seq`. | store.go `loadWorks`/`validateWorks`; docs/work-lifecycle.md (one authority, startup reads rows) | checked 3000×100 |
+| LC-LOAD | Every reachable durable image loads and passes `validateWorks`, so it cannot stop the daemon from starting. The loaded image equals memory, including `SeenSources` (an ended Work's is read when a command comes) and `next_seq`. | store.go `loadWorks`/`validateWorks`; docs/work-lifecycle.md (one authority, startup reads rows) | checked 3000×100 |
 | LC-ATOMIC | A command that returns an error, including a commit that fails inside the transaction (injected with a SQLite trigger), leaves memory and disk unchanged. | engine.go `dispatch` | checked 3000×100 |
 | LC-LOG-APPEND | `lc_event` only grows. Earlier rows are byte-identical. | store.go header comment | checked 3000×100 |
 | LC-LOG-DENSE | Event seqs are 1..n with no gaps, and `next_seq = n+1`. | store.go `commit` | checked 3000×100 |

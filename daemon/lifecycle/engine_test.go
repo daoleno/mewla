@@ -89,7 +89,7 @@ func TestReplayDeterminism(t *testing.T) {
 		replayed = Reduce(replayed, ev)
 	}
 	a, _ := json.Marshal(want)
-	b, _ := json.Marshal(replayed)
+	b, _ := json.Marshal(replayed.cloneView())
 	if string(a) != string(b) {
 		t.Fatalf("replay mismatch:\nwant %s\ngot  %s", a, b)
 	}
@@ -173,7 +173,7 @@ func TestLeaseExpiryAdmissionIsConcurrentAndRestartDurable(t *testing.T) {
 		t.Fatalf("expiry admitted a decision=%+v", state.Review)
 	}
 	sourceID := leaseExpiredSourceID("turn:expiry-once", deadline)
-	if !state.SeenSources[sourceID] {
+	if !e.Saw("w-expiry-once", sourceID) {
 		t.Fatalf("durable source admission missing %q", sourceID)
 	}
 	if got := countEngineEvents(e, "w-expiry-once", KLeaseExpired, sourceID); got != 1 {
@@ -199,7 +199,7 @@ func TestLeaseExpiryAdmissionIsConcurrentAndRestartDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if reloaded.Revision != state.Revision || reloaded.Review != nil ||
-		!reloaded.SeenSources[sourceID] {
+		!reopened.Saw("w-expiry-once", sourceID) {
 		t.Fatalf("reload changed expiry admission: before=%+v after=%+v", state, reloaded)
 	}
 	if got := countEngineEvents(reopened, "w-expiry-once", KLeaseExpired, sourceID); got != 1 {
@@ -769,12 +769,15 @@ func TestOperationalViewsOmitLargeSeenSourcesAndRemainIsolated(t *testing.T) {
 	}
 	e.mu.Unlock()
 
-	full, err := e.State("w-large-dedupe")
+	if full := state.Clone(); len(full.SeenSources) != 100_001 {
+		t.Fatalf("complete State lost dedupe sources: got %d", len(full.SeenSources))
+	}
+	view, err := e.State("w-large-dedupe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(full.SeenSources); got != 100_001 {
-		t.Fatalf("complete State lost dedupe sources: got %d", got)
+	if view.SeenSources != nil {
+		t.Fatalf("a read copied %d internal dedupe sources", len(view.SeenSources))
 	}
 
 	views := e.ListViews()

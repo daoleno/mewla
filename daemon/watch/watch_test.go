@@ -339,7 +339,7 @@ func (f *fakeWorks) ListWorkEvents(string) ([]brain.WorkEvent, error) {
 
 type fakeAdmissions []*lifecycle.State
 
-func (f fakeAdmissions) ListStates() []*lifecycle.State { return f }
+func (f fakeAdmissions) ListViews() []*lifecycle.State { return f }
 
 func TestProcessCollectorPlacesWorkAndIsIdempotent(t *testing.T) {
 	home := t.TempDir()

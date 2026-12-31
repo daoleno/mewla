@@ -46,7 +46,7 @@ func TestWorkerReceiptReadsDurableAcceptanceWithoutWatcher(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := &controlApp{brainStore: reopened}
-			before, err := json.Marshal(reopened.FSM().ListStates())
+			before, err := json.Marshal(reopened.FSM().ListViews())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestWorkerReceiptReadsDurableAcceptanceWithoutWatcher(t *testing.T) {
 					t.Fatal("wrong identity obtained receipt")
 				}
 			}
-			after, err := json.Marshal(reopened.FSM().ListStates())
+			after, err := json.Marshal(reopened.FSM().ListViews())
 			if err != nil || !bytes.Equal(before, after) {
 				t.Fatalf("read-only receipt mutated canonical state: %v", err)
 			}
