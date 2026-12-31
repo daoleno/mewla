@@ -48,14 +48,6 @@
  },
  "downloadUrl": "https://mewla.ai/#get"
 }</script>
-<script>
-// A visitor on a phone gets the phone's three steps (#get), chosen before the first paint. An iPad says Macintosh.
-{
-  const agent = navigator.userAgent
-  const phone = /iPhone|iPad|iPod/.test(agent) || /Macintosh/.test(agent) && navigator.maxTouchPoints > 1 ? 'ios' : /Android/.test(agent) ? 'android' : ''
-  if (phone) document.documentElement.dataset.phone = phone
-}
-</script>
 <link rel="preload" href="fonts/inter-display-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="landing/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="paper.css">
@@ -129,7 +121,7 @@
     <a class="logo" href="#top"><img width="38" height="38" alt="" src="mark.png">Mewla</a>
     <a href="docs/">Docs</a>
     <a class="setup" href="docs/get-started/">Setup guide</a>
-    <a href="https://github.com/daoleno/mewla"><svg class="ic" aria-hidden="true"><use href="#lg-github"/></svg> GitHub</a>
+    <a href="https://github.com/daoleno/mewla" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="#lg-github"/></svg> <span>GitHub</span></a>
     <a class="cta" href="#get">Get Mewla <svg aria-hidden="true" class="ic"><use href="#arrow-down"/></svg></a>
   </nav>
 </header>
@@ -195,39 +187,33 @@
 <li><b>An agent, signed in</b>Claude Code, Codex or another. Its own plan or key pays for the work.</li>
 <li><b>Your trust</b>Agents run with your full permissions and can act without asking. <a href="docs/agents/#permission-bypass-risks">Read the risks</a></li>
 </ul>
-<div class="steps from-computer">
-<div><h3><b>1</b> Set up your computer</h3>
+<ol class="steps">
+<li><h3><b>1</b> Get the app</h3>
+<div class="apps">
+<div><h4><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> iPhone</h4>
+<a class="download" data-count="app" href="https://apps.apple.com/app/mewla/id6846463285">App Store</a>
+<a class="also" data-count="app" href="https://testflight.apple.com/join/mG4MkEp3">TestFlight</a></div>
+<div><h4><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Android</h4>
+<a class="download" data-count="app" href="get/android/">Google Play beta</a>
+<a class="also" data-count="app" href="get/android/#apk">APK</a></div>
+</div>
+<p class="small">Not in your App Store, as in mainland China? Use TestFlight.</p></li>
+<li><h3><b>2</b> Set up your computer</h3>
 <div class="choices" role="group" aria-label="Computer platform">
 <button data-platform="mac">Mac app</button><button data-platform="sh">macOS / Linux / WSL2</button><button data-platform="ps">Windows</button>
 </div>
 <div class="mac-get" data-for="mac"><a class="download" href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> Download for Mac</a>
 <p>On an Apple Silicon Mac, drag Mewla into Applications and open it.</p>
-<p>Choose <strong>Pair a phone…</strong> from the cat in the menu bar.</p></div>
+<p>Choose <strong>Pair a phone…</strong> from the cat in the menu bar to get your QR code.</p></div>
 <div data-for="sh"><strong>Terminal · macOS (Apple Silicon), Linux or WSL2</strong><div class="cmd cmd-card" data-link="installScript"><code data-cmd="curl -fsSL {} | sh">curl -fsSL https://mewla.ai/install.sh | sh</code></div>
 <p class="small">Checksum-verified · no sudo · anonymous usage counts (opt out)</p></div>
 <div data-for="ps"><strong>PowerShell · Windows x64 (beta)</strong><div class="cmd cmd-card"><code>irm https://mewla.ai/install.ps1 | iex</code></div></div>
-<div data-for="sh ps">Run <code>mewla</code> to get your QR code.
+<div data-for="sh ps"><p>Run <code>mewla</code> to get your QR code.</p>
 <p class="small">Pick 1 and sign in with Google, Apple, GitHub or email. <a href="docs/connect-and-pair/#choose-an-address">Other ways to connect</a></p></div>
-</div>
-<div><h3><b>2</b> Pair your phone</h3>
-<div class="apps"><a class="download" data-count="app" href="https://apps.apple.com/app/mewla/id6846463285"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> iPhone · App Store</a><a class="download" data-count="app" href="get/android/"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Android · Google Play beta</a></div>
-<p class="small store-line elsewhere">iPhone app not in your country’s store? <a data-count="app" href="https://testflight.apple.com/join/mG4MkEp3">TestFlight</a></p>
-<p class="small store-line mainland" hidden><a data-count="app" href="https://apps.apple.com/app/mewla/id6846463285">iPhone on the App Store</a> · needs an Apple Account from outside mainland China</p>
+<button type="button" class="also send" data-count="share"><svg class="ic" aria-hidden="true"><use href="#share"/></svg><span aria-live="polite">Send to your computer</span></button></li>
+<li><h3><b>3</b> Scan the code</h3>
 <p>Open Mewla on your phone and scan the QR code on your computer.</p>
-<a class="detail" href="docs/get-started/">Setup guide<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a>
-</div></div>
-<ol class="steps from-phone">
-<li><h3><b>1</b> Get the app</h3>
-<div class="on-ios"><a class="download" data-count="app" href="https://apps.apple.com/app/mewla/id6846463285"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> App Store</a>
-<p class="small store-line elsewhere">Not in your country’s store? <a data-count="app" href="https://testflight.apple.com/join/mG4MkEp3">TestFlight</a></p>
-<p class="small store-line mainland" hidden><a data-count="app" href="https://apps.apple.com/app/mewla/id6846463285">App Store</a> · needs an Apple Account from outside mainland China</p></div>
-<div class="on-android"><a class="download" data-count="app" href="get/android/"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Google Play beta</a>
-<p class="small"><a data-count="app" href="get/android/#apk">Get the APK instead</a></p></div></li>
-<li><details><summary><h3><b>2</b> On your computer</h3><span>mewla.ai</span></summary>
-<div class="address"><span>Open</span><strong>mewla.ai</strong><button type="button" class="copy send" data-count="share" aria-label="Share mewla.ai"><svg class="ic" aria-hidden="true"><use href="#share"/></svg></button></div>
-<p class="small">Install it there: Mac, Linux or Windows.</p></details></li>
-<li><details><summary><h3><b>3</b> Scan the code</h3><span>QR</span></summary>
-<p class="small">Your computer shows it. Scan it in the app.</p></details></li>
+<a class="detail" href="docs/get-started/">Setup guide<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a></li>
 </ol>
 </div></section>
 </main>

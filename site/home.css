@@ -50,14 +50,6 @@
 .need b{display:block;margin-bottom:4px;font:800 20px/1.2 InterDisplay,Arial,sans-serif;letter-spacing:-.035em}
 #get .steps{margin-top:26px;margin-bottom:0}
 #get .getcat{display:block;width:min(70%,340px);margin:0 auto 18px;height:auto}
-/* On a phone the second and third step are one line each until they are wanted. */
-.from-phone summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
-.from-phone summary::-webkit-details-marker{display:none}
-.from-phone summary span{margin-left:auto;color:var(--muted);font-size:16px}
-.from-phone summary:after{content:"";flex:none;width:9px;height:9px;margin:-4px 4px 0 2px;border:solid var(--soft);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
-.from-phone details[open] summary:after{margin-top:6px;transform:rotate(-135deg)}
-.from-phone h3{font-size:21px;padding:0;min-height:0;margin:0}
-.from-phone .on-ios,.from-phone .on-android,.from-phone .address{margin-top:14px}
 
 @media(max-width:1150px) and (min-width:751px){.pair .stk{width:38%}}
 @media(max-width:950px){
@@ -86,10 +78,6 @@
 #found .pair .stk{width:166px;margin:0}
 #night .pair .stk{margin:0}
 #ask .pair .stk{right:auto;left:0}
-/* The computer's page is on the first screen's card already; here its cat is enough. */
-#computer .pair{padding:0;text-align:center}
-#computer .pair .phone{display:none}
-#computer .pair .stk{position:static;width:min(62%,220px);margin:auto}
 #computer .wall{margin-top:16px}
 .goals{gap:6px;margin-top:16px}
 .goals button{font-size:15px;padding:5px 12px}
@@ -101,17 +89,18 @@
 #team .marks{grid-template-columns:repeat(3,auto);justify-content:center;gap:10px 14px;margin:16px auto 0;font-size:13px}
 #team .marks .ic{width:17px;height:17px}
 #team .marks span{gap:6px}
-.need{grid-template-columns:1fr;gap:10px;margin-top:18px}
-.need li{padding:14px 18px}
+/* One card for the three, so the first step is not far. */
+.need{grid-template-columns:1fr;gap:0;margin-top:18px;padding:4px 18px;border:1.5px dashed var(--stitch);border-radius:16px;background:var(--paper)}
+.need li{padding:12px 0;border:0;border-radius:0;background:none;font-size:15px}
+.need li+li{border-top:1px solid var(--hair)}
+.need b{margin-bottom:2px;font-size:18px}
+#get .getcat{width:170px;margin-bottom:10px}
+#get .steps{margin-top:14px}
 }
-[data-phone] #get{padding-top:36px;padding-bottom:84px}
-/* What a phone has read on the first screen is not said again. */
-[data-phone] .hero .needs a,[data-phone] .need li:not(:last-child),[data-phone] .getcat{display:none!important}
-[data-phone] .need{display:block;max-width:560px}
-[data-phone] #get .steps{margin-top:14px;max-width:560px}
-[data-phone] .from-phone li{padding:18px 20px}
-[data-phone] .from-phone li+li{padding:9px 20px}
-[data-phone] .from-phone p{margin-top:10px}
+@media(max-width:600px){
+.airmail nav{gap:16px}
+.airmail nav .setup,.airmail nav a span{display:none}
+}
 @media(prefers-color-scheme:dark){
 :root:not([data-theme="light"]) .on{color:#b0eacd}
 }
