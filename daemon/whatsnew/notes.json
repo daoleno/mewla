@@ -5,7 +5,7 @@
       "date": "2026-12-31",
       "highlights": [],
       "fixes": [
-        "What an ended Session left behind no longer fills the disk when a container wrote among it."
+        "Leftovers of ended Sessions no longer pile up when a container wrote root's files among them."
       ]
     },
     {
