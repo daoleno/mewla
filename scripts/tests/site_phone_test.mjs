@@ -31,7 +31,7 @@ const html = read("index.html");
 const get = html.slice(html.indexOf('<section id="get">'), html.indexOf("</main>"));
 assert.equal(html.match(/<ol class="steps">/g)?.length, 1);
 assert.doesNotMatch(get, /<details|\shidden[\s>]/);
-assert.deepEqual([...get.matchAll(/<h3><b>(\d)<\/b> ([^<]+)<\/h3>/g)].map(([, n, name]) => `${n} ${name}`), ["1 Get the app", "2 Set up your computer", "3 Scan the code"]);
+assert.deepEqual([...get.matchAll(/<h3><b>(\d)<\/b> ([^<]+)<\/h3>/g)].map(([, n, name]) => `${n} ${name}`), ["1 Get the app", "2 On your computer", "3 Scan the code"]);
 
 // Every way to the app, each counted as one.
 const apps = [...get.matchAll(/<a class="(\w+)" data-count="app" href="([^"]+)">([^<]+)<\/a>/g)].map(([, ...link]) => link);
