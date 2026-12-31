@@ -195,13 +195,14 @@ func credentialStore(ctx context.Context, root string) (string, error) {
 	return store, nil
 }
 
-// keepSessionCookies has Chrome keep the profile's session cookies (sign-ins
+// preparePreferences sets what Chrome reads from the profile as it starts: no
+// offer to translate a page, and the sites' sign-ins kept. It has Chrome keep the profile's session cookies (sign-ins
 // a site gives without an expiry) across its restarts: the browser stops
 // whenever no agent has a window, and each stop signed agents out of such
 // sites. Chrome keeps them when it would continue where it left off. The tabs
 // it would restore are dropped first: agents' tabs end with their agents, and
 // a restored one would open in the next agent's first window.
-func keepSessionCookies(profile string) error {
+func preparePreferences(profile string) error {
 	if err := os.RemoveAll(filepath.Join(profile, "Default", "Sessions")); err != nil {
 		return err
 	}
@@ -227,11 +228,20 @@ func keepSessionCookies(profile string) error {
 	if session == nil {
 		session = map[string]any{}
 	}
-	if restore, ok := session["restore_on_startup"].(json.Number); ok && restore.String() == "1" {
+	// Chrome's offer to translate a page opens over the page the person watches. Its switch is this preference:
+	// --disable-features=Translate turns nothing off (Chrome 147, 12-31).
+	translate, _ := prefs["translate"].(map[string]any)
+	if translate == nil {
+		translate = map[string]any{}
+	}
+	restore, _ := session["restore_on_startup"].(json.Number)
+	if offers, set := translate["enabled"].(bool); restore.String() == "1" && set && !offers {
 		return nil
 	}
 	session["restore_on_startup"] = chromeRestoreLastSession
 	prefs["session"] = session
+	translate["enabled"] = false
+	prefs["translate"] = translate
 	out, err := json.Marshal(prefs)
 	if err != nil {
 		return err
@@ -391,7 +401,7 @@ func (b *LinuxBackend) Start(ctx context.Context, root string) (Host, error) {
 	// Sign-ins lost while no daemon watched the browser (its keeper stopped
 	// it, or it crashed) show here, before Chrome opens the profile again.
 	b.noteSignIns(root)
-	if err := keepSessionCookies(profile); err != nil {
+	if err := preparePreferences(profile); err != nil {
 		logger.Warn("the agents' session sign-ins may not outlast this browser", applog.Err(err))
 	}
 	number, xauth, err := b.Screens.DisplayEnv(ctx)
@@ -502,9 +512,9 @@ func (b *LinuxBackend) Start(ctx context.Context, root string) (Host, error) {
 // windows of different agents are on different monitors, but a window that
 // is covered or off screen must not be slowed down for it. Nothing of
 // Chrome's own opens over the page the person watches: no offer to translate
-// it, no word that this Chrome is old.
+// it (preparePreferences), no word that this Chrome is old.
 func chromeArgv(chrome, profile, store string) []string {
-	return []string{chrome, "--user-data-dir=" + profile, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--silent-debugger-extension-api", "--disable-blink-features=AutomationControlled", "--ozone-platform=x11", "--password-store=" + store, "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--disable-features=OutdatedBuildDetector,Translate", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"}
+	return []string{chrome, "--user-data-dir=" + profile, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--silent-debugger-extension-api", "--disable-blink-features=AutomationControlled", "--ozone-platform=x11", "--password-store=" + store, "--no-first-run", "--no-default-browser-check", "--no-startup-window", "--disable-features=OutdatedBuildDetector", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"}
 }
 
 func (h *linuxHost) Alive() bool {

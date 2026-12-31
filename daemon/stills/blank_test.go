@@ -65,7 +65,7 @@ func TestABlankPageIsNeitherKeptNorSent(t *testing.T) {
 	if err := b.keep("mh-1"); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := b.Before("mh-1", time.Time{})
+	want, _ := b.Before("mh-1", time.Time{}, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	first, err := b.Live(ctx, "mh-1", 0)
@@ -77,7 +77,7 @@ func TestABlankPageIsNeitherKeptNorSent(t *testing.T) {
 	if err := b.keep("mh-1"); !errors.Is(err, ErrNone) {
 		t.Fatalf("an empty page was kept: %v", err)
 	}
-	if got, err := b.Before("mh-1", time.Time{}); err != nil || !got.At.Equal(want.At) {
+	if got, err := b.Before("mh-1", time.Time{}, false); err != nil || !got.At.Equal(want.At) {
 		t.Fatalf("the last picture is from %v, want %v (%v)", got.At, want.At, err)
 	}
 	short, stop := context.WithTimeout(ctx, 800*time.Millisecond)
@@ -124,10 +124,10 @@ func TestEmptyPicturesKeptBeforeAreLeftOut(t *testing.T) {
 	if len(kept) != 1 || kept[0].ID != "mh-1" || kept[0].Last != now-900_000 || len(kept[0].Starts) != 1 {
 		t.Fatalf("kept %+v", kept)
 	}
-	if got, err := b.Before("mh-1", time.Time{}); err != nil || got.At.UnixMilli() != now-900_000 {
+	if got, err := b.Before("mh-1", time.Time{}, false); err != nil || got.At.UnixMilli() != now-900_000 {
 		t.Fatalf("the last picture is from %v (%v)", got.At, err)
 	}
-	if _, err := b.Before("mh-2", time.Time{}); !errors.Is(err, ErrNone) {
+	if _, err := b.Before("mh-2", time.Time{}, false); !errors.Is(err, ErrNone) {
 		t.Fatalf("an empty picture was given: %v", err)
 	}
 }

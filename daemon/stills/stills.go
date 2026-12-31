@@ -121,6 +121,19 @@ type Book struct {
 	due  map[string]*time.Timer
 	// laid is when each Worker's page was last laid out for a chat (Lay), or was asked to be.
 	laid map[string]time.Time
+	// parted is when each Worker's page had its last picture taken for the
+	// phone (Part), kept beside the others; toPart are those that used their
+	// page since, and phone is the full view of the phone that looked last.
+	parted map[string]int64
+	toPart map[string]bool
+	phone  Shape
+	// partMu has one last picture taken at a time.
+	partMu sync.Mutex
+	// blank says whose page has nothing on it, as last looked at.
+	blank map[string]bool
+	// ended says a Worker's turn is over (SetEnded).
+	ended func(worker string) bool
+	stop  chan struct{}
 	// workOf names the Work of a Worker (SetWorks); works is what it said, for a
 	// while, and what is written beside the kept pictures.
 	workOf func(worker string) string
@@ -146,9 +159,10 @@ type live struct {
 
 // New opens the book kept under dir, for the agents' screens.
 func New(dir string, screens Screens) *Book {
-	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, laid: map[string]time.Time{}, works: map[string]workName{}}
+	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, laid: map[string]time.Time{}, parted: map[string]int64{}, toPart: map[string]bool{}, blank: map[string]bool{}, stop: make(chan struct{}), works: map[string]workName{}}
 	b.seq = uint64(b.now().UnixMilli())
 	b.load()
+	b.loadPhone()
 	return b
 }
 
@@ -202,6 +216,7 @@ func (b *Book) Ended(worker string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.toPart[worker] = true
 	if b.due[worker] != nil {
 		return
 	}
@@ -213,10 +228,76 @@ func (b *Book) Ended(worker string) {
 		b.mu.Lock()
 		delete(b.due, worker)
 		b.mu.Unlock()
-		if err := b.keep(worker); err != nil && !errors.Is(err, ErrNone) {
-			logger.Debug("no picture kept of an agent's screen", slog.String("worker_id", worker), applog.Err(err))
-		}
+		b.keepSoon(worker, stillLoading)
 	})
+}
+
+// stillLoading is when a page that had nothing on it after a tool call is
+// looked at again: one that was only loading has something by then.
+var stillLoading = []time.Duration{2 * time.Second, 5 * time.Second}
+
+func (b *Book) keepSoon(worker string, again []time.Duration) {
+	err := b.keep(worker)
+	if err != nil && !errors.Is(err, ErrNone) {
+		logger.Debug("no picture kept of an agent's screen", slog.String("worker_id", worker), applog.Err(err))
+	}
+	if len(again) == 0 || !b.Blank(worker) {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.due[worker] == nil {
+		b.due[worker] = time.AfterFunc(again[0], func() {
+			b.mu.Lock()
+			delete(b.due, worker)
+			b.mu.Unlock()
+			b.keepSoon(worker, again[1:])
+		})
+	}
+}
+
+// Blank says whether a Worker's page has nothing on it, as last looked at.
+func (b *Book) Blank(worker string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.blank[worker]
+}
+
+// Look finds out whether a page nobody has looked at yet (after a restart of
+// Mewla) has nothing on it, for Blank to say.
+func (b *Book) Look(worker string) {
+	b.mu.Lock()
+	_, known := b.blank[worker]
+	if !known {
+		b.blank[worker] = false
+	}
+	b.mu.Unlock()
+	if known {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		view, err := b.screens.Glance(worker)
+		if err != nil {
+			return
+		}
+		defer view.Close()
+		if picture, err := view.Next(ctx, 0); err == nil {
+			_, _ = b.encode(worker, picture)
+		}
+	}()
+}
+
+// encode makes a Worker's picture small and notes whether there is anything on it.
+func (b *Book) encode(worker string, p vdisplay.Picture) (Still, error) {
+	still, err := encode(p)
+	if err == nil || errors.Is(err, ErrNone) {
+		b.mu.Lock()
+		b.blank[worker] = err != nil
+		b.mu.Unlock()
+	}
+	return still, err
 }
 
 // Close ends what is under way.
@@ -225,6 +306,11 @@ func (b *Book) Close() {
 	defer b.mu.Unlock()
 	for _, t := range b.due {
 		t.Stop()
+	}
+	select {
+	case <-b.stop:
+	default:
+		close(b.stop)
 	}
 }
 
@@ -255,7 +341,7 @@ func (b *Book) keep(worker string) error {
 	if err != nil {
 		return err
 	}
-	still, err := encode(picture)
+	still, err := b.encode(worker, picture)
 	if err != nil {
 		return err
 	}
@@ -318,6 +404,12 @@ func (b *Book) load() {
 		files, _ := os.ReadDir(filepath.Join(b.dir, w.Name()))
 		var times []int64
 		for _, f := range files {
+			if at, ok := strings.CutSuffix(f.Name(), partedSuffix); ok {
+				if n, err := strconv.ParseInt(at, 10, 64); err == nil {
+					b.parted[w.Name()] = max(n, b.parted[w.Name()])
+				}
+				continue
+			}
 			at, err := strconv.ParseInt(strings.TrimSuffix(f.Name(), ".webp"), 10, 64)
 			if err != nil {
 				continue
@@ -327,7 +419,7 @@ func (b *Book) load() {
 			}
 			times = append(times, at)
 		}
-		if len(times) > 0 {
+		if len(times) > 0 || b.parted[w.Name()] > 0 {
 			slices.Sort(times)
 			b.kept[w.Name()] = times
 			if work, err := os.ReadFile(filepath.Join(b.dir, w.Name(), workFile)); err == nil {
@@ -349,6 +441,7 @@ func (b *Book) trim() {
 		if i >= maxWorkers || s.Last < oldest {
 			gone = append(gone, s.ID)
 			delete(b.kept, s.ID)
+			delete(b.parted, s.ID)
 			delete(b.works, s.ID)
 		}
 	}
@@ -368,6 +461,10 @@ func (b *Book) Kept() []Span {
 func (b *Book) spansLocked() []Span {
 	out := make([]Span, 0, len(b.kept))
 	for worker, times := range b.kept {
+		if at := b.parted[worker]; at > 0 {
+			times = append(slices.Clone(times), at)
+			slices.Sort(times)
+		}
 		if len(times) > 0 {
 			out = append(out, Span{ID: worker, Work: b.works[worker].id, First: times[0], Last: times[len(times)-1], Starts: starts(times)})
 		}
@@ -382,12 +479,17 @@ func (b *Book) spansLocked() []Span {
 }
 
 // Before is the Worker's newest kept picture from before a time (zero: its
-// newest of all).
-func (b *Book) Before(worker string, before time.Time) (Still, error) {
+// newest of all). The one laid out for the phone (Part) is for a phone, or
+// for want of any other.
+func (b *Book) Before(worker string, before time.Time, phone bool) (Still, error) {
 	if !named(worker) {
 		return Still{}, ErrNone
 	}
 	b.mu.Lock()
+	parted := b.parted[worker]
+	if !before.IsZero() && parted >= before.UnixMilli() {
+		parted = 0
+	}
 	var at int64
 	for _, t := range b.kept[worker] {
 		if before.IsZero() || t < before.UnixMilli() {
@@ -395,10 +497,14 @@ func (b *Book) Before(worker string, before time.Time) (Still, error) {
 		}
 	}
 	b.mu.Unlock()
+	path := b.path(worker, at)
+	if parted > 0 && (at == 0 || (phone && parted >= at)) {
+		at, path = parted, b.partedPath(worker, parted)
+	}
 	if at == 0 {
 		return Still{}, ErrNone
 	}
-	raw, err := os.ReadFile(b.path(worker, at))
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return Still{}, ErrNone
 	}
@@ -473,6 +579,7 @@ const (
 // small picture will have it, so the picture can be read and the view opens on
 // the page as it is. A view somebody has open keeps its own shape.
 func (b *Book) Lay(worker string, shape Shape) {
+	b.Phone(shape)
 	var info vdisplay.Info
 	for _, i := range b.screens.List() {
 		if i.ID == worker {
@@ -553,7 +660,7 @@ func (b *Book) run(worker string, l *live) {
 			return
 		}
 		seen = picture.Seq
-		still, err := encode(picture)
+		still, err := b.encode(worker, picture)
 		if errors.Is(err, ErrNone) {
 			// Between two pages, or done with them: the last picture stands until there is something to see.
 			select {

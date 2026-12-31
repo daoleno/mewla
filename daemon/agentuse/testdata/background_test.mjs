@@ -611,6 +611,21 @@ await settleInput();
 const tap = callsOf('debugger.sendCommand').find(call => call.args[1] === 'Input.dispatchMouseEvent');
 assert.deepEqual([tap?.args[2].x, tap?.args[2].y], [380, 800], 'a tap on a pinned page landed off where it was made');
 measured = undefined;
+// 12-31: the agent is done, and the person's phone opens its page: the pinned size gives way to the view's layout, and
+// comes back as it was. Where the page is in its window is said for a picture without the window's bars.
+await hostMessage({ type: 'where', id: 'pinner', req: 'w1' });
+assert.deepEqual(lastTold('reflowed').bounds, { left: 1280, top: TOP_BAR, width: 1280, height: 800 - TOP_BAR });
+calls.length = 0;
+await hostMessage({ type: 'aside', id: 'pinner', req: 'a1', aside: true });
+assert.deepEqual([lastTold('reflowed').req, lastTold('reflowed').message], ['a1', undefined]);
+await hostMessage({ type: 'reflow', id: 'pinner', req: 'r-aside', bounds: { left: 1280, top: 0, width: 744, height: 1200 }, zoom: 2 });
+assert.equal(reaching('Emulation.clearDeviceMetricsOverride').length, 1, 'the pinned size stayed');
+assert.deepEqual(reaching('Emulation.setDeviceMetricsOverride').map(params => params.scale), [2], 'the page was not laid out for the phone');
+calls.length = 0;
+await hostMessage({ type: 'aside', id: 'pinner', req: 'a2', aside: false });
+assert.deepEqual(reaching('Emulation.setDeviceMetricsOverride'), [phoneSize], 'the agent\'s size did not come back');
+await hostMessage({ type: 'reflow', id: 'pinner', req: 'r-back', bounds: { left: 1280, top: 0, width: 500, height: 844 }, zoom: 1 });
+await hostMessage({ type: 'reflow', id: 'pinner', req: 'r-home', zoom: 0 });
 // The same size again asks nothing.
 const pinsAsked = told('pin').length;
 assert.ok(!(await fromTools('Emulation.setDeviceMetricsOverride', phoneSize)).error);

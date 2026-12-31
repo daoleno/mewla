@@ -83,6 +83,31 @@ func OfBrowser(tool string, raw json.RawMessage) (Step, bool) {
 	return Step{}, false
 }
 
+// closesPage finds a page script that closes its page.
+var closesPage = lazyre.New(`\b(page|context|p|tab)\w*(\(\))?\.close\(`)
+
+// Closes says whether a call of a browser tool may end the page the agent's
+// window shows: its tab or browser closed, or left for an empty page.
+func Closes(tool string, raw json.RawMessage) bool {
+	var a struct {
+		URL    string `json:"url"`
+		Code   string `json:"code"`
+		Action string `json:"action"`
+	}
+	_ = json.Unmarshal(raw, &a)
+	switch strings.TrimPrefix(tool, "browser_") {
+	case "close":
+		return true
+	case "tabs":
+		return a.Action == "close"
+	case "navigate":
+		return strings.HasPrefix(strings.TrimSpace(a.URL), "about:")
+	case "run_code_unsafe":
+		return closesPage.MatchString(a.Code)
+	}
+	return false
+}
+
 // OfDisplay is the step an action on an agent's own display takes; program is
 // what open starts.
 func OfDisplay(action, program string) (Step, bool) {

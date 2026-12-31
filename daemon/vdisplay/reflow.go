@@ -8,6 +8,7 @@ import (
 	"image"
 	"log/slog"
 	"math"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
 )
@@ -79,6 +80,52 @@ func viewRect(monitor, reflowed image.Rectangle) image.Rectangle {
 	return monitor
 }
 
+// shownLocked is what a view of the display shows: the page alone, laid out for
+// a view or where it is in its window, without the browser's tabs and address;
+// the whole monitor while a program of the agent's own is on it too, or while
+// nobody can say where the page is.
+func (w *workerDisplay) shownLocked() image.Rectangle {
+	if w.reflowed.Empty() && w.windows > 0 && w.liveApps() == 0 && !w.plain.Empty() {
+		return w.plain
+	}
+	return viewRect(w.rect, w.reflowed)
+}
+
+// findPage asks the browser where the page is in a window laid out for nobody.
+func (s *Service) findPage(w *workerDisplay) {
+	s.mu.Lock()
+	finder, ok := s.reflower.(PageFinder)
+	s.mu.Unlock()
+	w.mu.Lock()
+	ok = ok && w.windows > 0 && w.reflowed.Empty() && w.reflowBottom == 0 && time.Since(w.plainAt) > plainFor
+	if ok {
+		w.plainAt = time.Now()
+	}
+	w.mu.Unlock()
+	if !ok {
+		return
+	}
+	page, err := finder.Page(w.worker)
+	if err != nil {
+		logger.Debug("the browser doesn't say where the page is", slog.String("worker", w.worker), applog.Err(err))
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.reflowed.Empty() || w.reflowBottom > 0 {
+		return // laid out meanwhile: this was that window, on its way
+	}
+	// Even sides, as the video needs.
+	page = page.Intersect(w.rect)
+	page.Max = page.Min.Add(image.Pt(page.Dx()&^1, page.Dy()&^1))
+	if err != nil || page.Dx() < w.rect.Dx()/2 || page.Dy() < w.rect.Dy()/2 {
+		page = image.Rectangle{}
+	}
+	w.plain = page
+}
+
+// plainFor is how long the page's place in its window is taken as known.
+const plainFor = 2 * time.Second
+
 // reflow lays the display out for a person's view of width x height points
 // (reflowSize) and says what the views show now.
 func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflow {
@@ -94,6 +141,10 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 	pw, ph, zoom, ok := reflowSize(width, height, dpr)
 	if r == nil || !browser || !ok {
 		return Reflow{}
+	}
+	if !s.pinAside(w, true) {
+		state, _ := s.layoutPin(w)
+		return state
 	}
 	s.starting.Lock()
 	w.mu.Lock()
@@ -134,13 +185,103 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 // unless its agent pinned its page: then the window keeps that page.
 func (s *Service) endReflow(w *workerDisplay) {
 	w.mu.Lock()
-	pinned := w.pin != (image.Point{})
+	pinned, aside := w.pin != (image.Point{}), w.aside
 	if pinned {
 		w.fitter = 0
 	}
 	w.mu.Unlock()
-	if !pinned {
+	switch {
+	case !pinned:
 		s.putBack(w, true)
+	case aside:
+		s.pinAside(w, false)
+		s.layoutPin(w)
+	}
+}
+
+// pinHolds says whether the size an agent pinned its page to is what the
+// views show. It is for the agent's own work: once its turn ended, and for the
+// last picture of a page that goes, the page is the person's to read, in their
+// view's shape.
+func (s *Service) pinHolds(w *workerDisplay) bool {
+	s.mu.Lock()
+	_, can := s.reflower.(PinSetter)
+	resting := s.resting
+	s.mu.Unlock()
+	w.mu.Lock()
+	parting := w.parting
+	can = can && !w.asideRefused
+	w.mu.Unlock()
+	return !can || !(parting || (resting != nil && resting(w.worker)))
+}
+
+// pinAside has the browser set the page size the agent pinned aside, or put it
+// back; false when it cannot (an older extension), and the pinned size stands.
+func (s *Service) pinAside(w *workerDisplay, aside bool) bool {
+	w.mu.Lock()
+	change := w.pin != (image.Point{}) && w.aside != aside
+	if change {
+		w.aside = aside
+		w.pinned = image.Point{}
+	}
+	w.mu.Unlock()
+	s.mu.Lock()
+	setter, ok := s.reflower.(PinSetter)
+	s.mu.Unlock()
+	if !change || !ok {
+		return true
+	}
+	err := setter.PinAside(w.worker, aside)
+	if err == nil {
+		return true
+	}
+	logger.Warn("couldn't set an agent's page size aside", slog.String("worker", w.worker), slog.Bool("aside", aside), applog.Err(err))
+	if aside {
+		w.mu.Lock()
+		w.aside, w.asideRefused = false, true
+		w.mu.Unlock()
+	}
+	return !aside
+}
+
+// Rested lays a Worker's window out again for the view that is open on it, once
+// the Worker's turn ended: a size it pinned for its work gives way to the view.
+func (s *Service) Rested(worker string) {
+	s.repin(worker, false)
+}
+
+// repin has the window follow who the pinned size is for now: works, the agent's
+// again as it goes on, or the open view's once it is done.
+func (s *Service) repin(worker string, works bool) {
+	s.mu.Lock()
+	w := s.displays[worker]
+	s.mu.Unlock()
+	if w == nil {
+		return
+	}
+	due := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.pin != (image.Point{}) && w.aside == works && w.fitter != 0 && !w.parting
+	}
+	if !due() || s.pinHolds(w) != works {
+		return
+	}
+	w.fitMu.Lock()
+	defer w.fitMu.Unlock()
+	if !due() {
+		return
+	}
+	if works {
+		s.pinAside(w, false)
+		s.layoutPin(w)
+		return
+	}
+	w.mu.Lock()
+	next, id := w.newestFitLocked()
+	w.mu.Unlock()
+	if id != 0 {
+		s.reflow(w, next.width, next.height, next.dpr)
 	}
 }
 
@@ -154,6 +295,7 @@ func (s *Service) putBack(w *workerDisplay, tell bool) {
 	w.reflowBottom = 0
 	w.fitter = 0
 	w.pinned = image.Point{}
+	w.plain, w.plainAt = image.Rectangle{}, time.Time{}
 	if was && tell {
 		w.relaid = true
 	}
@@ -207,6 +349,7 @@ func (s *Service) Pin(worker string, width, height int) error {
 	w.mu.Lock()
 	was := w.pin
 	w.pin = size
+	w.aside = false
 	w.mu.Unlock()
 	if size != (image.Point{}) {
 		s.layoutPin(w)
@@ -238,8 +381,9 @@ func (s *Service) layoutPin(w *workerDisplay) (state Reflow, pinned bool) {
 	w.mu.Lock()
 	pin, laid := w.pin, w.pinned
 	now := Reflow{On: !w.reflowed.Empty(), Host: w.reflowHost}
+	viewed := w.fitter != 0
 	w.mu.Unlock()
-	if pin == (image.Point{}) {
+	if pin == (image.Point{}) || (viewed && !s.pinHolds(w)) {
 		return Reflow{}, false
 	}
 	if laid == pin && now.On {

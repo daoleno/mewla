@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -94,6 +95,22 @@ func TestDisplayPictureForTheChat(t *testing.T) {
 	} {
 		if code := get(path, true, nil); code != want {
 			t.Errorf("%s answered %d, want %d", path, code, want)
+		}
+	}
+	// The phone says its shape once; the computer keeps it for pages nobody watches.
+	for body, want := range map[string]int{
+		`{"action":"view","fit":"412x800@2.6"}`: http.StatusOK,
+		`{"action":"view","fit":"wide"}`:        http.StatusBadRequest,
+	} {
+		req, _ := http.NewRequest("POST", h.URL+"/display", strings.NewReader(body))
+		req.Header.Set("Authorization", calendarAuthHeader(priv, a.DaemonID(), device, "mewla-display"))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s answered %d, want %d", body, resp.StatusCode, want)
 		}
 	}
 	// The list says what the agent does and whose screens have pictures.

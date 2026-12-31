@@ -22,8 +22,9 @@ type Capability struct {
 // Request is what the app and the Workers' tools ask of the manager.
 type Request struct {
 	// Action is "settings" (the app), or "begin" and "end" around one browser
-	// tool call of a Worker; "leave" leaves its window for the person, and
-	// "kept" asks whether it is to stay open as the Worker's tools go.
+	// tool call of a Worker; "leave" leaves its window for the person, "kept"
+	// asks whether it is to stay open as the Worker's tools go, and "closing"
+	// comes before a call that may end the page it shows.
 	Action string `json:"action"`
 	// What, for "leave", is what the page is in a few words.
 	What string `json:"what,omitempty"`

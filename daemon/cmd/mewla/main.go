@@ -1416,6 +1416,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	screenClosed := windowClosed{forget: browserManager.Forget, record: brainService.RecordWindowClosed, notify: pusher.NotifyWorkerNote, logger: displayLogger}.tell
 	displayService.SetIdleClose(displayIdleClose(), screenClosed)
 	// When every display is taken, one whose Worker's turn ended may be given to another agent.
+	displayService.SetResting(controlHandler.turnOver)
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
 	screenService := screen.NewPlatformService(authManager.StorageDir(), displayService)
 	quietScreen.Store(screenService)
@@ -1466,6 +1467,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 			c := got.Content
 			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
 		})
+		agentWindows.SetPinAside(agentUse.Bridge().PinAside)
+		agentWindows.SetResting(controlHandler.turnOver)
 		browserManager.SetHandOff(agentWindows.HandOff)
 		pin := agentWindows.Pin
 		pinMac.Store(&pin)
@@ -1493,6 +1496,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 		return ""
 	})
+	// A page its agent is done with has its last picture taken for the phone, and is the open view's to lay out.
+	rested := displayService.Rested
+	if agentWindows != nil {
+		rested = agentWindows.Rested
+	}
+	agentStills.SetEnded(controlHandler.turnOver, rested)
 	defer agentStills.Close()
 	srv.SetStills(agentStills)
 	controlHandler.stills = agentStills

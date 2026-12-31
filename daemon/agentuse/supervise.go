@@ -140,6 +140,12 @@ type Handoff interface {
 	Kept() bool
 }
 
+// Closing is a Gate that hears of a call that may end the page the agent's
+// window shows, before it runs: the last moment its picture can be taken.
+type Closing interface {
+	Closing()
+}
+
 type supervisor struct {
 	gate Gate
 	// outMu orders what goes to the agent: the supervisor answers some calls
@@ -249,6 +255,9 @@ func (s *supervisor) relayIn(r io.Reader) {
 					if err := s.gate.Begin(step); err != nil {
 						s.refuse(msg.ID, err.Error())
 						continue
+					}
+					if c, ok := s.gate.(Closing); ok && agentstep.Closes(msg.Params.Name, msg.Params.Arguments) {
+						c.Closing()
 					}
 					s.mu.Lock()
 					s.gated[string(msg.ID)] = true

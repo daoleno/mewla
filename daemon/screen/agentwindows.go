@@ -52,6 +52,9 @@ type AgentWindows struct {
 	// takes content (global points), zoomed by zoom; zoom 0 puts it back.
 	// It answers where the page is and its host.
 	reflow func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error)
+	// pinAside sets a pinned page size aside (SetPinAside); resting says whose turn is over (SetResting).
+	pinAside func(key string, on bool) error
+	resting  func(worker string) bool
 	// viewing keeps the display on for one view until ctx ends, except while
 	// the computer is locked, and tells obs the lock (Service.holdWhileViewing).
 	viewing func(ctx context.Context, obs *Observer)
@@ -342,8 +345,14 @@ type windowOwner struct {
 	settle vdisplay.Settle
 	// pin is the page size the agent pinned the page of its window pinKey to
 	// (Pin), zero when it did not: a view lays the window out for that page.
-	pin    image.Point
-	pinKey string
+	pin image.Point
+	// aside: that size gave way to the person's view (pinHolds); asideRefused:
+	// the extension is too old for that. parting: a view takes the page's last
+	// picture (Viewer.Parting).
+	aside        bool
+	asideRefused bool
+	parting      bool
+	pinKey       string
 }
 
 // A window laid out for a person's view on a Mac's agent display: the display
@@ -479,6 +488,89 @@ func (a *AgentWindows) SetPageInput(send func(key string, in PageInput) error) {
 	a.mu.Unlock()
 }
 
+// SetPinAside gives the way to the extension that sets the page size an agent
+// pinned in a window aside, or puts it back.
+func (a *AgentWindows) SetPinAside(aside func(key string, on bool) error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pinAside = aside
+}
+
+// SetResting tells whose turn is over: the page is the person's to read then,
+// in their view's shape, whatever size its agent pinned it to.
+func (a *AgentWindows) SetResting(resting func(worker string) bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.resting = resting
+}
+
+// Rested lays a Worker's window out again for the view that is open on it, once
+// the Worker's turn ended: a size it pinned for its work gives way to the view.
+func (a *AgentWindows) Rested(worker string) { a.repin(worker, false) }
+
+// repin has the window follow who the pinned size is for now: works, the
+// agent's again as it goes on, or the open view's once it is done.
+func (a *AgentWindows) repin(worker string, works bool) {
+	a.mu.Lock()
+	owner := a.owners[worker]
+	a.mu.Unlock()
+	if owner == nil {
+		return
+	}
+	due := func() (viewShape, bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		next, ok := viewShape{}, false
+		for _, s := range owner.asked {
+			if s.seq > next.seq {
+				next, ok = s, true
+			}
+		}
+		return next, ok && !owner.front && !owner.parting && owner.pin != (image.Point{}) && owner.aside == works
+	}
+	if _, ok := due(); !ok || a.pinHolds(worker, owner) != works {
+		return
+	}
+	owner.fitMu.Lock()
+	defer owner.fitMu.Unlock()
+	if next, ok := due(); ok {
+		a.fitWindow(worker, owner, image.Rectangle{}, next.width, next.height, next.dpr)
+	}
+}
+
+// pinHolds says whether the size an agent pinned its page to is what the views
+// show: while it works, and whenever nothing can set that size aside.
+func (a *AgentWindows) pinHolds(worker string, owner *windowOwner) bool {
+	a.mu.Lock()
+	can, parting, resting := a.pinAside != nil && !owner.asideRefused, owner.parting, a.resting
+	a.mu.Unlock()
+	return !can || !(parting || (resting != nil && resting(worker)))
+}
+
+// putPinAside sets the size pinned in window key aside, or puts it back; false
+// when the extension cannot, and the size stands.
+func (a *AgentWindows) putPinAside(owner *windowOwner, key string, on bool) bool {
+	a.mu.Lock()
+	send := a.pinAside
+	change := owner.aside != on
+	owner.aside = on
+	a.mu.Unlock()
+	if !change || send == nil {
+		return true
+	}
+	err := send(key, on)
+	if err == nil {
+		return true
+	}
+	logger.Warn("couldn't set an agent's page size aside", slog.Bool("aside", on), applog.Err(err))
+	if on {
+		a.mu.Lock()
+		owner.aside, owner.asideRefused = false, true
+		a.mu.Unlock()
+	}
+	return !on
+}
+
 // SetReflow is how a window is laid out for the person's phone while they
 // hold it, and put back: the bridge asks the extension.
 func (a *AgentWindows) SetReflow(reflow func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error)) {
@@ -570,7 +662,14 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		pin = owner.pin
 	}
 	laid := owner.fit
+	parting := owner.parting
 	a.mu.Unlock()
+	if parting && ((previous != "" && previous != worker) || len(a.othersOf(worker)) > 0) {
+		return vdisplay.Reflow{} // the display has one shape: another agent's windows, and who looks at them, come first
+	}
+	if pin != (image.Point{}) && key != "" && a.putPinAside(owner, key, !a.pinHolds(worker, owner)) && !a.pinHolds(worker, owner) {
+		pin = image.Point{}
+	}
 	page, size, ok := macShape(width, height)
 	if pin != (image.Point{}) {
 		// The agent pinned its page: the window is laid out for that page whatever the view's shape, which only
@@ -703,6 +802,7 @@ func (a *AgentWindows) unfitWindow(owner *windowOwner) {
 	fit := owner.fit
 	owner.fit = windowFit{}
 	owner.fitter = 0
+	aside := owner.aside
 	// A pinned page keeps its size wherever its window is: nothing for the agent to hear.
 	if fit.key != "" && !fit.front && fit.page.Empty() {
 		owner.relaid = true
@@ -727,6 +827,9 @@ func (a *AgentWindows) unfitWindow(owner *windowOwner) {
 	}
 	if fit.key == "" {
 		return
+	}
+	if aside && open {
+		a.putPinAside(owner, fit.key, false)
 	}
 	if reflow != nil && open {
 		if _, _, err := reflow(fit.key, image.Rectangle{}, 0); err != nil {
@@ -767,6 +870,7 @@ func (a *AgentWindows) Pin(key string, width, height int) error {
 	a.mu.Lock()
 	changed := owner.pin != size || (size != (image.Point{}) && owner.pinKey != key)
 	owner.pin, owner.pinKey = size, key
+	owner.aside = false
 	if size == (image.Point{}) {
 		owner.pinKey = ""
 	}
@@ -1015,6 +1119,10 @@ func (a *AgentWindows) Begin(worker string) error {
 	owner := a.owners[worker]
 	if owner == nil {
 		return nil
+	}
+	if owner.aside {
+		// It goes on with its work: the size it pinned is its page's again.
+		defer func() { go a.repin(worker, true) }()
 	}
 	owner.acting++
 	owner.used = a.now()
@@ -1318,6 +1426,7 @@ func (a *AgentWindows) view(worker string, glance bool) (*vdisplay.Viewer, error
 	}
 	var once sync.Once
 	away := false // guarded by a.mu
+	var parted func()
 	closeView := func() {
 		once.Do(func() {
 			cancel()
@@ -1346,6 +1455,9 @@ func (a *AgentWindows) view(worker string, glance bool) (*vdisplay.Viewer, error
 			delete(owner.fits, track)
 			a.mu.Unlock()
 			let()
+			if parted != nil {
+				parted()
+			}
 		})
 	}
 	observe := func(in vdisplay.Input) {
@@ -1416,6 +1528,17 @@ func (a *AgentWindows) view(worker string, glance bool) (*vdisplay.Viewer, error
 			owner.asked[track] = viewShape{width: width, height: height, dpr: dpr, seq: owner.nextFit}
 			a.mu.Unlock()
 			return a.fitWindow(worker, owner, bounds, width, height, dpr)
+		},
+		Parting: func() {
+			a.mu.Lock()
+			owner.parting = true
+			relaid, seen := owner.relaid, owner.seen
+			a.mu.Unlock()
+			parted = func() {
+				a.mu.Lock()
+				owner.parting, owner.relaid, owner.seen = false, relaid, seen
+				a.mu.Unlock()
+			}
 		},
 		Notify: func(hear func(vdisplay.Reflow)) {
 			a.mu.Lock()

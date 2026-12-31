@@ -21,7 +21,7 @@ import {
   withoutCarded,
   type ScreenSource,
 } from "../../core/screen/float";
-import { haltDisplay, listDisplays, SCREEN_TOO_OLD, screenRequest, ScreenRequestError, type ScreenAgent } from "../../core/screen/screen";
+import { haltDisplay, listDisplays, SCREEN_TOO_OLD, tellPhoneView, screenRequest, ScreenRequestError, type ScreenAgent } from "../../core/screen/screen";
 import { floatedScreenAgents } from "../../core/screen/screenPageModel";
 import { mayUseScreen } from "../../core/sessions/workerStatusPresentation";
 import type { StoredServer } from "../../core/storedServerContract";
@@ -32,6 +32,7 @@ import { PhoneLiveView } from "../phone/contract";
 import { phoneAvailable, phoneControl, phoneStatus } from "../phone/state";
 import { current, workers } from "../session";
 import { ScreenFloat, type FloatMenuItem } from "./ScreenFloat";
+import { phoneViewShape } from "../screenview/room";
 import { agentDisplays, forgetDisplays, heardDisplays, picturesGiven } from "./agentDisplays";
 
 /** How often the current computer is asked which agents use a screen, while one might. */
@@ -107,6 +108,8 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   // Asks while something could be using a screen and the app is in front: often while an agent runs, now and then while
   // a display it left is open, and once otherwise (coming to the front, a new computer), so a page left for the person
   // shows on its Work card. Never asks an endpoint the computer has said it lacks.
+  /** The computer that heard this phone's view, and the view it heard. */
+  let toldView = "";
   effect(() => {
     const server = current();
     const active = inFront();
@@ -146,6 +149,11 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
       ]);
       if (stopped || current()?.id !== server.id) return;
       if (shownNow) heardDisplays(shownNow);
+      const fit = shownNow?.pictures ? untracked(phoneViewShape) : undefined;
+      if (fit && toldView !== `${server.id}|${fit}`) {
+        toldView = `${server.id}|${fit}`;
+        void tellPhoneView(server, fit).catch(() => {}); // an older computer takes no such word
+      }
       if (status) mac.set(floatedScreenAgents(status));
     };
     const wake = `${server.id}:${enabled}:${tick()}`;

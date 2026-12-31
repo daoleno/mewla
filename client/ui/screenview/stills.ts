@@ -44,7 +44,8 @@ export function createTurns() {
 
 /**
  * An agent's screen in pictures, each shown before the next is asked for, until the returned function is called: the
- * live one as it moves (`before` undefined; `fit` lays its page out for this view), or the last kept one before a time.
+ * live one as it moves (`fit` lays its page out for this phone), or the last kept one, before a time if any (`fit`: this
+ * phone wants the one laid out for it).
  */
 export function followStills(server: StoredServer, worker: string, which: { live: boolean; before?: number; fit?: () => string | undefined }, show: (still: Still) => Promise<void>): () => void {
   let stopped = false;
@@ -59,7 +60,7 @@ export function followStills(server: StoredServer, worker: string, which: { live
     while (!stopped) {
       const started = Date.now();
       try {
-        const got = await requestStill(server, worker, which.live ? { after, fit: which.fit?.() } : { before: which.before });
+        const got = await requestStill(server, worker, which.live ? { after, fit: which.fit?.() } : { live: false, before: which.before, fit: which.fit?.() });
         if (stopped) return;
         failures = 0;
         if (got && got !== "same") {

@@ -56,6 +56,9 @@ func (s *Server) SetStills(book *stills.Book) { s.stills = book }
 // stillWait is how long a request for the next live picture waits for one.
 const stillWait = 10 * time.Second
 
+// layWait is how long the first live picture waits for its page to be laid out for the phone.
+const layWait = 2 * time.Second
+
 // handleDisplayPicture answers one small picture of a Worker's screen, as the
 // card in a chat shows it (GET worker=): the next live one after the one
 // numbered after, waiting a while for it, else the last one kept; or, with
@@ -91,10 +94,27 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 	}
 	var still stills.Still
 	err := stills.ErrNone
-	if before == 0 {
+	// live=0 asks for the last kept one alone.
+	shape, fits := stillShape(q.Get("fit"))
+	if fits {
+		s.stills.Phone(shape)
+	}
+	if before == 0 && q.Get("live") != "0" {
 		// fit: the phone that asks shows it in a chat, and this is its full view's shape ("390x760@3").
-		if shape, ok := stillShape(q.Get("fit")); ok {
-			go s.stills.Lay(worker, shape)
+		if fits {
+			laid := make(chan struct{})
+			go func() {
+				defer close(laid)
+				s.stills.Lay(worker, shape)
+			}()
+			// The first picture is of the page as it is laid out for the phone, not of one a desktop wide.
+			if after == 0 {
+				select {
+				case <-laid:
+				case <-r.Context().Done():
+				case <-time.After(layWait):
+				}
+			}
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), stillWait)
 		defer cancel()
@@ -109,7 +129,7 @@ func (s *Server) handleDisplayPicture(w http.ResponseWriter, r *http.Request) {
 		if before > 0 {
 			until = time.UnixMilli(before)
 		}
-		if still, err = s.stills.Before(worker, until); err != nil {
+		if still, err = s.stills.Before(worker, until, fits && shape.OfPhone()); err != nil {
 			http.Error(w, "No picture", http.StatusNotFound)
 			return
 		}
@@ -217,6 +237,10 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 			for i := range list {
 				list[i].Step = s.stills.Step(list[i].ID)
 				list[i].Work = s.stills.Work(list[i].ID)
+				if list[i].Browser > 0 && list[i].Apps == 0 {
+					s.stills.Look(list[i].ID)
+					list[i].Blank = s.stills.Blank(list[i].ID)
+				}
 			}
 			kept = s.stills.Kept()
 		}
@@ -247,10 +271,18 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Action string `json:"action"`
 			Worker string `json:"worker"`
+			Fit    string `json:"fit"`
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
-		if dec.Decode(&q) != nil || !validDisplayAction(q.Action) || q.Worker == "" {
+		bad := dec.Decode(&q) != nil
+		// view: the phone says its full view's shape ("390x760@3"), for the last pictures of pages nobody watches.
+		if shape, ok := stillShape(q.Fit); !bad && q.Action == "view" && ok && s.stills != nil {
+			s.stills.Phone(shape)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+			return
+		}
+		if bad || !validDisplayAction(q.Action) || q.Worker == "" {
 			http.Error(w, "Invalid display request", http.StatusBadRequest)
 			return
 		}
@@ -386,6 +418,9 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 				case <-ctx.Done():
 					return
 				case f := <-fits:
+					if s.stills != nil {
+						s.stills.Phone(stills.Shape{Width: int(f[0]), Height: int(f[1]), DPR: f[2]})
+					}
 					state := view.Fit(int(f[0]), int(f[1]), f[2])
 					sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
 				}

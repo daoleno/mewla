@@ -215,7 +215,7 @@ func TestAPictureIsKeptAfterToolCallsAndSurvivesARestart(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	again := New(dir, screens)
-	still, err := again.Before("mh-1", time.Time{})
+	still, err := again.Before("mh-1", time.Time{}, false)
 	if err != nil || still.Width != 720 || len(still.WebP) == 0 {
 		t.Fatalf("after a restart: %dx%d %v", still.Width, still.Height, err)
 	}
@@ -225,7 +225,7 @@ func TestAPictureIsKeptAfterToolCallsAndSurvivesARestart(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dir, "mh-1")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("the directory is %v %v", info.Mode(), err)
 	}
-	if _, err := again.Before("mh-1", still.At); !errors.Is(err, ErrNone) {
+	if _, err := again.Before("mh-1", still.At, false); !errors.Is(err, ErrNone) {
 		t.Fatalf("before the first picture: %v", err)
 	}
 }
@@ -293,7 +293,7 @@ func TestAWorkersNameIsNeverAPath(t *testing.T) {
 	b := New(t.TempDir(), newFakeScreens())
 	for _, name := range []string{"", "..", "../x", "a/b", `a\b`, ".hidden"} {
 		b.Ended(name)
-		if _, err := b.Before(name, time.Time{}); !errors.Is(err, ErrNone) || len(b.due) != 0 {
+		if _, err := b.Before(name, time.Time{}, true); !errors.Is(err, ErrNone) || len(b.due) != 0 {
 			t.Fatalf("%q was taken", name)
 		}
 	}

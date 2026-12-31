@@ -18,7 +18,7 @@ import (
 // to a browser whose navigator.webdriver is true.
 func TestChromeArgvKeepsThePipeWithoutMarkingPagesAutomated(t *testing.T) {
 	argv := chromeArgv("/opt/google/chrome/chrome", "/p/profile", storeBasic)
-	for _, want := range []string{"--remote-debugging-pipe", "--disable-blink-features=AutomationControlled", "--user-data-dir=/p/profile", "--password-store=basic", "--disable-features=OutdatedBuildDetector,Translate"} {
+	for _, want := range []string{"--remote-debugging-pipe", "--disable-blink-features=AutomationControlled", "--user-data-dir=/p/profile", "--password-store=basic", "--disable-features=OutdatedBuildDetector"} {
 		if !slices.Contains(argv, want) {
 			t.Errorf("argv lacks %s: %v", want, argv)
 		}

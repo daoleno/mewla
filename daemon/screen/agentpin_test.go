@@ -159,6 +159,62 @@ func TestAPinnedPageIsWhatAMacViewShows(t *testing.T) {
 	}
 }
 
+// 12-31: the size an agent pins is for its work. Once its turn is over the page takes the view's shape, as on Linux, and
+// the agent's size is back as the view goes; a last picture is never taken over another agent's windows.
+func TestAPinnedMacPageGivesWayOnceItsAgentIsDone(t *testing.T) {
+	a, inner, _ := newTestWindows(t)
+	bounds := testAgentDisplay
+	var shapes []image.Point
+	var mu sync.Mutex
+	a.Opened("c1-1", "mh-test", testCell)
+	around := image.Rect(1512, 30, 2292, 1617)
+	a.viewer = pinViewer{shapingViewer: shapingViewer{aroundViewer: aroundViewer{fakeWindowViewer: inner}, mu: &mu, bounds: &bounds, shapes: &shapes}, around: &around}
+	var width int
+	a.SetReflow(func(key string, to image.Rectangle, zoom float64) (image.Rectangle, string, error) {
+		if zoom == 0 {
+			return image.Rectangle{}, "", nil
+		}
+		width = to.Dx()
+		return image.Rect(to.Min.X, 117, to.Max.X, 117+to.Dy()), "app.example.com", nil
+	})
+	var aside []bool
+	a.SetPinAside(func(key string, on bool) error { aside = append(aside, on); return nil })
+	done := false
+	a.SetResting(func(string) bool { return done })
+	if err := a.Pin("c1-1", 1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	view, err := a.View("mh-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Fit(390, 750, 3); width != 1280 || len(aside) != 0 {
+		t.Fatalf("while the agent works its page is %d wide, set aside %v", width, aside)
+	}
+	done = true
+	a.Rested("mh-test")
+	phone, _, _ := macShape(390, 750)
+	if width != phone.X || len(aside) != 1 || !aside[0] {
+		t.Fatalf("done, its page is %d wide (a phone's is %d), set aside %v", width, phone.X, aside)
+	}
+	view.Close()
+	if len(aside) != 2 || aside[1] {
+		t.Fatalf("after the view the size was not put back: %v", aside)
+	}
+
+	a.Opened("c2-1", "mh-other", testCell)
+	parting, err := a.View("mh-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parting.Close()
+	parting.Parting()
+	n := len(shapes)
+	if got := parting.Fit(390, 750, 3); got.On || len(shapes) != n {
+		t.Fatalf("a last picture moved another agent's window: %+v", got)
+	}
+}
+
 // pinViewer is a shaping agent display whose window around the page is where the test says.
 type pinViewer struct {
 	shapingViewer

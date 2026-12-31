@@ -165,6 +165,8 @@ export interface AgentDisplay {
   step?: ScreenStep;
   /** The Work its agent does. */
   work?: string;
+  /** Its page has nothing on it (about:blank, once the agent closed its last page): the last picture says more. */
+  blank?: boolean;
 }
 
 export interface DisplayList {
@@ -200,6 +202,11 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
     pictures: result.pictures === true,
     kept: parseKept(result.kept),
   };
+}
+
+/** Tells the computer this phone's full view ("390x760@3"): the last picture of a page nobody watches is taken for it. */
+export async function tellPhoneView(server: StoredServer, fit: string): Promise<void> {
+  await displayRequest(server, { action: "view", fit });
 }
 
 /** Brings the agent's window onto the computer's own screen, in front, for a person at that computer. */

@@ -69,6 +69,8 @@ type hostMessage struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// Front: a reflow that brings the window onto the person's own screen, in front (Bridge.Front).
 	Front bool `json:"front,omitempty"`
+	// Aside, in an aside message, sets the page size the agent pinned aside, or puts it back.
+	Aside bool `json:"aside,omitempty"`
 	// Act, X and Y, in a pointer message, are what the agent's mouse did and
 	// where, as parts of the page's width and height.
 	Act string  `json:"act,omitempty"`
