@@ -163,6 +163,14 @@ const hostOf = url => {
   try { return new URL(url).host; } catch { return ''; }
 };
 
+/** The page's area of a window, in the screen's pixels. */
+const contentOf = (window, page) => ({
+  left: window.left + (window.width - (page.width ?? window.width)),
+  top: window.top + (window.height - (page.height ?? window.height)),
+  width: page.width ?? window.width,
+  height: page.height ?? window.height,
+});
+
 const options_bounds = bounds => ({
   left: Math.round(bounds.left),
   top: Math.round(bounds.top),
@@ -187,6 +195,8 @@ class AgentWindow {
     // daemon took it); pins are asked one at a time.
     this.pins = new Map();
     this.pinned = undefined;
+    // That size gave way to the person's view for now (setAside).
+    this.aside = false;
     // The daemon lays this window out for its agent's pinned page (connect or rejoin with pins: true).
     this.laysOut = false;
     this._pinning = Promise.resolve();
@@ -319,13 +329,32 @@ class AgentWindow {
         frontWindowIds.add(this.windowId);
         await chrome.windows.update(this.windowId, { focused: true }).catch(() => {});
       }
-      const content = {
-        left: placed.left + (placed.width - (page.width ?? placed.width)),
-        top: placed.top + (placed.height - (page.height ?? placed.height)),
-        width: page.width ?? placed.width,
-        height: page.height ?? placed.height,
-      };
-      tell({ type: 'reflowed', id: this.id, req, bounds: content, host: hostOf(page.url) });
+      tell({ type: 'reflowed', id: this.id, req, bounds: contentOf(placed, page), host: hostOf(page.url) });
+    } catch (error) {
+      tell({ type: 'reflowed', id: this.id, req, message: String(error?.message || error) });
+    }
+  }
+
+  /** Where the window's page is, in the screen's pixels, laid out for nobody: below the tabs and the address. */
+  async where({ req } = {}) {
+    try {
+      const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true });
+      const placed = await chrome.windows.get(this.windowId);
+      if (!tab || this.minimize)
+        throw new Error('the agent window shows no page');
+      const page = await chrome.tabs.get(tab.id);
+      tell({ type: 'reflowed', id: this.id, req, host: hostOf(page.url), bounds: contentOf(placed, page) });
+    } catch (error) {
+      tell({ type: 'reflowed', id: this.id, req, message: String(error?.message || error) });
+    }
+  }
+
+  /** The page size the agent pinned gives way to the person's view, or comes back (the daemon says when). */
+  async setAside({ req, aside } = {}) {
+    try {
+      this.aside = !!aside;
+      await this.connection?.setAside(this.aside);
+      tell({ type: 'reflowed', id: this.id, req });
     } catch (error) {
       tell({ type: 'reflowed', id: this.id, req, message: String(error?.message || error) });
     }
@@ -343,6 +372,11 @@ class AgentWindow {
       if (tabId === undefined)
         return await this._pinActive();
       const before = this.pins.get(tabId);
+      if (size && this.aside) {
+        // It works on: the size it asks for is asked of the daemon again, whatever it was before.
+        this.aside = false;
+        this.pinned = undefined;
+      }
       if (size) {
         this.pins.set(tabId, size);
         const tab = await chrome.tabs.get(tabId).catch(() => undefined);
@@ -654,7 +688,7 @@ class AgentWindow {
     if (method === 'Input.dispatchMouseEvent') {
       // What lies above and beside the page in the window: its tabs, toolbar and any infobar. A page its agent pinned
       // to a size (this.pinned) measures that size, not its window's, so the window and the tab say it then.
-      const offset = this.pinned ? await this._chromeOffset(tab) : await send('Runtime.evaluate', {
+      const offset = this.pinned && !this.aside ? await this._chromeOffset(tab) : await send('Runtime.evaluate', {
         expression: '[window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]',
         returnByValue: true,
       }).catch(() => undefined);
@@ -793,6 +827,15 @@ async function onHostMessage(message) {
         tell({ type: 'reflowed', id: message.id, req: message.req, message: 'the agent window is gone' });
       return;
     }
+    case 'where':
+    case 'aside': {
+      const session = sessions.get(message.id);
+      if (session)
+        await (message.type === 'where' ? session.where(message) : session.setAside(message));
+      else
+        tell({ type: 'reflowed', id: message.id, req: message.req, message: 'the agent window is gone' });
+      return;
+    }
     case 'ping':
       tell({ type: 'pong', sessions: [...sessions.keys()], version: chrome.runtime.getManifest().version });
       return;
@@ -849,6 +892,10 @@ function connectHost() {
     // out for the page its agent pinned keeps it (the next daemon takes it from the hello).
     const wasAway = away;
     away = true;
+    for (const session of sessions.values()) {
+      if (session.aside)
+        void session.setAside({ aside: false });
+    }
     for (const session of sessions.values())
       session.restored = session.pinned ? Promise.resolve() : session._restore().catch(() => {});
     if (agentBrowser || displayKept) {

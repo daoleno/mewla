@@ -1,10 +1,10 @@
-import { cleanup, computed, createAnimatedValue, effect, Image, PanResponder, platform, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, Image, PanResponder, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { CAPSULE } from "../../core/shell/capsule";
 import { backMark } from "../../core/tray/model";
 import { motion } from "../../core/motion/tokens";
-import { screenActs, siteName, stepWords, type Still } from "../../core/screen/still";
+import { screenActs, siteName, standsAsPage, stepWords, type Still } from "../../core/screen/still";
 import { mayUseScreen } from "../../core/sessions/workerStatusPresentation";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
@@ -24,7 +24,7 @@ import { leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, paneWidth, wide } fr
 import { CapsuleBack, PageHeader, PageStack } from "../shell/NavPage";
 import { tray } from "../tray/state";
 import { agentView, agentViewUp, type AgentViewRequest } from "./open";
-import { phoneViewTop } from "./room";
+import { phoneViewShape, phoneViewTop } from "./room";
 import { createTurns, followStills } from "./stills";
 
 /** From this width the still is shown whole rather than across: a phone's page across a desktop would be a poster. */
@@ -52,8 +52,12 @@ function AgentView(props: { request: AgentViewRequest }) {
   const { worker, title, still, from } = props.request;
   const server = untracked(current)?.id;
   const stage = createStage({ server: current, active: () => props.request.live, focus: worker, over: true });
-  // The agent finished while the person looked on: its last picture stays, as its card's does.
-  const over = computed(() => props.request.live && !stage.issue() && stage.displays() !== null && !stage.current());
+  // The page went while the person looked on (its window, or the agent's last page in it): its last picture stays.
+  const emptied = () => {
+    const id = stage.current()?.id;
+    return Boolean(id && displayOfWorker(stage.displays() ?? [], id)?.blank) && !mayUseScreen(workers().find((w) => w.id === id));
+  };
+  const over = computed(() => props.request.live && !stage.issue() && stage.displays() !== null && (!stage.current() || emptied()));
   const live = () => props.request.live && !over();
   /** The picture under the live one: the card's as it was pressed, the last kept one once the agent is done. */
   const last = signal<Still | null>(still);
@@ -64,8 +68,15 @@ function AgentView(props: { request: AgentViewRequest }) {
   });
   effect(() => {
     const at = current();
-    if (at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false }, async (kept) => last.set(kept)));
+    if (at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false, fit: phoneViewShape }, async (kept) => last.set(kept)));
   });
+  // Opened from its line, with no picture in hand: the page as it was last, if it stands as a page here, until it is live.
+  if (props.request.live && !still) {
+    const at = untracked(current);
+    if (at) cleanup(followStills(at, worker, { live: false, fit: phoneViewShape }, async (kept) => {
+      if (!untracked(ready) && !untracked(last) && standsAsPage(kept, untracked(() => ({ width: room(), height: windowSize().height - top() })))) last.set(kept);
+    }));
+  }
   // 0: the card's picture in the chat; 1: the whole view.
   const open = createAnimatedValue(0);
   const pull = createAnimatedValue(0);
@@ -82,6 +93,8 @@ function AgentView(props: { request: AgentViewRequest }) {
     return room() < WIDE || !shown ? room() : Math.min(room(), (windowSize().height - top()) * (shown.width / shown.height));
   };
   const side = () => (room() - width()) / 2;
+  /** The last picture is of a page in another shape than this view (a desktop's on a phone): it is shown as a picture. */
+  const framed = () => !live() && !!last() && !standsAsPage(last()!, { width: room(), height: windowSize().height - top() });
   const home = signal(from);
 
   /** The live picture is there, in this view's shape (or it will not be: what the stage says then is shown). */
@@ -106,12 +119,12 @@ function AgentView(props: { request: AgentViewRequest }) {
   const overdue = signal(false);
   const lateness = props.request.live ? setTimeout(() => overdue.set(true), LATE_MS) : undefined;
   cleanup(() => clearTimeout(lateness));
-  const waits = computed(() => live() && overdue() && !ready());
+  const waits = computed(() => live() && !ready() && (overdue() || !last()));
   const fresh = createTurns();
   effect(() => {
     const at = current();
     if (!waits() || !at || !inFront()) return;
-    return untracked(() => followStills(at, stage.current()?.id ?? worker, { live: true }, fresh.show));
+    return untracked(() => followStills(at, stage.current()?.id ?? worker, { live: true, fit: phoneViewShape }, fresh.show));
   });
   cleanup(fresh.end);
 
@@ -183,13 +196,13 @@ function AgentView(props: { request: AgentViewRequest }) {
         </View>
       </View>
       <View class="absolute bottom-0 overflow-hidden" style={{ left: safeArea().left, width: room(), top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
-        <View class="absolute inset-0 bg-black" style={{ opacity: early, backgroundColor: stage.issue() ? undefined : last()?.edge }} />
+        <View class={`absolute inset-0 ${framed() ? "bg-background" : "bg-black"}`} style={{ opacity: early, backgroundColor: stage.issue() || framed() ? undefined : last()?.edge }} />
         <If when={live() || (over() && !last())}>
           <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() || over() ? 1 : 0 }}>
             <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
           </View>
         </If>
-        <If when={last()}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live() && ready()} zoom={!live()} rest={early} fresh={fresh} onDrawn={() => drawn.set(true)} />}</If>
+        <If when={last()}>{(picture) => <Cover src={picture().src} shape={picture().width / picture().height} width={width} side={side} over={() => live() && ready()} zoom={!live()} framed={framed()} rest={early} fresh={fresh} onDrawn={() => drawn.set(true)} />}</If>
         <If when={waits()}>
           <View testID="agent-view-wait" class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
             <View class="size-11 items-center justify-center rounded-full bg-black/60"><Spinner size={20} tone="onBlackSoft" /></View>
@@ -210,18 +223,24 @@ function onAndroidBack(listener: () => boolean): void {
  * The card's picture, at the view's width and from its top, until the live one is there. Its first part has the card's
  * own shape, so the first frame is the card; what the card cut off comes as it grows. Newer ones (`fresh`) stand over it.
  */
-function Cover(props: { src: string; shape: number; width: () => number; side: () => number; over: () => boolean; zoom: boolean; fresh: ReturnType<typeof createTurns>; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
+function Cover(props: { src: string; shape: number; width: () => number; side: () => number; over: () => boolean; zoom: boolean; framed: boolean; fresh: ReturnType<typeof createTurns>; onDrawn: () => void; rest: ReturnType<ReturnType<typeof createAnimatedValue>["interpolate"]> }) {
   const height = () => props.width() / props.shape;
   const cut = () => Math.min(height(), props.width() / CARD_SHAPE);
   const image = () => <Image src={props.src} fadeDuration={0} onLoad={props.onDrawn} accessibilityElementsHidden style={{ width: props.width(), height: height() }} />;
   const newer = (n: 1 | 2, still: () => Still | null) => (
     <If when={still()}>
-      <Image testID="agent-view-newer" src={still()!.src} fadeDuration={0} onLoad={() => props.fresh.drawn(n)} accessibilityElementsHidden
-        class="absolute left-0 top-0" style={{ width: props.width(), height: (props.width() * still()!.height) / still()!.width, zIndex: props.fresh.top() === n ? 1 : 0 }} />
+      <View class="absolute inset-0 bg-background" style={{ zIndex: props.fresh.top() === n ? 1 : 0, backgroundColor: still()!.edge }}>
+        <Image testID="agent-view-newer" src={still()!.src} fadeDuration={0} onLoad={() => props.fresh.drawn(n)} accessibilityElementsHidden
+          class="absolute left-0 top-0" style={{ width: props.width(), height: (props.width() * still()!.height) / still()!.width }} />
+      </View>
     </If>
   );
   return (
-    <If when={!props.zoom} else={<View class="absolute inset-0"><ZoomImage testID="agent-view-last" src={props.src} name="The last picture" onFail={() => {}} /></View>}>
+    <If when={!props.zoom} else={<View class="absolute inset-0">
+      <If when={props.framed} else={<ZoomImage testID="agent-view-last" src={props.src} name="The last picture" onFail={() => {}} />}>
+        <FramedStill src={props.src} shape={props.shape} />
+      </If>
+    </View>}>
       <View testID="agent-view-still" class="absolute bottom-0 top-0" style={{ left: props.side(), width: props.width(), opacity: props.over() ? 0 : 1, pointerEvents: "none", transitionProperty: "opacity", transitionDuration: motion.dur.base }}>
         <If when={height() > cut() + 1}><View class="absolute left-0 top-0" style={{ opacity: props.rest }}>{image()}</View></If>
         <View class="absolute left-0 top-0 overflow-hidden" style={{ width: props.width(), height: cut() }}>{image()}</View>
@@ -231,6 +250,24 @@ function Cover(props: { src: string; shape: number; width: () => number; side: (
         </View>
       </View>
     </If>
+  );
+}
+
+/** From the edges of the view to a picture in its frame. */
+const FRAME_GAP = 16;
+
+/** A page in another shape than the view is a picture of one: whole, in a frame, on the app's own ground. Two fingers bring it closer. */
+function FramedStill(props: { src: string; shape: number }) {
+  const box = signal({ width: 0, height: 0 });
+  const width = () => Math.max(0, Math.min(box().width - 2 * FRAME_GAP, (box().height - 2 * FRAME_GAP - safeArea().bottom) * props.shape));
+  return (
+    <View class="flex-1" onLayout={({ bounds }) => box.set({ width: bounds.size.width, height: bounds.size.height })}>
+      <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow items-center" contentStyle={{ paddingTop: FRAME_GAP }} maximumZoomScale={4} minimumZoomScale={1} accessibilityLabel="Zoomable image preview">
+        <View testID="agent-view-framed" class="overflow-hidden rounded-(--radius-control) border border-border bg-ph" style={{ width: width(), aspectRatio: props.shape }}>
+          <Image testID="agent-view-last" src={props.src} fadeDuration={0} accessibilityLabel="The last picture" class="h-full w-full" />
+        </View>
+      </Scroll>
+    </View>
   );
 }
 
@@ -259,6 +296,8 @@ function Header(props: { stage: Stage; title: string; live: boolean; waits: () =
   const phone = onPhoneLayout();
   const anchor = createMenuAnchor();
   const held = signal(false);
+  /** Its turn is over: there is nothing to stop. */
+  const ended = (id: string) => ["done", "failed"].includes(workers().find((w) => w.id === id)?.status ?? "");
   const items = (): MenuItem[] => {
     const a = agent();
     if (!props.live || !a) return [];
@@ -267,8 +306,9 @@ function Header(props: { stage: Stage; title: string; live: boolean; waits: () =
       ...(needsSoftKeyboard() ? [{ id: "keyboard", label: "Keyboard", disabled: !stage.live() }] : []),
       ...(stage.live() && canShowFullSize() ? [{ id: "full", label: "Full size" }] : []),
       ...(stage.session()?.phase() === "lost" ? [{ id: "reconnect", label: "Reconnect" }] : []),
-      a.handoff ? { id: "done", label: "Close this page", disabled: stage.busy() }
-        : a.stopped ? { id: "resume", label: "Resume", disabled: stage.busy() } : { id: "stop", label: "Stop", destructive: true, disabled: stage.busy() },
+      ...(a.handoff ? [{ id: "done", label: "Close this page", disabled: stage.busy() }]
+        : a.stopped ? [{ id: "resume", label: "Resume", disabled: stage.busy() }]
+        : ended(a.id) ? [] : [{ id: "stop", label: "Stop", destructive: true, disabled: stage.busy() }]),
     ];
   };
   const menu = async () => {

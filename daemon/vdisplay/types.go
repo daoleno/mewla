@@ -90,6 +90,10 @@ type Info struct {
 	// out for one, or still is after it (AwayKeep). Both for the daemon itself.
 	Viewers int  `json:"-"`
 	Laid    bool `json:"-"`
+	// Blank says the window's page has nothing on it (about:blank, once the agent closed its last page): the last
+	// picture says more than the window does (stills.Book.Blank). Always said:
+	// an app takes its absence for an older Mewla that does not know.
+	Blank bool `json:"blank"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:
@@ -110,6 +114,18 @@ type Reflow struct {
 type Reflower interface {
 	Reflow(worker string, at image.Point, width, height int, zoom float64) (content image.Rectangle, host string, err error)
 	Restore(worker string) error
+}
+
+// PinSetter is a Reflower that can set a page size the agent pinned aside, so
+// the page lays itself out for the person's view, and put it back (off).
+type PinSetter interface {
+	PinAside(worker string, aside bool) error
+}
+
+// PageFinder is a Reflower that can say where the page is in a Worker's window
+// that is laid out for nobody: the views leave the browser's own bars out.
+type PageFinder interface {
+	Page(worker string) (image.Rectangle, error)
 }
 
 // Picture is one picture of a view: rows of 4 bytes a pixel, B G R X (or
@@ -180,6 +196,10 @@ type Viewer struct {
 	// what the view now shows; Notify hears later changes (the page's host,
 	// the window put back).
 	Fit func(width, height int, dpr float64) Reflow
+	// Parting, when set, says this view is of the page as it goes, for its last
+	// picture: a size its agent pinned gives way to the view's, and the agent is
+	// not told of a layout that is put back before it looks. Before Fit.
+	Parting func()
 	// Notify, when set, hears every change of how the display is shown.
 	Notify func(func(Reflow))
 	// Trouble, when set, hears why the person's input cannot reach what the

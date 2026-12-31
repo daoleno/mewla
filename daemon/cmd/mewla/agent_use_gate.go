@@ -48,6 +48,11 @@ func (g controlGate) Begin(step *agentstep.Step) error {
 	return err
 }
 
+// Closing has the daemon take the last picture of the page before the call ends it.
+func (g controlGate) Closing() {
+	_, _ = g.call(browser.Request{Action: "closing"})
+}
+
 func (g controlGate) End() []string {
 	r, _ := g.call(browser.Request{Action: "end"})
 	if r == nil {

@@ -8,7 +8,7 @@ const BASE = "http://127.0.0.1:1";
 const VIEWER = "ws://127.0.0.1:1/display/viewer";
 const WEBP = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAoBCJaQAA3AA/vj0QAA=";
 const json = (body: unknown): StubResponse => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const picture = (seq: number) => json({ seq, at: Date.now(), width: 390, height: 760, webp: WEBP, edge: "#fafafa" });
+const picture = (seq: number, width = 390, height = 760) => json({ seq, at: Date.now(), width, height, webp: WEBP, edge: "#fafafa" });
 /** The full view's shape on this phone (screenview/room.ts), which the page is laid out in while its card shows. */
 const FIT = "390x776%401";
 const linux = { supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" };
@@ -21,7 +21,7 @@ const said = (id: string, seq: number, ms: number, role: "user" | "assistant", b
 const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
 const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
 
-type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; /** The Worker's turn is over. */ ended?: boolean; /** The daemon only knows its turn was handed to it. */ unsure?: boolean; /** Its page has nothing on it. */ nothing?: boolean };
+type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; width?: number; height?: number; /** The Worker's turn is over. */ ended?: boolean; /** The daemon only knows its turn was handed to it. */ unsure?: boolean; /** Its page has nothing on it. */ nothing?: boolean; /** What the computer gives of the page as it was last. */ last?: StubResponse };
 async function brainWith(shape: Shape = {}) {
   const events = [
     ...(shape.before ? [said("a0", 0, ago(3_600), "assistant", shape.before)] : []),
@@ -29,7 +29,7 @@ async function brainWith(shape: Shape = {}) {
     ...(shape.after ? [said("a2", 3, ago(5), "assistant", shape.after)] : []),
   ];
   const app = await open(APP, {
-    platform: shape.platform ?? "android", width: 390, height: 844, storage: paired,
+    platform: shape.platform ?? "android", width: shape.width ?? 390, height: shape.height ?? 844, storage: paired,
     host: phoneHost({
       brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
       conversations: { "brain-host": events, "%1": [] }, worker_sessions: [{ ...worker, status: shape.ended ? "done" : shape.unsure ? "unknown" : worker.status }],
@@ -38,7 +38,9 @@ async function brainWith(shape: Shape = {}) {
       ...expoTokenService,
       [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
-      [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
+      [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}&live=0`]: shape.last ?? picture(0),
+      [`GET ${BASE}/display/picture?worker=%251&live=0`]: shape.last ?? picture(0),
+      [`GET ${BASE}/display/picture?worker=%251&fit=820x1112%401&live=0`]: shape.last ?? picture(0), // an iPad upright
       [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}`]: shape.nothing ? { status: 204, body: "" } : picture(1),
       [`GET ${BASE}/display/picture?worker=%251&after=1&fit=${FIT}`]: picture(2),
       [`GET ${BASE}/display/picture?worker=%251&after=2&fit=${FIT}`]: { status: 204, body: "" },
@@ -58,6 +60,22 @@ describe("an agent's screen in Brain's chat", () => {
     // It asks for the next picture after the one it has.
     await app.waitUntil(() => app.requests().some((r) => r.url.includes("/display/picture?worker=%251&after=2")), { timeout: 10_000 });
     expect(app.shows("id:screen-float")).toBe(false);
+  }, 25_000);
+
+  test("the computer is told this phone's view once, for the pages nobody watches", async () => {
+    const app = await brainWith({ displays: [], kept: [] });
+    const told = () => app.requests().filter((r) => r.method === "POST" && r.url === `${BASE}/display`);
+    await app.waitUntil(() => told().length === 1, { timeout: 10_000 });
+    await app.wait(500);
+    expect(told().length).toBe(1);
+  }, 25_000);
+
+  // 12-31, on the lane phone: the page went from a phone's shape to the size its agent pinned, and the last picture stuck out below.
+  test("a picture covers the one before it, whatever their shapes", async () => {
+    const app = await brainWith();
+    await app.waitFor("id:agent-screen-2", { timeout: 10_000 });
+    const box = app.layout("id:agent-screen")!;
+    for (const layer of ["id:agent-screen-1", "id:agent-screen-2"]) expect(Math.abs(app.layout(layer)!.height - box.height)).toBeLessThan(3);
   }, 25_000);
 
   test("a reply that names no Work has the card where its Worker began", async () => {
@@ -128,7 +146,7 @@ describe("an agent's screen in Brain's chat", () => {
     await app.waitFor("id:agent-view-last", { timeout: 10_000 });
     expect(app.texts()).toContain("Done");
     expect(app.shows("id:agent-view-live")).toBe(false);
-    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/display/picture?worker=%251")), { timeout: 5_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("&live=0")), { timeout: 5_000 });
     await app.press("id:agent-view-back");
     await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
   }, 25_000);
@@ -167,8 +185,61 @@ describe("an agent's screen in Brain's chat", () => {
     await app.waitFor("id:agent-view-last", { timeout: 5_000 });
     expect(app.texts()).toContain("Done");
     expect(viewers(app, "app.socketOpened")).toBe(0);
+    // Laid out for the phone, it stands as the page did: as wide as the phone.
+    expect(app.shows("id:agent-view-framed")).toBe(false);
     await app.press("id:agent-view-back");
     await app.waitUntil(() => !app.shows("id:agent-view"), { timeout: 5_000 });
+  }, 25_000);
+
+  // 12-31, the owner's phone: 「从这个界面来看，你并没有做自适应呢」. A desktop's whole window stood as the page, across an empty view.
+  test("a last picture that can only be a desktop's is a picture in a frame, not the page", async () => {
+    const app = await brainWith({ displays: [], ended: true, last: picture(0, 720, 402) });
+    await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
+    await app.press("id:agent-screen-open");
+    await app.waitFor("id:agent-view-framed", { timeout: 5_000 });
+    await app.waitUntil(() => (app.layout("id:agent-view-framed")?.width ?? 0) > 0, { timeout: 5_000 });
+    const frame = app.layout("id:agent-view-framed")!;
+    expect(frame.x).toBe(16);
+    expect(frame.width).toBe(390 - 32);
+    expect(Math.abs(frame.height - (frame.width * 402) / 720)).toBeLessThan(2);
+  }, 25_000);
+
+  test("on an iPad a desktop's last picture is whole, in its frame, as large as it fits", async () => {
+    for (const [width, height] of [[820, 1180], [1180, 820]] as const) {
+      const app = await brainWith({ platform: "ios", width, height, displays: [], ended: true, last: picture(0, 720, 402) });
+      await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
+      await app.press("id:agent-screen-open");
+      await app.waitFor("id:agent-view-last", { timeout: 5_000 });
+      await app.waitUntil(() => (app.layout("id:agent-view-last")?.width ?? 0) > 300, { timeout: 5_000 });
+      const view = app.layout("id:agent-view")!;
+      const shown = app.layout("id:agent-view-last")!;
+      expect(shown.x).toBeGreaterThanOrEqual(view.x);
+      expect(shown.x + shown.width).toBeLessThanOrEqual(width);
+      expect(shown.y + shown.height).toBeLessThanOrEqual(height);
+    }
+  }, 40_000);
+
+  test("on an iPhone it is the same: the last picture as wide as the phone, a desktop's in a frame", async () => {
+    for (const [w, h, framed] of [[720, 1433, false], [720, 402, true]] as const) {
+      const app = await brainWith({ platform: "ios", displays: [], ended: true, last: picture(0, w, h) });
+      await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
+      await app.press("id:agent-screen-open");
+      await app.waitFor("id:agent-view-last", { timeout: 5_000 });
+      expect(app.shows("id:agent-view-framed")).toBe(framed);
+    }
+  }, 40_000);
+
+  test("done with its page still open, one press opens the page itself, live and laid out for this phone", async () => {
+    const app = await brainWith({ displays: [{ ...live, idle_s: 400, blank: false }], ended: true });
+    await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
+    expect(app.shows("id:agent-screen")).toBe(false);
+    await app.press("id:agent-screen-open");
+    await app.waitUntil(() => viewers(app, "app.socketOpened") === 1, { timeout: 10_000 });
+    await app.waitFor("id:agent-view-live", { timeout: 5_000 });
+    expect(app.shows("id:agent-view-last")).toBe(false);
+    await app.host.send("app.viewer", { type: "connected", width: 390, height: 760 });
+    await app.host.send("app.socketPush", { message: { type: "reflow", on: true, host: "en.wikipedia.org" } });
+    await app.waitFor("text:en.wikipedia.org", { timeout: 5_000 });
   }, 25_000);
 
   test("its picture goes from the chat as the agent ends, its window still there on an empty page", async () => {
@@ -176,7 +247,7 @@ describe("an agent's screen in Brain's chat", () => {
     const app = await brainWith({ displays: () => displays });
     await app.waitFor("id:agent-screen", { timeout: 10_000 });
     expect(app.shows("id:agent-screen-open")).toBe(false);
-    displays = [{ ...live, idle_s: 200 }];
+    displays = [{ ...live, idle_s: 200, blank: true }];
     await app.waitUntil(() => !app.shows("id:agent-screen"), { timeout: 10_000 });
     expect(app.shows("id:work-header")).toBe(true);
     await app.press("id:agent-screen-open");
@@ -257,9 +328,9 @@ describe("an agent's screen in its own Session", () => {
       ] } }, sockets),
       network: {
         ...expoTokenService,
-        [`GET ${BASE}/display`]: json({ displays: [live], available: true, video: "webrtc", pictures: true, kept: [{ id: "%1", first: ago(20), last: ago(16), starts: [ago(20)] }] }),
+        [`GET ${BASE}/display`]: json({ displays: [{ ...live, blank: true }], available: true, video: "webrtc", pictures: true, kept: [{ id: "%1", first: ago(20), last: ago(16), starts: [ago(20)] }] }),
         [`GET ${BASE}/screen?video=webrtc`]: json(linux),
-        [`GET ${BASE}/display/picture?worker=%251`]: picture(0),
+        [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}&live=0`]: picture(0),
       },
     });
     await app.waitFor("id:composer", { timeout: 10_000 });

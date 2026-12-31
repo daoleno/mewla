@@ -137,10 +137,14 @@ func TestViewingLaysTheDisplayOutForTheView(t *testing.T) {
 	if r := v.Fit(412, 760, 2.625); r.On {
 		t.Fatal("a display with no browser window was laid out")
 	}
-	s.Windows("w1", 1)
 	first, err := v.Next(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Its window opens under the open view: it takes the layout the view asked for before it was there.
+	s.Windows("w1", 1)
+	if got := <-heard; !got.On {
+		t.Fatalf("heard %+v as the window opened", got)
 	}
 
 	r := v.Fit(412, 760, 2.625)

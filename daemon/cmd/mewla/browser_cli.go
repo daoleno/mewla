@@ -33,6 +33,11 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 			a.stills.Began(req.WorkerID, *req.BrowserRequest.Step)
 		}
 		return control.Response{OK: true, Browser: &browser.Response{}}
+	case "closing":
+		if a.stills != nil {
+			a.stills.Part(req.WorkerID)
+		}
+		return control.Response{OK: true, Browser: &browser.Response{}}
 	case "end":
 		var notes []string
 		if gate != nil {

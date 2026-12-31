@@ -237,6 +237,31 @@ export class RelayConnection {
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride', {});
   }
 
+  /**
+   * Sets the page sizes the agent pinned aside, so its pages lay themselves out for the person's view (layOut), or puts
+   * them back as the agent gave them. The agent's tools are not told: it is done with them, or reads the page again.
+   */
+  async setAside(aside) {
+    for (const [tabId, session] of [...this._sessions]) {
+      if (!this.attachedTabs.has(tabId))
+        continue;
+      if (aside && session.pinned) {
+        session.aside = session.state.get(PINS)?.params;
+        session.pinned = false;
+        // A heal (_restore) puts back what is remembered: not the size set aside.
+        session.state.delete(PINS);
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride', {});
+        await this._drawLaidOut(tabId, session);
+      } else if (!aside && session.aside) {
+        const params = session.aside;
+        session.aside = undefined;
+        session.pinned = true;
+        session.state.set(PINS, { method: PINS, params });
+        await chrome.debugger.sendCommand({ tabId }, PINS, params);
+      }
+    }
+  }
+
   /** How many times larger than its own pixels these tools' page is drawn for the person (layOut); 1 for any other. */
   scaleOf(tabId) {
     const session = this._sessions.get(tabId);
@@ -610,6 +635,7 @@ export class RelayConnection {
       this._remember(tabId, method, params, result);
     if (pin !== undefined && session) {
       session.pinned = !!pin;
+      session.aside = undefined;
       if (!pin) {
         await this._home.pin?.(tabId, null);
         // The agent let its size go, and with it Chrome let go of the person's layout.
@@ -659,6 +685,8 @@ export class RelayConnection {
 }
 
 /** The commands whose sizes are in a zoomed page's pixels on Chrome's side and in the page's own on Playwright's. */
+/** The command that pins a page's size. */
+const PINS = 'Emulation.setDeviceMetricsOverride';
 const MEASURES = new Set(['Page.getLayoutMetrics', 'Page.captureScreenshot']);
 
 /** The commands that act at a place of the page. */

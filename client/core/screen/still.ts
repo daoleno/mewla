@@ -42,14 +42,15 @@ const PICTURE_TIMEOUT_MS = 20_000;
 
 /**
  * One picture of a Worker's screen: the live one after the one numbered `after` (it waits for a change: "same" when
- * none came), else the last kept one; or the last kept one from before a time. Null when there is none. `fit`: the shape
- * the page is laid out in for this phone while it asks.
+ * none came), else the last kept one; or, not `live`, the last kept one alone (from before a time). Null when there is none.
+ * `fit`: this phone's full view, which the page is laid out for while it asks, and which a kept picture is wanted for.
  */
-export async function requestStill(server: StoredServer, worker: string, which: { after?: number; before?: number; fit?: string } = {}): Promise<Still | "same" | null> {
+export async function requestStill(server: StoredServer, worker: string, which: { live?: boolean; after?: number; before?: number; fit?: string } = {}): Promise<Still | "same" | null> {
   const query: Record<string, string> = { worker };
   if (which.after) query.after = String(which.after);
   if (which.before) query.before = String(which.before);
   if (which.fit) query.fit = which.fit;
+  if (which.live === false) query.live = "0";
   const response = await signedFetch(server, "GET", "/display/picture", "mewla-display", { query, timeoutMs: PICTURE_TIMEOUT_MS });
   if (response.status === 204) return "same";
   if (response.status === 404) return null;
@@ -131,6 +132,17 @@ export function siteName(page: string | undefined): string {
   return (page ?? "").replace(/^www\./, "");
 }
 
+/**
+ * Whether a still can stand as a view's page: about the view's own shape. A desktop's page on a phone, or a phone's on a
+ * wide window, is a picture of a page instead.
+ */
+export function standsAsPage(still: Pick<Still, "width" | "height">, view: { width: number; height: number }): boolean {
+  if (view.width <= 0 || view.height <= 0) return true;
+  const ratio = (still.width / still.height) / (view.width / view.height);
+  return ratio < AS_PAGE && ratio > 1 / AS_PAGE;
+}
+const AS_PAGE = 1.35;
+
 /** What a chat's card has of its agent's screen. */
 export interface CardScreen {
   worker: string;
@@ -155,8 +167,9 @@ export function cardScreen(of: { work?: string; worker?: string }, displays: rea
   const there = displays.filter((d) => mine(d.id, d.work) && drawn(d)).sort((a, b) => (a.idle_s ?? 0) - (b.idle_s ?? 0));
   const works = there.find((d) => d.handoff || d.left || (!d.stopped && running(d.id) && (d.idle_s ?? 0) < REST_S));
   if (works) return { worker: works.id, live: true, shown: true };
-  const stopped = there.find((d) => d.stopped);
-  if (stopped) return { worker: stopped.id, live: true, shown: false };
+  // Its page is there still (an older computer cannot say so: its window may be empty), whether its agent is done, rests or was stopped: a press opens the page, not a picture of it.
+  const open = there.find((d) => d.stopped) ?? there.find((d) => d.blank === false);
+  if (open) return { worker: open.id, live: true, shown: false };
   const last = kept.filter((k) => mine(k.id, k.work)).sort((a, b) => b.last - a.last)[0];
   return last ? { worker: last.id, live: false, shown: false } : null;
 }

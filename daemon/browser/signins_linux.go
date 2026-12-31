@@ -28,7 +28,7 @@ import (
 const signedInSitesFile = "signed-in-sites.json"
 
 // sessionCookieExpiry stands for a cookie that lasts as long as the browser:
-// the profile keeps those across a restart (see keepSessionCookies).
+// the profile keeps those across a restart (see preparePreferences).
 var sessionCookieExpiry = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // chromeEpochUnixMicros is 1601-01-01, where Chrome counts cookie times from,

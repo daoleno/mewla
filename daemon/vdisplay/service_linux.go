@@ -65,6 +65,9 @@ type Service struct {
 	// evictable says whether a Worker's turn has ended, so its display may be
 	// given to another agent when every one is taken (see makeRoom).
 	evictable func(worker string) bool
+	// resting says whether a Worker's turn is over, so a page size it pinned for
+	// its work may give way to the person's view (SetResting).
+	resting func(worker string) bool
 	// detached is set once this daemon let go of the screen for the next one
 	// (Detach): nothing is closed, forgotten or saved after it.
 	detached bool
@@ -160,6 +163,14 @@ type workerDisplay struct {
 	// whole. pinned is the size the window is laid out for now.
 	pin    image.Point
 	pinned image.Point
+	// aside: the pinned size gave way to the person's view (pinHolds). parting: a view takes the page's last picture (Viewer.Parting).
+	// asideRefused: the browser's extension is too old to set it aside.
+	aside        bool
+	asideRefused bool
+	parting      bool
+	// plain is where the page is on the screen while its window is laid out for nobody (findPage), asked at plainAt.
+	plain   image.Rectangle
+	plainAt time.Time
 }
 
 // NewService keeps its displays' files under root; empty means a short private
@@ -188,6 +199,14 @@ const EvictQuiet = 10 * time.Minute
 // SetEvictable tells the service which Workers' turns have ended: when every
 // display is taken, the one of those idle longest goes to the agent that asks.
 func (s *Service) SetEvictable(f func(worker string) bool) { s.evictable = f }
+
+// SetResting tells the service whose turn is over: the page is the person's to
+// read then, in their view's shape, whatever size its agent pinned it to.
+func (s *Service) SetResting(f func(worker string) bool) {
+	s.mu.Lock()
+	s.resting = f
+	s.mu.Unlock()
+}
 
 // InUse says whether the Worker's display has something on it (a browser
 // window or a running app). It only reads what the service holds.
@@ -472,7 +491,11 @@ func (s *Service) Begin(worker string) error {
 		}
 		return nil
 	}
-	return w.begin()
+	if err := w.begin(); err != nil {
+		return err
+	}
+	s.repin(worker, true)
+	return nil
 }
 
 // End closes a Begin and returns the notes the agent should hear.
@@ -539,15 +562,21 @@ func (s *Service) Windows(worker string, n int) {
 		return
 	}
 	w.mu.Lock()
+	first := w.windows == 0 && n > 0
 	w.windows = n
 	if n > 0 {
 		w.restored = time.Time{}
 	} else {
 		// The page that was pinned went with its window.
-		w.pin, w.pinned = image.Point{}, image.Point{}
+		w.pin, w.pinned, w.aside, w.asideRefused = image.Point{}, image.Point{}, false, false
+		w.plain = image.Rectangle{}
 	}
 	idle := w.windows == 0 && w.liveApps() == 0
 	w.mu.Unlock()
+	if first {
+		// A view opened before the window was there asked for a layout nothing could take yet.
+		go s.fitLate(w)
+	}
 	if idle {
 		s.Forget(worker)
 	}
@@ -1001,10 +1030,11 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	if err != nil {
 		return nil, err
 	}
+	go s.findPage(w)
 	rect := func() image.Rectangle {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		return viewRect(w.rect, w.reflowed)
+		return w.shownLocked()
 	}
 	client := w.screen.client
 	w.mu.Lock()
@@ -1014,6 +1044,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	w.mu.Unlock()
 	var once sync.Once
 	away := false // guarded by w.mu
+	var parting func()
 	changed, stopWatch := client.Watch()
 	observe := func(in Input) {
 		w.mu.Lock()
@@ -1069,6 +1100,17 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			w.mu.Unlock()
 			return s.reflow(w, width, height, dpr)
 		},
+		Parting: func() {
+			w.mu.Lock()
+			w.parting = true
+			relaid, seen := w.relaid, w.seen
+			w.mu.Unlock()
+			parting = func() {
+				w.mu.Lock()
+				w.parting, w.relaid, w.seen = false, relaid, seen
+				w.mu.Unlock()
+			}
+		},
 		Notify: func(f func(Reflow)) {
 			w.mu.Lock()
 			if w.notify == nil {
@@ -1107,6 +1149,9 @@ func (s *Service) View(worker string) (*Viewer, error) {
 				// Watching counts as using it: the idle time starts when the view closes.
 				w.seen = time.Now()
 				w.mu.Unlock()
+				if parting != nil {
+					parting()
+				}
 			})
 		},
 	}, nil
@@ -1120,13 +1165,14 @@ func (s *Service) Glance(worker string) (*Viewer, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.findPage(w)
 	client := w.screen.client
 	changed, stop := client.Watch()
 	var once sync.Once
 	return &Viewer{
 		Next: Pictures(func(dst []byte) ([]byte, int, int) {
 			w.mu.Lock()
-			r := viewRect(w.rect, w.reflowed)
+			r := w.shownLocked()
 			w.mu.Unlock()
 			return client.CropInto(dst, r), r.Dx(), r.Dy()
 		}, changed),
@@ -1183,6 +1229,22 @@ func (s *Service) takeLayoutBack(w *workerDisplay) {
 		return
 	}
 	s.reflow(w, next.width, next.height, next.dpr)
+}
+
+// fitLate lays a window that just opened out for the view that asked last.
+func (s *Service) fitLate(w *workerDisplay) {
+	w.fitMu.Lock()
+	defer w.fitMu.Unlock()
+	w.mu.Lock()
+	next, id := w.newestFitLocked()
+	laid := !w.reflowed.Empty()
+	if id != 0 && !laid {
+		w.fitter = id
+	}
+	w.mu.Unlock()
+	if id != 0 && !laid && s.current(w) {
+		s.reflow(w, next.width, next.height, next.dpr)
+	}
 }
 
 // newestFitLocked is the open view that asked for a layout last, and its id (0 when none did).

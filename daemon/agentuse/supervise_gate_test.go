@@ -59,6 +59,31 @@ func TestAGateRefusalAnswersTheCallWithItsReasonAndPlaywrightNeverSeesIt(t *test
 	}
 }
 
+// closingGate is a gate that hears of calls that end the page, before Playwright has them.
+type closingGate struct {
+	fakeGate
+	closing int
+}
+
+func (g *closingGate) Closing() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closing++
+}
+
+func TestAGateHearsOfACallThatEndsThePage(t *testing.T) {
+	gate := &closingGate{}
+	s := superviseFakeGated(t, gate)
+	_ = s.call(t, 1, "browser_navigate")
+	if gate.closing != 0 {
+		t.Fatal("a page being opened was taken for one that ends")
+	}
+	_ = s.call(t, 2, "browser_close")
+	if gate.closing != 1 || gate.begins != 2 {
+		t.Fatalf("closing %d, begins %d", gate.closing, gate.begins)
+	}
+}
+
 // What the person did is added to the result as one more block of text, once.
 func TestAGateTellsTheAgentWhatThePersonDidWithTheResult(t *testing.T) {
 	gate := &fakeGate{notes: []string{"The person used the page while you worked in it: 2 clicks."}}

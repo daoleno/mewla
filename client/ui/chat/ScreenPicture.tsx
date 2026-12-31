@@ -99,8 +99,11 @@ export function ScreenPicture(props: { screen: () => CardScreen | null; title: (
   const open = () => void openAgentView({ worker: untracked(worker), title: untracked(props.title), live: true, still: untracked(newest), place: () => placeOf(box) });
   const layer = (n: 1 | 2, still: () => Still | null) => (
     <If when={still()}>
-      <Image src={still()!.src} fadeDuration={0} onLoad={() => drawn(n)} accessibilityElementsHidden
-        class="absolute left-0 right-0 top-0" style={{ aspectRatio: still()!.width / still()!.height, zIndex: top() === n ? 1 : 0 }} />
+      {/* On a ground of its own: a taller picture under it (the page took another shape) does not show below it. */}
+      <View testID={`agent-screen-${n}`} class="absolute inset-0 bg-ph" style={{ zIndex: top() === n ? 1 : 0, backgroundColor: still()!.edge }}>
+        <Image src={still()!.src} fadeDuration={0} onLoad={() => drawn(n)} accessibilityElementsHidden
+          class="absolute left-0 right-0 top-0" style={{ aspectRatio: still()!.width / still()!.height }} />
+      </View>
     </If>
   );
   return (

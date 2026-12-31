@@ -40,6 +40,25 @@ func reflowPage(bridge *agentuse.Bridge, key string, content image.Rectangle, zo
 	return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
 }
 
+// Page is where the page is on the screen while the window is laid out for nobody.
+func (r windowReflower) Page(worker string) (image.Rectangle, error) {
+	key := r.browser.WindowKey(worker)
+	if key == "" {
+		return image.Rectangle{}, errNoWindow
+	}
+	c, err := r.bridge.Page(key)
+	return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), err
+}
+
+// PinAside sets the page size the agent pinned aside for the person's view, or puts it back.
+func (r windowReflower) PinAside(worker string, aside bool) error {
+	key := r.browser.WindowKey(worker)
+	if key == "" {
+		return errNoWindow
+	}
+	return r.bridge.PinAside(key, aside)
+}
+
 func (r windowReflower) Restore(worker string) error {
 	key := r.browser.WindowKey(worker)
 	if key == "" {

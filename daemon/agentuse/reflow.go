@@ -23,6 +23,13 @@ const frontVersion = "0.4.6"
 // zoomVersion is the first extension version whose agent takes whole screenshots of a zoomed page.
 const zoomVersion = "0.4.11"
 
+// asideVersion is the first extension version that says where the page is in its window (Page) and sets a page size the
+// agent pinned aside (PinAside).
+const asideVersion = "0.4.15"
+
+// ErrNoAside means the extension in Chrome predates Page and PinAside.
+var ErrNoAside = errors.New("the Mewla extension in Chrome is too old to say where a page is or to set its pinned size aside")
+
 // ErrNoZoom means the extension in Chrome predates a page zoomed for a view while its agent works on it: the agent's
 // screenshots would be a corner of the page. The page is laid out at its own size until the extension reloads.
 var ErrNoZoom = errors.New("the Mewla extension in Chrome is too old to zoom a page its agent works on")
@@ -81,24 +88,68 @@ func (b *Bridge) reflow(id string, content WindowBounds, zoom float64, front boo
 		b.mu.Unlock()
 		return Reflowed{}, ErrNoFront
 	}
-	b.nextID++
-	req := fmt.Sprintf("r%s-%d", b.run, b.nextID)
-	ch := make(chan hostMessage, 1)
-	if b.replies == nil {
-		b.replies = map[string]chan hostMessage{}
-	}
-	b.replies[req] = ch
 	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.replies, req)
-		b.mu.Unlock()
-	}()
-	msg := hostMessage{Type: "reflow", ID: id, Req: req, Zoom: zoom, Front: front}
+	msg := hostMessage{Type: "reflow", ID: id, Zoom: zoom, Front: front}
 	if zoom > 0 {
 		bounds := content
 		msg.Bounds = &bounds
 	}
+	return b.askWindow(host, msg)
+}
+
+// Page says where the page of the window with connection id is, in the screen's pixels: the window without its tabs and address.
+func (b *Bridge) Page(id string) (WindowBounds, error) {
+	host, err := b.asideHost(id)
+	if err != nil {
+		return WindowBounds{}, err
+	}
+	got, err := b.askWindow(host, hostMessage{Type: "where", ID: id})
+	return got.Content, err
+}
+
+// PinAside sets the page size the agent pinned in the window with connection id aside, so the page takes its window's
+// size again, or puts it back.
+func (b *Bridge) PinAside(id string, aside bool) error {
+	host, err := b.asideHost(id)
+	if err != nil {
+		return err
+	}
+	_, err = b.askWindow(host, hostMessage{Type: "aside", ID: id, Aside: aside})
+	return err
+}
+
+func (b *Bridge) asideHost(id string) (*bridgeHost, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	host := b.host
+	if _, agent := b.open[id]; agent {
+		host = b.agentHost
+	}
+	if host == nil {
+		return nil, ErrNoExtensionHost
+	}
+	if versionOlder(host.version, asideVersion) {
+		return nil, ErrNoAside
+	}
+	return host, nil
+}
+
+// askWindow asks the extension something of a window, and waits for its answer.
+func (b *Bridge) askWindow(host *bridgeHost, msg hostMessage) (Reflowed, error) {
+	b.mu.Lock()
+	b.nextID++
+	msg.Req = fmt.Sprintf("r%s-%d", b.run, b.nextID)
+	ch := make(chan hostMessage, 1)
+	if b.replies == nil {
+		b.replies = map[string]chan hostMessage{}
+	}
+	b.replies[msg.Req] = ch
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		delete(b.replies, msg.Req)
+		b.mu.Unlock()
+	}()
 	if err := host.send(msg); err != nil {
 		return Reflowed{}, err
 	}

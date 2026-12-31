@@ -262,7 +262,8 @@ site's name, and use it like any screen: taps, typing, the pointer handle and
 zoom. Viewing it lays the window out in your view's shape and width, so a page
 reads on a phone as it does in the phone's own browser; the agent keeps
 working and is told. When nobody is looking, it goes back. A page size the
-agent set for itself (a test at 1280×800, say) stays, scaled to your screen.
+agent set for itself (a test at 1280×800, say) stays while it works, scaled to
+your screen; once the agent is done, the page takes your view's shape.
 
 **Stop** is the one switch; on a stopped agent it turns into **Resume**.
 
@@ -359,7 +360,7 @@ monitor at a time, as in [Agents' windows and displays](#agents-windows-and-disp
   also when its browser tools restart. If Mewla doesn't come back within ten minutes,
   they stop. Desktop apps an agent opened end with the old Mewla.
 - **Page sizes.** A page size an agent sets (a phone's 390×844, a desktop's
-  1280×800) is what you see, scaled to your screen. A page too large for its
+  1280×800) is what you see while it works, scaled to your screen. A page too large for its
   monitor is refused and the agent is told to use a smaller size.
 
 ## An agent's screen in the chat
@@ -371,15 +372,22 @@ that used it. The card says what the agent does now ("Opening github.com",
 "Typing in “Search”") and its picture moves with the page.
 
 When the agent ends, or has not used its screen for three minutes, the card
-goes back to its line; the screen button there opens the last picture. A page
+goes back to its line. The screen button there opens the page itself, live and
+laid out for your view, for as long as it is open. Once the page is gone it
+opens the last picture, **Done**. A page
 the agent left for you (a sign-in, a code, a payment) stays, and no picture of
 it is kept. A page with nothing on it (about:blank, one still loading) is no
 picture: the card has none until there is something to see, and the last
-picture is the one before it.
+picture is the one before it. Pictures are of the page alone, without the
+browser's tabs and address.
 
 - **On a phone** the page is laid out for the phone's width while its card is
   on screen, so you can read it in the chat; the agent is told, and a page size
-  it set itself stays.
+  it set itself stays while it works.
+- **A page nobody watched** has its last picture taken for your phone: as the
+  agent's turn ends, and before it closes the page (which waits about half a
+  second for it). The computer knows the shape of the phone that looked last. A
+  last picture there is only in a desktop's shape is shown whole, in a frame.
 - **Press it** and the picture grows into the full view. Tap, scroll and type there as on any page while the
   agent keeps working. Its own pointer shows where it moves and presses. Tap a text field and the keyboard comes up.
   If the live picture takes more than three seconds, the header says **Connecting** and the picture keeps up with the

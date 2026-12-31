@@ -38,3 +38,24 @@ func TestOfBrowser(t *testing.T) {
 		t.Errorf("a long name is %d characters", len([]rune(got.What)))
 	}
 }
+
+func TestCloses(t *testing.T) {
+	for _, c := range []struct {
+		tool, args string
+		want       bool
+	}{
+		{"browser_close", `{}`, true},
+		{"browser_tabs", `{"action":"close","index":1}`, true},
+		{"browser_tabs", `{"action":"new","url":"https://example.com"}`, false},
+		{"browser_navigate", `{"url":"about:blank"}`, true},
+		{"browser_navigate", `{"url":"https://example.com/about:x"}`, false},
+		{"browser_run_code_unsafe", `{"code":"async (page) => { await page.click('a'); await page.close(); }"}`, true},
+		{"browser_run_code_unsafe", `{"code":"async (page) => { await page.context().close() }"}`, true},
+		{"browser_run_code_unsafe", `{"code":"async (page) => { file.close() }"}`, false},
+		{"browser_click", `{"element":"Close"}`, false},
+	} {
+		if got := Closes(c.tool, json.RawMessage(c.args)); got != c.want {
+			t.Errorf("Closes(%s %s) = %v", c.tool, c.args, got)
+		}
+	}
+}
