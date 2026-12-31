@@ -41,7 +41,7 @@ type WorkSource interface {
 
 // AdmissionSource lists the lifecycle aggregates with their turn admissions.
 type AdmissionSource interface {
-	ListStates() []*lifecycle.State
+	ListViews() []*lifecycle.State
 }
 
 type processCursor struct {
@@ -54,7 +54,7 @@ func (c *Collector) admittedDigests() map[string]bool {
 	if c.admissions == nil {
 		return out
 	}
-	for _, state := range c.admissions.ListStates() {
+	for _, state := range c.admissions.ListViews() {
 		for _, admission := range state.Admissions {
 			if admission != nil && admission.PayloadSHA256 != "" && admission.Purpose != lifecycle.AdmissionPurposeReview {
 				out[admission.PayloadSHA256] = true
@@ -78,7 +78,7 @@ func (c *Collector) collectProcess(ctx context.Context) (int, error) {
 	}
 	states := map[string]*lifecycle.State{}
 	if c.admissions != nil {
-		for _, state := range c.admissions.ListStates() {
+		for _, state := range c.admissions.ListViews() {
 			states[string(state.ID)] = state
 		}
 	}
@@ -212,7 +212,7 @@ func (c *Collector) workPlace(workID, sessionID, turn string) string {
 func (c *Collector) admissionPlace(workID string) string {
 	if c.statesByID == nil {
 		c.statesByID = map[string]*lifecycle.State{}
-		for _, state := range c.admissions.ListStates() {
+		for _, state := range c.admissions.ListViews() {
 			c.statesByID[string(state.ID)] = state
 		}
 	}

@@ -27,6 +27,10 @@ type Engine struct {
 	mu      sync.Mutex
 	works   map[WorkID]*State
 	nextSeq uint64
+	// sourcesAway are the ended Works whose SeenSources is not in memory;
+	// sourcesUsed is when a command last needed one that is (sources.go).
+	sourcesAway map[WorkID]bool
+	sourcesUsed map[WorkID]time.Time
 
 	nowMu sync.Mutex
 	now   func() time.Time
@@ -64,9 +68,16 @@ func Open(db *sql.DB) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{
+	e := &Engine{
 		db: db, works: works, nextSeq: nextSeq, now: time.Now, wake: make(chan struct{}, 1),
-	}, nil
+		sourcesAway: map[WorkID]bool{}, sourcesUsed: map[WorkID]time.Time{},
+	}
+	for id, st := range works {
+		if terminal(st) {
+			e.sourcesAway[id] = true
+		}
+	}
+	return e, nil
 }
 
 func (e *Engine) newID() string {
@@ -84,14 +95,17 @@ func (e *Engine) dispatch(id WorkID, build func(st *State, now time.Time) ([]Eve
 	if a == nil {
 		return nil, ErrUnknownWork
 	}
+	if err := e.needSourcesLocked(a); err != nil {
+		return a.cloneView(), err
+	}
 
 	events, err := build(a, e.nowUTC())
 	if err != nil {
-		return a.Clone(), err
+		return a.cloneView(), err
 	}
 	events = unseenSourceEvents(a, events)
 	if len(events) == 0 {
-		return a.Clone(), nil
+		return a.cloneView(), nil
 	}
 	next := a.Clone()
 	nextSeq := e.nextSeq
@@ -102,14 +116,14 @@ func (e *Engine) dispatch(id WorkID, build func(st *State, now time.Time) ([]Eve
 	}
 	moved, movedEvents, nextSeq := e.sessionMovedOnLocked(a, next, nextSeq)
 	if err := commit(e.db, append([]*State{next}, moved...), append(events, movedEvents...), nextSeq); err != nil {
-		return a.Clone(), err
+		return a.cloneView(), err
 	}
 	e.works[id], e.nextSeq = next, nextSeq
 	for _, other := range moved {
 		e.works[other.ID] = other
 	}
 	e.signalWake()
-	return next.Clone(), nil
+	return next.cloneView(), nil
 }
 
 // sessionMovedOnLocked releases as lost, in the same commit, the Attempts of
@@ -230,7 +244,7 @@ func (e *Engine) DefineWork(id WorkID, in DefineWorkInput) (*State, error) {
 	e.works[id] = next
 	e.nextSeq++
 	e.signalWake()
-	return next.Clone(), nil
+	return next.cloneView(), nil
 }
 
 // AdmitTurnInput admits one provider turn as the active Attempt.
@@ -839,6 +853,7 @@ func (e *Engine) CanRecoverTerminal(id WorkID, sessionID string, token TurnToken
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	identity, found, err := e.admittedAttemptLocked(id, token)
+	// An ended Work recovers nothing, so its sources are never needed here.
 	return err == nil && found && identity.SessionID == sessionID && recoverableTerminal(e.works[id], token, identity.Fence)
 }
 
@@ -1483,8 +1498,9 @@ func leaseExpiredSourceID(token TurnToken, deadline time.Time) string {
 // persistently expired turns to lost. It never starts execution or creates a
 // Session.
 func (e *Engine) Sweep() error {
-	states := e.ListViews()
 	now := e.nowUTC()
+	e.putSourcesAway(now)
+	states := e.ListViews()
 	for _, st := range states {
 		id := st.ID
 		if st.Review != nil && st.Review.Handler != nil && st.Review.Handler.DeliveredAt == nil &&
@@ -1598,7 +1614,7 @@ func (e *Engine) NextWakeAt() (time.Time, bool) {
 
 // ---- read models ----
 
-// State returns a cloned view of one aggregate.
+// State returns a cloned view of one aggregate, without SeenSources.
 func (e *Engine) State(id WorkID) (*State, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1606,7 +1622,7 @@ func (e *Engine) State(id WorkID) (*State, error) {
 	if a == nil {
 		return nil, ErrUnknownWork
 	}
-	return a.Clone(), nil
+	return a.cloneView(), nil
 }
 
 // ClosedAt is when the Work was closed; zero while it is open, or unknown.
@@ -1619,16 +1635,18 @@ func (e *Engine) ClosedAt(id WorkID) time.Time {
 	return time.Time{}
 }
 
-// ListStates returns cloned views of all aggregates sorted by ID.
-func (e *Engine) ListStates() []*State {
-	return e.listStates(true)
-}
-
 // ListViews returns safe read views of all aggregates sorted by ID. It omits
 // SeenSources, which is an internal dedupe index and can be much larger than
 // the operational state used by schedulers and projections.
 func (e *Engine) ListViews() []*State {
-	return e.listStates(false)
+	e.mu.Lock()
+	out := make([]*State, 0, len(e.works))
+	for _, state := range e.works {
+		out = append(out, state.cloneView())
+	}
+	e.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 // Seq is the sequence the next committed Event will take. Every command that
@@ -1677,30 +1695,12 @@ func (e *Engine) Saw(id WorkID, sourceIDs ...string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	state := e.works[id]
-	return state != nil && slices.ContainsFunc(sourceIDs, func(source string) bool { return state.SeenSources[source] })
-}
-
-func (e *Engine) listStates(includeSeenSources bool) []*State {
-	e.mu.Lock()
-	states := make(map[WorkID]*State, len(e.works))
-	for id, state := range e.works {
-		if includeSeenSources {
-			states[id] = state.Clone()
-		} else {
-			states[id] = state.cloneView()
-		}
+	if state == nil || e.needSourcesLocked(state) != nil {
+		// Unread is not seen: what a caller then sends again, the unique index
+		// on the sources refuses.
+		return false
 	}
-	e.mu.Unlock()
-	ids := make([]WorkID, 0, len(states))
-	for id := range states {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	out := make([]*State, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, states[id])
-	}
-	return out
+	return slices.ContainsFunc(sourceIDs, func(source string) bool { return state.SeenSources[source] })
 }
 
 // Card is the projected user-facing card. Exactly one exists per Work lineage;

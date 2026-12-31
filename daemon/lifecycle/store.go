@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/daoleno/mewla/daemon/sqlitedb"
@@ -22,8 +23,10 @@ import (
 //
 // State.SeenSources is exactly the set of SourceIDs of a Work's Events. The
 // unique index on (work_id, source_id) is that set's durable form: it makes
-// exactly-once source admission a database constraint, and Open rebuilds the
-// in-memory index from it instead of storing it a second time in the row.
+// exactly-once source admission a database constraint, and the in-memory index
+// is rebuilt from it instead of storing it a second time in the row: at Open
+// for a Work that is open, when a command needs it for one that ended
+// (sources.go).
 const schemaComponent = "lifecycle"
 
 var schemaSteps = []string{`
@@ -50,8 +53,19 @@ INSERT INTO lc_meta(key, value) VALUES('next_seq', 1);
 
 const metaNextSeq = "next_seq"
 
-// loadWorks reads every Work row, restores each Work's source index from the
-// log and checks the invariants a reader relies on.
+// orphanEvents finds a Work the log has sources for and no row. It steps from
+// one Work to the next in the source index; a DISTINCT reads the whole log.
+const orphanEvents = `
+WITH RECURSIVE logged(id) AS (
+	SELECT MIN(work_id) FROM lc_event INDEXED BY lc_event_source WHERE source_id <> ''
+	UNION ALL
+	SELECT (SELECT MIN(work_id) FROM lc_event INDEXED BY lc_event_source WHERE source_id <> '' AND work_id > logged.id)
+	FROM logged WHERE logged.id IS NOT NULL
+)
+SELECT id FROM logged WHERE id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM lc_work WHERE lc_work.id = logged.id) LIMIT 1`
+
+// loadWorks reads every Work row, restores each open Work's source index from
+// the log and checks the invariants a reader relies on.
 func loadWorks(db *sql.DB) (map[WorkID]*State, uint64, error) {
 	works := map[WorkID]*State{}
 	rows, err := db.Query(`SELECT id, state FROM lc_work`)
@@ -81,30 +95,19 @@ func loadWorks(db *sql.DB) (map[WorkID]*State, uint64, error) {
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
-	sources, err := db.Query(`SELECT work_id, source_id FROM lc_event WHERE source_id <> ''`)
-	if err != nil {
-		return nil, 0, err
-	}
-	for sources.Next() {
-		var id, source string
-		if err := sources.Scan(&id, &source); err != nil {
-			_ = sources.Close()
+	for _, st := range works {
+		if terminal(st) {
+			continue // sources.go
+		}
+		if st.SeenSources, err = sourcesOf(db, st.ID); err != nil {
 			return nil, 0, err
 		}
-		st := works[WorkID(id)]
-		if st == nil {
-			_ = sources.Close()
-			return nil, 0, fmt.Errorf("lifecycle: Event for unknown Work %q", id)
-		}
-		if st.SeenSources == nil {
-			st.SeenSources = map[string]bool{}
-		}
-		st.SeenSources[source] = true
 	}
-	if err := sources.Close(); err != nil {
-		return nil, 0, err
-	}
-	if err := sources.Err(); err != nil {
+	var orphan string
+	switch err := db.QueryRow(orphanEvents).Scan(&orphan); {
+	case err == nil:
+		return nil, 0, fmt.Errorf("lifecycle: Event for unknown Work %q", orphan)
+	case !errors.Is(err, sql.ErrNoRows):
 		return nil, 0, err
 	}
 	var nextSeq, maxSeq uint64

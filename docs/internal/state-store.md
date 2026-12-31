@@ -49,7 +49,8 @@ opening, transactions, schema versions and migration.
 - Exactly-once admission is a database constraint: `UNIQUE(work_id, source_id)`
   is what `State.SeenSources` always was (the set of a Work's Event source
   ids), so a duplicate source cannot be committed. The in-memory index is
-  rebuilt from it at start.
+  rebuilt from it: at start for open Works, and for an ended Work when a
+  command comes to it, for an hour (`lifecycle/sources.go`).
 - Lifecycle and presentation commit separately, as they always did: the
   lifecycle engine is the authority, the presentation rows are a projection,
   and startup repair rebuilds the projection from the engine.
