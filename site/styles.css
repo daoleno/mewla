@@ -208,6 +208,8 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .also{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:10px 18px;border:1px solid #6b84b8;border-radius:40px;font-size:16px;transition:transform .25s}
 .also:hover{transform:translateY(-3px)}
 .steps .send{margin-top:22px}
+/* As wide as a computer, the page is there already. */
+@media(min-width:951px){.steps .send{display:none}}
 .steps>li>p:last-child{margin-bottom:0}
 .steps [data-for]>p:last-child{margin-bottom:0}
 .cmd{border:1.5px dashed var(--stitch)}
