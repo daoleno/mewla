@@ -194,3 +194,14 @@ func TestOnlySignalsInUseStayInMemory(t *testing.T) {
 		t.Fatalf("read %+v from a log that moved", got)
 	}
 }
+
+// The phone and the command line read a list with nothing in it as null.
+func TestNoSignalsIsNil(t *testing.T) {
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := s.Signals(Filter{ProjectID: "none"}); found != nil {
+		t.Fatalf("%#v, want nil", found)
+	}
+}

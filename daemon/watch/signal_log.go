@@ -303,6 +303,9 @@ func (s *Store) Signals(filter Filter) []Signal {
 		}
 		return 0
 	})
+	if len(found) == 0 {
+		return nil
+	}
 	if filter.Limit > 0 && len(found) > filter.Limit {
 		found = found[:filter.Limit]
 	}
