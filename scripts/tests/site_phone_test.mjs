@@ -59,7 +59,12 @@ for (const [, href] of apps.slice(0, 2)) assert.ok(ios.includes(`href="${href}"`
 assert.deepEqual([...ios.matchAll(/<li class="step(?: note)?" id="([^"]+)"/g)].map(([, id]) => id), ["step-install", "step-computer", "step-pair", "step-move"]);
 assert.ok(ios.indexOf('href="#step-move"') > 0 && ios.indexOf('href="#step-move"') < ios.indexOf('id="step-install"'));
 assert.ok(html.includes('id="computer-step"') && ios.includes('href="../../#computer-step"'));
-const tabs = [...read("get/android/index.html").matchAll(/<button class="tab[^>]*>/g)].map(([tag]) => tag);
+// The Android page says how Mewla gets onto the computer before it asks for the code, whichever way the app came.
+const android = read("get/android/index.html");
+const computer = android.match(/<li class="step" id="step-computer" data-ch="([^"]+)">[\s\S]*?<\/li>/);
+assert.equal(computer[1], "beta apk play");
+assert.ok(computer[0].includes('href="../../#computer-step"') && computer.index < android.indexOf('id="step-pair"'));
+const tabs = [...android.matchAll(/<button class="tab[^>]*>/g)].map(([tag]) => tag);
 assert.equal(tabs.length, 3);
 for (const tab of tabs) assert.doesNotMatch(tab, /\shidden/);
 console.log("everybody gets the same Get Mewla");
