@@ -62,7 +62,7 @@ func TestABlankPageIsNeitherKeptNorSent(t *testing.T) {
 	b := New(t.TempDir(), screens)
 	at := time.Now()
 	b.now = func() time.Time { return at }
-	if err := b.keep("mh-1"); err != nil {
+	if _, err := b.keep("mh-1"); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := b.Before("mh-1", time.Time{}, false)
@@ -74,7 +74,7 @@ func TestABlankPageIsNeitherKeptNorSent(t *testing.T) {
 	}
 	at = at.Add(time.Minute)
 	screens.goTo(true, 255)
-	if err := b.keep("mh-1"); !errors.Is(err, ErrNone) {
+	if _, err := b.keep("mh-1"); !errors.Is(err, ErrNone) {
 		t.Fatalf("an empty page was kept: %v", err)
 	}
 	if got, err := b.Before("mh-1", time.Time{}, false); err != nil || !got.At.Equal(want.At) {
