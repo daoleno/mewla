@@ -11,47 +11,39 @@ function pickPlatform(platform) {
   all('[data-for]').forEach(panel => panel.hidden = !panel.dataset.for.split(' ').includes(platform))
 }
 all('[data-platform]').forEach(button => button.onclick = () => pickPlatform(button.dataset.platform))
-pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /Macintosh/.test(navigator.userAgent) ? 'mac' : 'sh')
+// Which tab is open first; all three are there for everybody. X11 is a Linux desktop.
+pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /X11/.test(navigator.userAgent) ? 'sh' : 'mac')
 
 const one = selector => document.querySelector(selector)
 
 // Follow the Android guide's public Play switch. Until then the guide starts with joining the testers group.
-if (document.documentElement.dataset.phone !== 'ios') {
-  fetch('get/moved.json', { cache: 'no-store' })
-    .then(response => response.ok ? response.json() : null)
-    .then(moved => {
-      if (typeof moved?.play !== 'string' || !moved.play.startsWith('https://play.google.com/')) return
-      const button = one('.on-android .download')
-      button.href = moved.play
-      button.lastChild.textContent = ' Get it on Google Play'
-      one('.apps a[href="get/android/"]').lastChild.textContent = ' Android · Google Play'
-    })
-    .catch(() => {})
-}
+fetch('get/moved.json', { cache: 'no-store' })
+  .then(response => response.ok ? response.json() : null)
+  .then(moved => {
+    if (typeof moved?.play !== 'string' || !moved.play.startsWith('https://play.google.com/')) return
+    const button = one('.apps a[href="get/android/"]')
+    button.href = moved.play
+    button.textContent = 'Google Play'
+  })
+  .catch(() => {})
 
-// The address beside step 2 on a phone: the phone's own share sheet, or a copy where it has none.
+// These steps, to the computer: the system's own share sheet, or the link copied where there is none.
 const send = one('.send')
-const sendIcon = name => send.querySelector('use').setAttribute('href', '#' + name)
-const sendsBy = navigator.share ? 'share' : 'copy'
 const SEND = {title: 'Mewla', url: 'https://mewla.ai/#get'}
-if (sendsBy === 'copy') {
-  sendIcon('copy')
-  send.setAttribute('aria-label', 'Copy mewla.ai')
+function showSend(icon, label) {
+  send.querySelector('use').setAttribute('href', '#' + icon)
+  send.querySelector('span').textContent = label
 }
+if (!navigator.share) showSend('copy', 'Copy link for your computer')
 send.onclick = async () => {
-  if (sendsBy === 'share') return navigator.share(SEND).catch(() => {})
+  if (navigator.share) return navigator.share(SEND).catch(() => {})
   try {
     await navigator.clipboard.writeText(SEND.url)
+    showSend('tick', 'Link copied')
+    setTimeout(() => showSend('copy', 'Copy link for your computer'), 1500)
   } catch {
-    getSelection().selectAllChildren(one('.address strong'))
-    return
+    showSend('copy', 'mewla.ai')
   }
-  sendIcon('tick')
-  send.setAttribute('aria-label', 'Copied')
-  setTimeout(() => {
-    sendIcon('copy')
-    send.setAttribute('aria-label', 'Copy mewla.ai')
-  }, 1500)
 }
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')

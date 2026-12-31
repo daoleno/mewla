@@ -24,6 +24,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .step p { margin: 0 0 16px; color: var(--muted); }
 .step p b { color: var(--ink); }
 .step .download { justify-content: center; width: 100%; min-height: 52px; font-size: 18px; margin-bottom: 18px; }
+.step .download + .also { justify-content: center; width: 100%; margin-top: -6px; margin-bottom: 14px; }
 .download svg { width: 22px; height: 22px; flex: none; }
 .step p.seen { margin: 24px 0 7px; font: 600 12px/1.4 DM, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
 .step .hint, .step .mac { margin: 12px 0 0; font-size: 14px; }

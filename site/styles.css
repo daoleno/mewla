@@ -16,11 +16,11 @@ nav a{min-height:42px}
 nav .cta{padding:11px 19px;font-size:15px}
 .cta:hover,.download:hover{transform:translateY(-3px)}
 .lead{font-size:21px;max-width:610px;margin:20px auto 0;text-wrap:pretty}
-.intro,.demo,.steps>div{min-width:0}
+.intro,.demo,.steps>li{min-width:0}
 h2{text-wrap:balance}
 #get{padding:82px 0}
 #get h2,#get .lead{text-align:center}
-.steps{display:grid;grid-template-columns:1.1fr 1fr;margin:52px 0}
+.steps{display:grid;grid-template-columns:1fr 1.1fr;margin:52px 0;padding:0;list-style:none}
 .steps h3{margin-bottom:22px}
 .steps b{font:bold 16px/28px DM;display:inline-block;width:28px;text-align:center;background:var(--button);color:white;border-radius:50%;margin-right:6px;vertical-align:3px}
 .steps p{margin:14px 0}
@@ -94,7 +94,6 @@ figcaption,footer strong{font:400 25px/1.25 Kalam,cursive}
   .airmail nav{height:72px;gap:19px;font-size:14px}
   .airmail .logo{font-size:24px;gap:6px}
   .airmail .logo img{width:32px}
-  .airmail .setup,.airmail nav .cta{display:none}
   .hero{padding:8px 0 25px}
   .hero h1{font-size:min(13.4vw,76px);line-height:1}
   .hero em{display:block}
@@ -114,6 +113,9 @@ figcaption,footer strong{font:400 25px/1.25 Kalam,cursive}
 @media(max-width:355px){
   .actions a{padding:0 15px}
   .row{gap:7px}
+  .airmail nav{gap:10px}
+  .airmail nav .cta{padding:7px 9px;white-space:nowrap}
+  .airmail nav .cta .ic{display:none}
 }
 
 /* ---- Sections: felt cats on airmail paper. Each stage is built from CSS cards; the cats are die-cut stickers. ---- */
@@ -143,7 +145,8 @@ footer{position:relative;background:var(--navy);color:#fffdf8}
 .marks,.choices,.apps{flex-wrap:wrap}
 .marks{justify-content:center}
 
-.choices button{padding:5px 12px;border-radius:30px}
+.choices button{padding:5px 14px;border:1.5px dashed var(--stitch);border-radius:30px}
+.choices button[aria-pressed=true]{border-style:solid;border-color:transparent}
 button[aria-pressed=true]{background:var(--button);color:white}
 button:hover:not([aria-pressed=true]){text-decoration:underline;text-underline-offset:3px}
 .small{font-size:15px}
@@ -185,43 +188,32 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 /* Get */
 
 .steps{background:var(--paper);position:relative}
-/* Two stubs of one airmail ticket: an inset on every side, a perforation between them with a punched notch at
-   each end (the section's ground shows through), and the first row of buttons level across both. */
-.steps>div{padding:34px 38px 36px;position:relative}
-.steps>div+div{border-left:2px dashed var(--stitch)}
-.steps>div+div:before,.steps>div+div:after{content:"";position:absolute;left:-10px;width:18px;height:18px;border-radius:50%;background:var(--bg)}
-.steps>div+div:before{top:-11px}
-.steps>div+div:after{bottom:-11px}
-.steps .choices,.steps .apps{min-height:52px;margin-bottom:22px}
-.steps .apps{gap:10px 12px}
-.steps .apps+.store-line{margin-top:-8px}
-.steps .apps~.store-line{color:var(--muted)}
-/* A link in a line of text, 44px to a finger without moving the line. */
-.store-line a{position:relative;padding:14px 4px;margin:0 -4px}
-/* The last line of either stub sits on the inset, whichever platform is picked. */
-.steps .mac-get>p:last-child,.steps [data-for="sh ps"]>p:last-child{margin-bottom:0}
+/* One airmail ticket: the phone and the computer side by side, the code across the bottom; a perforation between them
+   with a punched notch at each end (the section's ground shows through). */
+.steps>li{padding:34px 38px 36px;position:relative}
+.steps>li+li{border-left:2px dashed var(--stitch)}
+.steps>li:last-child{grid-column:1/-1;border-left:0;border-top:2px dashed var(--stitch);display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:24px;padding-bottom:26px}
+.steps>li:last-child :is(h3,p,.detail){margin:0}
+.steps>li:last-child p{flex:1 1 240px}
+.steps>li+li:before,.steps>li+li:after{content:"";position:absolute;top:-10px;width:18px;height:18px;border-radius:50%;background:var(--bg)}
+.steps>li+li:before{left:-11px}
+.steps>li:last-child:after{right:-11px}
+.steps>li:nth-child(2):after{display:none}
+.steps .choices{min-height:52px;margin-bottom:22px}
+/* Both phones, side by side at every width. */
+.steps .apps{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.steps .apps>div{display:grid;gap:10px;align-content:start}
+.steps h4{display:flex;align-items:center;gap:8px;margin:0;min-height:52px;font:700 19px/1.2 DM,Arial,sans-serif}
+.steps .apps .download,.steps .apps .also{width:100%;justify-content:center}
+.also{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:10px 18px;border:1px solid #6b84b8;border-radius:40px;font-size:16px;transition:transform .25s}
+.also:hover{transform:translateY(-3px)}
+.steps .send{margin-top:22px}
+/* As wide as a computer, the page is there already. */
+@media(min-width:951px){.steps .send{display:none}}
+.steps>li>p:last-child{margin-bottom:0}
+.steps [data-for]>p:last-child{margin-bottom:0}
 .cmd{border:1.5px dashed var(--stitch)}
 #get{padding-top:34px;padding-bottom:96px}
-/* On a phone (html[data-phone], index.html's head): the app first, then the computer, then the code. */
-html:not([data-phone]) .from-phone,[data-phone] .from-computer,
-[data-phone=ios] .on-android,[data-phone=android] .on-ios{display:none}
-.steps.from-phone{display:block;max-width:560px;margin:32px auto 44px;padding:0;list-style:none}
-.from-phone li{position:relative;padding:26px 22px 24px}
-.from-phone li+li{border-top:2px dashed var(--stitch)}
-.from-phone li+li:before,.from-phone li+li:after{content:"";position:absolute;top:-10px;width:18px;height:18px;border-radius:50%;background:var(--bg)}
-.from-phone li+li:before{left:-11px}
-.from-phone li+li:after{right:-11px}
-.from-phone h3{padding-right:120px;margin-bottom:20px;min-height:58px;display:flex;align-items:center;gap:10px}
-.from-phone h3 b{flex:none;margin:0}
-.from-phone .stk{position:absolute;top:8px;right:16px;width:104px}
-.from-phone li:first-child .stk{top:-14px}
-.from-phone .download{width:100%;justify-content:center;min-height:58px;font-size:19px}
-.from-phone p{margin:14px 0 0}
-.from-phone .small{color:var(--muted)}
-.address{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 18px;border:1.5px dashed var(--stitch);border-radius:999px;background:var(--surface)}
-.address .send{background:none;border:1.5px solid var(--hair);color:var(--soft)}
-.address strong{flex:1;font:800 32px/1.1 InterDisplay,Arial,sans-serif;letter-spacing:-.045em;user-select:all}
-
 :focus-visible{outline:3px solid var(--soft);outline-offset:4px}
 .home{max-width:740px;width:99%;margin:0 auto 28px;aspect-ratio:870/315;overflow:hidden}
 
@@ -232,11 +224,10 @@ h2{font-size:47px}
 .track{--inset:18px}
 }
 @media(max-width:950px){
-.steps>div{padding:30px 32px 32px}
-.steps>div+div{border-left:0;border-top:2px dashed var(--stitch)}
-.steps>div+div:before,.steps>div+div:after{top:-10px;left:auto}
-.steps>div+div:before{left:-11px}
-.steps>div+div:after{right:-11px;bottom:auto}
+.steps>li{padding:30px 32px 32px}
+.steps>li+li{border-left:0;border-top:2px dashed var(--stitch)}
+.steps>li:nth-child(2):after{display:block;right:-11px}
+.steps>li:last-child h3{flex-basis:100%}
 .scene .wrap,#ask .wrap{display:flex;flex-direction:column;gap:25px;text-align:center}
 .demo,.intro{width:100%}
 .demo{max-width:620px;margin:auto}
@@ -273,9 +264,12 @@ h3{font-size:24px}
 .fcat{width:96px}
 .airmail footer .wrap{gap:10px 16px;justify-content:center;font-size:14px}
 .airmail footer strong{text-align:center}
-.steps .choices{display:grid;grid-template-columns:auto 1fr auto;gap:2px;font-size:13px}
-.steps .choices button{padding:4px 6px;line-height:1.2}
-.steps>div{padding:24px 18px 26px}
+.steps .choices{display:grid;grid-template-columns:auto 1fr auto;gap:5px;font-size:13px}
+.steps .choices button{padding:4px 7px;line-height:1.2}
+.steps>li{padding:24px 18px 26px}
+.steps .apps{gap:12px}
+.steps h4{min-height:32px}
+.steps .apps .download,.steps .apps .also{padding-left:8px;padding-right:8px}
 .steps h3{margin-bottom:16px}
 .steps b{vertical-align:1px}
 .cmd code{font-size:12px}
@@ -289,10 +283,10 @@ h2{font-size:35px}
 .jobname{font-size:18px}
 .me{font-size:17px}
 .steps .choices button{padding:4px}
-.steps .apps .download{padding:12px 14px;gap:8px;font-size:15px}
+.steps .apps .download,.steps .apps .also{padding-left:4px;padding-right:4px;font-size:14px}
 }
 @media(max-width:340px){
-.steps .choices{display:flex;gap:2px 4px}
+.steps .choices{display:flex;gap:6px}
 .steps .choices button{padding:4px 10px}
 }
 @media(prefers-reduced-motion:no-preference){

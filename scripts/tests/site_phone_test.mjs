@@ -1,44 +1,57 @@
-// Which visitors get the phone's three steps on the homepage (the script in site/index.html's head), and that both
-// orders lead to the same places. Run: node scripts/tests/site_phone_test.mjs
+// Everybody gets the same "Get Mewla", whatever they hold and wherever they are: both phones, every computer.
+// Run: node scripts/tests/site_phone_test.mjs
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-const html = readFileSync(new URL("../../site/index.html", import.meta.url), "utf8");
-const src = html.match(/<script>\n(\/\/ A visitor on a phone[\s\S]*?)<\/script>/)[1];
-const seen = (userAgent, maxTouchPoints = 0) => {
-  const document = { documentElement: { dataset: {} } };
-  new Function("navigator", "document", src)({ userAgent, maxTouchPoints }, document);
-  return document.documentElement.dataset.phone ?? "";
-};
-const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
-const cases = [
-  ["iPhone Safari", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1", 5, "ios"],
-  ["iPhone, inside X", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Twitter for iPhone/11.40", 5, "ios"],
-  ["iPad", MAC, 5, "ios"],
-  ["Mac", MAC, 0, ""],
-  ["Android Chrome", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/147.0.0.0 Mobile Safari/537.36", 5, "android"],
-  ["Linux", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/147.0.0.0 Safari/537.36", 0, ""],
-  ["Windows with a touch screen", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/147.0.0.0 Safari/537.36", 10, ""],
-];
-let fail = 0;
-for (const [name, agent, touch, want] of cases) {
-  const got = seen(agent, touch);
-  if (got !== want) { fail++; console.log("FAIL", name, JSON.stringify(got)); }
-}
-const store = html.match(/https:\/\/apps\.apple\.com\/app\/mewla\/id\d+/g) ?? [];
-// Each order has the button and the mainland line.
-if (store.length !== 4 || new Set(store).size !== 1) { fail++; console.log("FAIL the App Store link differs between the computer's steps and the phone's", store); }
-// A phone must reach the same guide as desktop without pinning the beta after Play goes public.
-const android = html.match(/<div class="on-android">([\s\S]*?)<\/div>/)[1];
-const links = [...android.matchAll(/<a ([^>]+)>(.*?)<\/a>/g)];
-assert.equal(links.length, 2);
-assert.match(links[0][1], /class="download"/);
-assert.match(links[0][1], /data-count="app"/);
-assert.match(links[0][1], /href="get\/android\/"/);
-assert.match(links[0][2], /Google Play beta/);
-assert.match(links[1][1], /href="get\/android\/#apk"/);
-assert.match(links[1][2], /APK/);
-assert.doesNotMatch(android, /allow the install|\.apk/i);
-assert.equal(html.match(/href="get\/android\/"/g)?.length, 2);
+import { readFileSync, readdirSync } from "node:fs";
+const site = new URL("../../site/", import.meta.url);
+const read = (path) => readFileSync(new URL(path, site), "utf8");
 
-if (fail) { console.log(`${fail} failed`); process.exit(1); }
-console.log("all phone steps cases pass");
+// Nothing on the site is shown or left out by device or country.
+const files = readdirSync(site, { recursive: true }).map((path) => path.replaceAll("\\", "/")).filter((path) => /\.(html|css|js)$/.test(path));
+assert.ok(files.includes("index.html") && files.includes("get/ios/index.html"));
+for (const path of files) {
+  assert.doesNotMatch(read(path), /data-phone|dataset\.phone|from-phone|from-computer|on-ios|on-android|store-line|class="[^"]*\b(elsewhere|mainland)\b/, path);
+}
+// The browser's name only picks which computer tab is open first.
+const main = read("main.js");
+const guesses = main.split("\n").filter((line) => line.includes("userAgent"));
+assert.equal(guesses.length, 1);
+assert.match(guesses[0], /^pickPlatform\(/);
+for (const path of files.filter((path) => path !== "main.js")) assert.doesNotMatch(read(path), /userAgent|maxTouchPoints/, path);
+const first = (userAgent) => {
+  let got;
+  new Function("navigator", "pickPlatform", guesses[0])({ userAgent }, (platform) => { got = platform; });
+  return got;
+};
+assert.equal(first("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), "ps");
+assert.equal(first("Mozilla/5.0 (X11; Linux x86_64)"), "sh");
+for (const agent of ["(Macintosh; Intel Mac OS X 10_15_7)", "(iPhone; CPU iPhone OS 26_1 like Mac OS X)", "(Linux; Android 10; K)"]) assert.equal(first(`Mozilla/5.0 ${agent}`), "mac");
+
+// One list of steps, nothing folded: the app, the computer, the code.
+const html = read("index.html");
+const get = html.slice(html.indexOf('<section id="get">'), html.indexOf("</main>"));
+assert.equal(html.match(/<ol class="steps">/g)?.length, 1);
+assert.doesNotMatch(get, /<details|\shidden[\s>]/);
+assert.deepEqual([...get.matchAll(/<h3><b>(\d)<\/b> ([^<]+)<\/h3>/g)].map(([, n, name]) => `${n} ${name}`), ["1 Get the app", "2 On your computer", "3 Scan the code"]);
+
+// Every way to the app, each counted as one.
+const apps = [...get.matchAll(/<a class="(\w+)" data-count="app" href="([^"]+)">([^<]+)<\/a>/g)].map(([, ...link]) => link);
+assert.deepEqual(apps, [
+  ["download", "https://apps.apple.com/app/mewla/id6846463285", "App Store"],
+  ["also", "https://testflight.apple.com/join/mG4MkEp3", "TestFlight"],
+  ["download", "get/android/", "Google Play beta"],
+  ["also", "get/android/#apk", "APK"],
+]);
+// Every computer, with what visit.js counts as a download, and the way there from a phone.
+assert.deepEqual([...get.matchAll(/data-platform="(\w+)"/g)].map(([, name]) => name), ["mac", "sh", "ps"]);
+assert.match(get, /class="mac-get" data-for="mac"><a class="download" href="https:\/\/github\.com\/daoleno\/mewla\/releases\/latest\/download\/Mewla-macos-arm64\.dmg"/);
+assert.match(get, /class="cmd cmd-card" data-link="installScript"><code data-cmd="curl -fsSL \{\} \| sh">/);
+assert.match(get, /class="cmd cmd-card"><code>irm https:\/\/mewla\.ai\/install\.ps1 \| iex</);
+assert.match(get, /class="also send" data-count="share"/);
+
+// The iPhone page has both ways too, and the Android page never hides the APK.
+const ios = read("get/ios/index.html");
+for (const [, href] of apps.slice(0, 2)) assert.ok(ios.includes(`href="${href}"`), href);
+const tabs = [...read("get/android/index.html").matchAll(/<button class="tab[^>]*>/g)].map(([tag]) => tag);
+assert.equal(tabs.length, 3);
+for (const tab of tabs) assert.doesNotMatch(tab, /\shidden/);
+console.log("everybody gets the same Get Mewla");

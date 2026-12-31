@@ -40,10 +40,10 @@ describe("onboarding copy follows the homepage", () => {
   test("welcome is the hero", () => {
     expect(text(site.match(/<h1>(.*?)<\/h1>/)![1])).toBe(WELCOME_TITLE);
   });
-  test("the steps are the homepage's steps on a phone, in its order and words", () => {
-    const steps = site.slice(site.indexOf('<ol class="steps from-phone">'), site.indexOf("</ol>"));
+  test("the steps are the homepage's steps, in its order and words", () => {
+    const steps = site.slice(site.indexOf('<ol class="steps">'), site.indexOf("</ol>"));
     expect([...steps.matchAll(/<h3><b>\d<\/b> (.*?)<\/h3>/g)].map((step) => step[1])).toEqual([STEPS.app, STEPS.computer, STEPS.code]);
-    expect(steps).toContain(`<span>Open</span><strong>${COMPUTER_ADDRESS}</strong>`);
+    expect(COMPUTER_LINK).toBe(`https://${COMPUTER_ADDRESS}/#get`);
     expect(siteScript).toContain(`url: '${COMPUTER_LINK}'`);
   });
   test("install and start are the homepage's install steps", () => {
