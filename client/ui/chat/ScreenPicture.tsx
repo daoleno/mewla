@@ -8,7 +8,7 @@ import { animateLayout } from "../kit/moves";
 import { agentDisplays, displayOfWorker, keptPictures, noteStill, picturesGiven, seenStill } from "../screenfloat/agentDisplays";
 import { agentViewUp, openAgentView } from "../screenview/open";
 import { phoneViewShape } from "../screenview/room";
-import { createTurns, followStills } from "../screenview/stills";
+import { createTurns, DRAWN_MS, followStills } from "../screenview/stills";
 import { current, workers } from "../session";
 import { Tap } from "./hold/Holdable";
 
@@ -57,13 +57,24 @@ export function ScreenPicture(props: { screen: () => CardScreen | null; title: (
   const worker = computed(() => { const s = props.screen(); return s?.shown ? s.worker : ""; });
   const { first, second, top, newest, drawn, show, reset, end } = createTurns();
   const up = signal(false);
+  /** The first picture can be drawn at once: until it is decoded, its room would be an empty box. */
+  const ready = signal(false);
   let begun = false;
   effect(() => {
     const now = worker();
-    if (now) untracked(() => reset(seenStill(seenKey(now))));
+    untracked(() => {
+      const seen = now ? seenStill(seenKey(now)) : null;
+      if (now) reset(seen);
+      ready.set(seen !== null);
+    });
   });
   effect(() => {
-    const now = Boolean(worker()) && newest() !== null;
+    if (!worker() || newest() === null || ready()) return;
+    const patience = setTimeout(() => ready.set(true), DRAWN_MS);
+    return () => clearTimeout(patience);
+  });
+  effect(() => {
+    const now = Boolean(worker()) && newest() !== null && ready();
     untracked(() => {
       if (now === up()) return;
       // Drawn with its picture, or without it, it moves nothing: only a change under the person's eyes does.
@@ -93,7 +104,9 @@ export function ScreenPicture(props: { screen: () => CardScreen | null; title: (
     </If>
   );
   return (
-    <If when={up()}>
+    <If when={up()} else={<If when={worker() && !ready() && newest()}>
+      <Image src={newest()!.src} fadeDuration={0} onLoad={() => ready.set(true)} accessibilityElementsHidden class="absolute size-px opacity-0" />
+    </If>}>
       <View class="px-2 pb-2">
         <Tap ref={(node) => { box = node; }} testID="agent-screen" label={[props.title(), props.words()].filter(Boolean).join(", ")} onPress={open}
           class="overflow-hidden rounded-(--radius-control) border border-border bg-ph active:opacity-80" style={{ aspectRatio: 16 / 10, backgroundColor: newest()?.edge }}>
