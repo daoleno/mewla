@@ -111,6 +111,9 @@ type Book struct {
 	screens Screens
 	now     func() time.Time
 	settle  time.Duration
+	// again is when a page that had nothing on it after a tool call is looked
+	// at again: one that was only loading has something by then.
+	again []time.Duration
 
 	mu    sync.Mutex
 	seq   uint64
@@ -159,7 +162,7 @@ type live struct {
 
 // New opens the book kept under dir, for the agents' screens.
 func New(dir string, screens Screens) *Book {
-	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, laid: map[string]time.Time{}, parted: map[string]int64{}, toPart: map[string]bool{}, blank: map[string]bool{}, stop: make(chan struct{}), works: map[string]workName{}}
+	b := &Book{dir: dir, screens: screens, now: time.Now, settle: settle, again: []time.Duration{2 * time.Second, 5 * time.Second}, steps: map[string]agentstep.Step{}, lives: map[string]*live{}, kept: map[string][]int64{}, due: map[string]*time.Timer{}, laid: map[string]time.Time{}, parted: map[string]int64{}, toPart: map[string]bool{}, blank: map[string]bool{}, stop: make(chan struct{}), works: map[string]workName{}}
 	b.seq = uint64(b.now().UnixMilli())
 	b.load()
 	b.loadPhone()
@@ -228,20 +231,18 @@ func (b *Book) Ended(worker string) {
 		b.mu.Lock()
 		delete(b.due, worker)
 		b.mu.Unlock()
-		b.keepSoon(worker, stillLoading)
+		b.keepSoon(worker, b.again)
 	})
 }
 
-// stillLoading is when a page that had nothing on it after a tool call is
-// looked at again: one that was only loading has something by then.
-var stillLoading = []time.Duration{2 * time.Second, 5 * time.Second}
-
 func (b *Book) keepSoon(worker string, again []time.Duration) {
-	err := b.keep(worker)
+	empty, err := b.keep(worker)
 	if err != nil && !errors.Is(err, ErrNone) {
 		logger.Debug("no picture kept of an agent's screen", slog.String("worker_id", worker), applog.Err(err))
 	}
-	if len(again) == 0 || !b.Blank(worker) {
+	// By what this look saw, not by Blank: a chat that watches the page may
+	// have seen it load since, and keeps no picture.
+	if len(again) == 0 || !empty {
 		return
 	}
 	b.mu.Lock()
@@ -325,27 +326,28 @@ func (b *Book) shown(worker string) (shown, theirs bool) {
 	return false, false
 }
 
-func (b *Book) keep(worker string) error {
+// keep keeps a picture of a Worker's screen, or says its page is empty.
+func (b *Book) keep(worker string) (empty bool, err error) {
 	shown, theirs := b.shown(worker)
 	if !shown || theirs {
-		return ErrNone
+		return false, ErrNone
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	view, err := b.screens.Glance(worker)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer view.Close()
 	picture, err := view.Next(ctx, 0)
 	if err != nil {
-		return err
+		return false, err
 	}
 	still, err := b.encode(worker, picture)
 	if err != nil {
-		return err
+		return errors.Is(err, ErrNone), err
 	}
-	return b.write(worker, still)
+	return false, b.write(worker, still)
 }
 
 func (b *Book) write(worker string, still Still) error {

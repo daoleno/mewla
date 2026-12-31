@@ -2,7 +2,6 @@ package stills
 
 import (
 	"bytes"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -144,34 +143,51 @@ func TestSomePagesHaveNoLastPictureOfTheirOwn(t *testing.T) {
 	}
 }
 
+// loadingScreens is fakeScreens whose page is empty at the first look and has
+// loaded by the time that look is over.
+type loadingScreens struct {
+	*fakeScreens
+	once   sync.Once
+	loaded func()
+}
+
+func (f *loadingScreens) Glance(worker string) (*vdisplay.Viewer, error) {
+	v, err := f.fakeScreens.Glance(worker)
+	over := v.Close
+	v.Close = func() { over(); f.once.Do(f.loaded) }
+	return v, err
+}
+
 // The agent closed its last page and its window stands on about:blank: the window says so, for the app to show the last picture.
 func TestAWindowOnAnEmptyPageSaysSo(t *testing.T) {
-	old := stillLoading
-	stillLoading = []time.Duration{20 * time.Millisecond}
-	t.Cleanup(func() { stillLoading = old })
-	screens := newFakeScreens()
+	fake := newFakeScreens()
+	fake.goTo(true, 255)
+	screens := &loadingScreens{fakeScreens: fake}
 	b := New(t.TempDir(), screens)
-	b.settle = time.Millisecond
-	wait := func(want bool) {
-		t.Helper()
-		for deadline := time.Now().Add(3 * time.Second); b.Blank("mh-1") != want; time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("blank is not %v", want)
-			}
+	b.settle, b.again = time.Millisecond, []time.Duration{time.Millisecond}
+	var said atomic.Bool
+	screens.loaded = func() {
+		said.Store(b.Blank("mh-1"))
+		fake.goTo(false, 40)
+		// A chat that watches the page sees it first.
+		v, _ := fake.Glance("mh-1")
+		defer v.Close()
+		if picture, err := v.Next(t.Context(), 0); err == nil {
+			_, _ = b.encode("mh-1", picture)
 		}
 	}
-	screens.goTo(true, 255)
-	b.Ended("mh-1")
-	wait(true)
 	// It was only loading: looked at again, it has something on it, and a picture is kept.
-	screens.goTo(false, 40)
-	wait(false)
-	if _, err := b.Before("mh-1", time.Time{}, false); errors.Is(err, ErrNone) {
-		t.Fatal("a page that took a while to load left no picture")
+	used(t, b)
+	if !said.Load() || b.Blank("mh-1") {
+		t.Fatalf("blank: %v while it was empty, %v once it had loaded", said.Load(), b.Blank("mh-1"))
 	}
 	// After a restart nobody has looked yet.
-	screens.goTo(true, 255)
-	b = New(t.TempDir(), screens)
+	fake.goTo(true, 255)
+	b = New(t.TempDir(), fake)
 	b.Look("mh-1")
-	wait(true)
+	for deadline := time.Now().Add(3 * time.Second); !b.Blank("mh-1"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an empty page looked at after a restart is not said to be blank")
+		}
+	}
 }

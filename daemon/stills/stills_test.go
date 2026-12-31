@@ -236,7 +236,7 @@ func TestAPageLeftForThePersonIsNotKept(t *testing.T) {
 	b := New(t.TempDir(), screens)
 	for _, info := range []vdisplay.Info{{ID: "mh-1", Browser: 1, Left: true}, {ID: "mh-1", Browser: 1, Handoff: true}, {ID: "mh-1"}} {
 		screens.set(info)
-		if err := b.keep("mh-1"); !errors.Is(err, ErrNone) {
+		if _, err := b.keep("mh-1"); !errors.Is(err, ErrNone) {
 			t.Fatalf("%+v: %v", info, err)
 		}
 	}
