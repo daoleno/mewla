@@ -1,35 +1,45 @@
 /**
- * First run on a phone: the homepage's three steps (the app, the computer, the code), the terminal's command as the second
- * way for the computer, the scanner, and the moment the phone is connected. Plain TS: the screen (ui/screens/Onboarding.tsx) only draws it.
+ * First run on a phone: the homepage's three steps (the app, the computer with its three ways, the code), the scanner, and
+ * the moment the phone is connected. Plain TS: the screen (ui/screens/Onboarding.tsx) only draws it.
  */
-export type OnboardingStep = "welcome" | "install" | "scan" | "connected";
+export type OnboardingStep = "welcome" | "scan" | "connected";
 
 // Copy follows the homepage (site/index.html); onboarding.test.ts keeps them in step.
 export const WELCOME_TITLE = "Naps all day. Ships all night.";
-/** The homepage's steps on a phone; the first is done by the time this shows. */
+/** The homepage's steps; the first is done by the time this shows. */
 export const STEPS = { app: "Get the app", computer: "On your computer", code: "Scan the code" };
-export const COMPUTER_ADDRESS = "mewla.ai";
-/** What Share gives: the homepage's download for the computer that opens it (site/main.js). */
-export const COMPUTER_LINK = "https://mewla.ai/#get";
-export const INSTALL_COMMAND = "curl -fsSL https://mewla.ai/install.sh | sh";
-export const INSTALL_NOTE = "Checksum-verified · no sudo · anonymous usage counts (opt out)";
+/** The homepage's three ways on the computer: the app to download, or a command and where it is typed. */
+export type ComputerWay = "mac" | "sh" | "ps";
+export const COMPUTER_WAYS: ReadonlyArray<{ key: ComputerWay; label: string; command?: { where: string; text: string } }> = [
+  { key: "mac", label: "Mac app" },
+  { key: "sh", label: "macOS / Linux / WSL2", command: { where: "Terminal · macOS (Apple Silicon), Linux or WSL2", text: "curl -fsSL https://mewla.ai/install.sh | sh" } },
+  { key: "ps", label: "Windows", command: { where: "PowerShell · Windows x64 (beta)", text: "irm https://mewla.ai/install.ps1 | iex" } },
+];
+/** The homepage has the download's button here; the app says where it is. */
+export const MAC_INSTALL = "On an Apple Silicon Mac, download Mewla from mewla.ai and open it.";
+/** Around the menu's own words, which the screen draws bold. */
+export const MAC_CODE = ["Choose ", "Pair a phone…", " from the cat in the menu bar to get your QR code."] as const;
 export const START_COMMAND = "mewla";
-export const START_NOTE = "Pick 1 and sign in with Google, Apple, GitHub or email.";
+export const START_CODE = " to get your QR code.";
+/** What Send gives: the homepage's steps for the computer that opens it (site/main.js). */
+export const COMPUTER_LINK = "https://mewla.ai/#get";
+export const SEND_LINK = "Send to your computer";
+/** The same where there is no share sheet. */
+export const COPY_LINK = "Copy link for your computer";
+/** As wide as a computer (the homepage's own width for it), the link has nowhere to go. */
+export const COMPUTER_WIDTH = 951;
 export const OTHER_WAYS_URL = "https://mewla.ai/docs/connect-and-pair/#choose-an-address";
 
 /** The step Back returns to, or null when Back should leave the screen. */
-export function previousOnboardingStep(step: OnboardingStep, cameFrom: OnboardingStep | null): OnboardingStep | null {
-  if (step === "install") return "welcome";
-  if (step === "scan") return cameFrom === "welcome" ? "welcome" : "install";
-  return null;
+export function previousOnboardingStep(step: OnboardingStep): OnboardingStep | null {
+  return step === "scan" ? "welcome" : null;
 }
 
 /** Brain's cat on each step (DESIGN.md, the cat's state map). */
-export type CatClip = "attention" | "working" | "delegating" | "offline";
+export type CatClip = "attention" | "delegating" | "offline";
 
 export function catClipFor(step: OnboardingStep, pairing: boolean, connection: string | undefined): CatClip {
   if (step === "welcome") return "attention";
-  if (step === "install") return "working";
   if (step === "scan") return pairing ? "attention" : "delegating";
   if (connection === "connected") return "attention";
   return connection === "connecting" || connection === "idle" ? "delegating" : "offline";
@@ -89,9 +99,11 @@ export interface CatBox {
 
 const HERO_SIZE = 164;
 const CORNER_SIZE = 88;
-/** Below this usable height the hero cat is smaller, so the steps and their buttons fit under it. */
-const SHORT_HEIGHT = 740;
-const SHORT_HERO_SIZE = 104;
+/** What stands under the hero cat: its title, the three steps and the button. The cat gets smaller to leave it whole. */
+const HERO_CONTENT = 552;
+const HERO_GAP = 28;
+const HERO_TOP = 12;
+const SMALL_HERO_SIZE = 88;
 /** Below this usable height (a phone on its side, a foldable's cover screen) the steps sit in two columns. */
 const COMPACT_HEIGHT = 520;
 const COMPACT_ZONE_MAX = 260;
@@ -114,27 +126,29 @@ export function heroCatBox(frame: Frame): CatBox {
   if (isCompactFrame(frame)) {
     return { cx: left + heroZoneWidth(frame) / 2, cy: top + usable / 2, size: Math.min(HERO_SIZE, usable - 32) };
   }
-  if (usable < SHORT_HEIGHT) return { cx: left + innerWidth(frame) / 2, cy: top + 16 + SHORT_HERO_SIZE / 2, size: SHORT_HERO_SIZE };
-  return { cx: left + innerWidth(frame) / 2, cy: top + Math.max(132, Math.round(usable * 0.27)), size: HERO_SIZE };
+  const room = usable - HERO_CONTENT - HERO_GAP;
+  const size = Math.min(HERO_SIZE, Math.max(SMALL_HERO_SIZE, room - HERO_TOP));
+  const cy = Math.max(HERO_TOP + size / 2, Math.min(Math.round(usable * 0.27), room - size / 2));
+  return { cx: left + innerWidth(frame) / 2, cy: top + cy, size };
 }
 
-/** The cat keeping watch beside the title on the install and scan steps. */
+/** The cat keeping watch beside the title on the scan step. */
 export function cornerCatBox({ width, top, right }: Frame): CatBox {
   return { cx: width - (right ?? 0) - 20 - CORNER_SIZE / 2, cy: top + 14 + CORNER_SIZE / 2, size: CORNER_SIZE };
 }
 
 export function catBoxForStep(step: OnboardingStep, frame: Frame): CatBox {
-  return step === "install" || step === "scan" ? cornerCatBox(frame) : heroCatBox(frame);
+  return step === "scan" ? cornerCatBox(frame) : heroCatBox(frame);
 }
 
 /** Where the hero steps' text starts: below the cat, or at the top beside it when compact. */
 export function belowHero(frame: Frame): number {
   if (isCompactFrame(frame)) return 0;
   const hero = heroCatBox(frame);
-  return hero.cy + hero.size / 2 + 28 - frame.top;
+  return hero.cy + hero.size / 2 + HERO_GAP - frame.top;
 }
 
-/** How tall the install and scan headers are, so the title clears the corner cat. */
+/** How tall the scan step's header is, so the title clears the corner cat. */
 export function headerHeight(frame: Frame): number {
   if (isCompactFrame(frame)) return 0;
   const corner = cornerCatBox(frame);

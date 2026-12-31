@@ -2,16 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  INSTALL_COMMAND,
-  INSTALL_NOTE,
+  COMPUTER_LINK,
+  COMPUTER_WAYS,
+  COMPUTER_WIDTH,
+  COPY_LINK,
+  MAC_CODE,
+  MAC_INSTALL,
   OTHER_WAYS_URL,
   PairLatch,
+  SEND_LINK,
+  START_CODE,
   START_COMMAND,
-  START_NOTE,
-  COMPUTER_ADDRESS,
-  COMPUTER_LINK,
   STEPS,
   WELCOME_TITLE,
+  belowHero,
   cameraRuns,
   cameraSearching,
   catBoxForStep,
@@ -31,6 +35,7 @@ import { NOT_A_CODE, alreadyPairedWith, pairWith, pairingProblem, pairingScopeCo
 import { installMemoryPlatform } from "./testing/memoryPlatform";
 
 const site = readFileSync(join(import.meta.dir, "../../site/index.html"), "utf8");
+const siteStyle = readFileSync(join(import.meta.dir, "../../site/styles.css"), "utf8");
 const siteScript = readFileSync(join(import.meta.dir, "../../site/main.js"), "utf8");
 const text = (html: string) => html.replace(/<br>/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 const directLink = (url = "http://10.0.0.5:9876", key = "b".repeat(64)) =>
@@ -43,32 +48,38 @@ describe("onboarding copy follows the homepage", () => {
   test("the steps are the homepage's steps, in its order and words", () => {
     const steps = site.slice(site.indexOf('<ol class="steps">'), site.indexOf("</ol>"));
     expect([...steps.matchAll(/<h3><b>\d<\/b> (.*?)<\/h3>/g)].map((step) => step[1])).toEqual([STEPS.app, STEPS.computer, STEPS.code]);
-    expect(COMPUTER_LINK).toBe(`https://${COMPUTER_ADDRESS}/#get`);
-    expect(siteScript).toContain(`url: '${COMPUTER_LINK}'`);
   });
-  test("install and start are the homepage's install steps", () => {
+  test("the computer's three ways are the homepage's, each with its words and command", () => {
+    expect([...site.matchAll(/<button data-platform="(\w+)">(.*?)<\/button>/g)].map(([, key, label]) => [key, label])).toEqual(COMPUTER_WAYS.map((way) => [way.key, way.label]));
+    const command = (key: string) => COMPUTER_WAYS.find((way) => way.key === key)!.command;
     const script = siteScript.match(/installScript: '([^']+)'/)![1];
     const pattern = site.match(/data-link="installScript"[^>]*><code data-cmd="([^"]+)"/)![1];
-    expect(INSTALL_COMMAND).toBe(pattern.replace("{}", script));
-    expect(site).toContain(`<p class="small">${INSTALL_NOTE}</p>`);
-    expect(site).toContain(`<code>${START_COMMAND}</code>`);
-    expect(site).toContain(`<p class="small">${START_NOTE} <a href="docs/connect-and-pair/#choose-an-address">Other ways to connect</a>`);
+    expect(command("sh")?.text).toBe(pattern.replace("{}", script));
+    expect(site).toContain(`<div class="cmd cmd-card"><code>${command("ps")!.text}</code>`);
+    for (const key of ["sh", "ps"]) expect(site).toContain(`<div data-for="${key}"><strong>${command(key)!.where}</strong>`);
+    expect(site).toContain(`<p>${MAC_INSTALL.split(", ")[0]}, `);
+    expect(site).toContain(`<p>${MAC_CODE[0]}<strong>${MAC_CODE[1]}</strong>${MAC_CODE[2]}</p>`);
+    expect(site).toContain(`<p>Run <code>${START_COMMAND}</code>${START_CODE}</p>`);
+  });
+  test("the button that sends the link is the homepage's, and leaves at its width", () => {
+    expect(site).toContain(`<span aria-live="polite">${SEND_LINK}</span>`);
+    expect(siteScript).toContain(`'${COPY_LINK}'`);
+    expect(siteScript).toContain(`url: '${COMPUTER_LINK}'`);
+    expect(siteStyle).toContain(`@media(min-width:${COMPUTER_WIDTH}px){.steps .send{display:none}}`);
+    expect(site).toContain('href="docs/connect-and-pair/#choose-an-address"');
     expect(OTHER_WAYS_URL).toBe("https://mewla.ai/docs/connect-and-pair/#choose-an-address");
   });
 });
 
 describe("onboarding steps", () => {
   test("Back walks the steps, then leaves", () => {
-    expect(previousOnboardingStep("install", "welcome")).toBe("welcome");
-    expect(previousOnboardingStep("scan", "install")).toBe("install");
-    expect(previousOnboardingStep("scan", "welcome")).toBe("welcome");
-    expect(previousOnboardingStep("welcome", null)).toBeNull();
-    expect(previousOnboardingStep("connected", "scan")).toBeNull();
+    expect(previousOnboardingStep("scan")).toBe("welcome");
+    expect(previousOnboardingStep("welcome")).toBeNull();
+    expect(previousOnboardingStep("connected")).toBeNull();
   });
 
   test("the cat follows the step and the connection; the seal is in only on Welcome and once Brain is home", () => {
     expect(catClipFor("welcome", false, undefined)).toBe("attention");
-    expect(catClipFor("install", false, undefined)).toBe("working");
     expect(catClipFor("scan", false, undefined)).toBe("delegating");
     expect(catClipFor("scan", true, undefined)).toBe("attention");
     expect(catClipFor("connected", false, "connected")).toBe("attention");
@@ -91,22 +102,22 @@ describe("onboarding steps", () => {
 const frame = (width: number, height: number, top: number, bottom: number) => ({ width, height, top, bottom });
 
 describe("onboarding layout", () => {
-  test("a phone upright keeps the cat above the text", () => {
-    for (const f of [frame(402, 874, 62, 34), frame(360, 800, 24, 0), frame(820, 1180, 24, 20)]) {
+  test("upright, the cat stands above the text, as large as the steps under it leave room for", () => {
+    for (const f of [frame(440, 956, 62, 34), frame(411, 914, 24, 24), frame(402, 874, 62, 34), frame(390, 844, 47, 34), frame(360, 780, 24, 24), frame(375, 667, 20, 0), frame(320, 640, 24, 24)]) {
       expect(isCompactFrame(f)).toBe(false);
       expect(heroZoneWidth(f)).toBe(0);
-      const usable = f.height - f.top - f.bottom;
-      expect(heroCatBox(f)).toEqual({ cx: f.width / 2, cy: f.top + Math.max(132, Math.round(usable * 0.27)), size: 164 });
-      expect(catBoxForStep("welcome", f)).toEqual(heroCatBox(f));
+      const cat = heroCatBox(f);
+      expect(cat.cx).toBe(f.width / 2);
+      expect(cat.size).toBeGreaterThanOrEqual(88);
+      expect(cat.size).toBeLessThanOrEqual(164);
+      expect(cat.cy - cat.size / 2).toBeGreaterThanOrEqual(f.top);
+      // 552 under it for the title, the steps and the button, unless the cat is as small as it gets.
+      if (cat.size > 88) expect(f.top + belowHero(f) + 552).toBeLessThanOrEqual(f.height - f.bottom);
+      expect(catBoxForStep("welcome", f)).toEqual(cat);
     }
-  });
-
-  test("a short phone upright gets a smaller cat, so the three steps and their buttons fit under it", () => {
-    for (const f of [frame(375, 667, 20, 0), frame(360, 780, 24, 24), frame(320, 640, 24, 24)]) {
-      expect(isCompactFrame(f)).toBe(false);
-      expect(heroCatBox(f).size).toBe(104);
-      expect(heroCatBox(f).cy - 52).toBeGreaterThanOrEqual(f.top);
-    }
+    expect(heroCatBox(frame(402, 874, 62, 34)).size).toBe(164);
+    // Room to spare: a little above the middle, not against the top.
+    expect(heroCatBox(frame(820, 1180, 24, 20))).toEqual({ cx: 410, cy: 24 + Math.round(1136 * 0.27), size: 164 });
   });
 
   test("short windows put the cat in a column of its own, inside the usable height", () => {
@@ -124,12 +135,11 @@ describe("onboarding layout", () => {
     expect(isCompactFrame(frame(600, 560, 0, 0))).toBe(false);
   });
 
-  test("the corner cat stays inside the frame on install and scan", () => {
+  test("the corner cat stays inside the frame on scan", () => {
     for (const f of [frame(390, 844, 47, 34), frame(750, 402, 0, 21)]) {
       const corner = cornerCatBox(f);
       expect(corner.cx + corner.size / 2).toBeLessThanOrEqual(f.width);
       expect(catBoxForStep("scan", f)).toEqual(corner);
-      expect(catBoxForStep("install", f)).toEqual(corner);
     }
   });
 

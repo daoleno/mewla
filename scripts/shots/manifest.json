@@ -56,11 +56,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "dark",
-      "commit": "6b1abb2e378f+dirty",
-      "taken": "2026-12-25",
-      "sha256": "6b2f0be6f840c2e40e389de691321beccc0760fc0a2fc1c769d18ded1150f84c",
+      "commit": "85f145c1355f+dirty",
+      "taken": "2026-12-31",
+      "sha256": "a79cb036227c059488ab3a214887a079f552315737e235f7febb75d9c02161d5",
       "render": "android-pair-ask-dark",
-      "render_print": "bbbffaa3b1168580"
+      "render_print": "d7d2da9b50811f4e"
     },
     "site/get/android/confirm-light.webp": {
       "lane": "android",
@@ -69,11 +69,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "light",
-      "commit": "6b1abb2e378f+dirty",
-      "taken": "2026-12-25",
-      "sha256": "6152ef442cd78cc5891585abf6f3854880ed8f7ba23144bee7f9bd6e8ef432bb",
+      "commit": "85f145c1355f+dirty",
+      "taken": "2026-12-31",
+      "sha256": "2651a2cfa228487ef2502814816931ec59d6adefdcd45fda5ef30700d3e59ec9",
       "render": "android-pair-ask-light",
-      "render_print": "3fa2b0d063df3563"
+      "render_print": "5fd39e9e5f7c5da7"
     },
     "site/get/android/welcome-dark.webp": {
       "lane": "android",
@@ -82,11 +82,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "dark",
-      "commit": "6b1abb2e378f+dirty",
-      "taken": "2026-12-25",
-      "sha256": "381e5f8de462d66bc79815b7338d146e393cc9b78159ad785ca19bf9001a7f8c",
+      "commit": "85f145c1355f+dirty",
+      "taken": "2026-12-31",
+      "sha256": "4a2f639168a4a971e0eb717498dc09e7684df8be9d98fbe2de11eb8eac62ae5d",
       "render": "android-first-run-dark",
-      "render_print": "daafbba99d546e56"
+      "render_print": "be86bd26ca97cd73"
     },
     "site/get/android/welcome-light.webp": {
       "lane": "android",
@@ -95,11 +95,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "light",
-      "commit": "6b1abb2e378f+dirty",
-      "taken": "2026-12-25",
-      "sha256": "52aa9ff8425c03bd5f5a5b280a0e31bceb05655081b867af0f285955f66df1a1",
+      "commit": "85f145c1355f+dirty",
+      "taken": "2026-12-31",
+      "sha256": "1f0f8e74aa4e18143ab9f1f685c7f07ef832935fa26129b6574ec1f2fa826c84",
       "render": "android-first-run-light",
-      "render_print": "c1f6a51a3ee207b5"
+      "render_print": "bb0edb810dcc9ed0"
     },
     "site/shots/gallery/android-dark.webp": {
       "lane": "android",
