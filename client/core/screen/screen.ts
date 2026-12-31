@@ -165,7 +165,7 @@ export interface AgentDisplay {
   step?: ScreenStep;
   /** The Work its agent does. */
   work?: string;
-  /** Its page has nothing on it (about:blank, once the agent closed its last page): the last picture says more. */
+  /** Its page has nothing on it (about:blank, once the agent closed its last page): the last picture says more. Absent: an older computer, which does not know. */
   blank?: boolean;
 }
 

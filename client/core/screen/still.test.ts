@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
 import { standsAsPage, cardScreen, parseKept, parseStill, saysChinese, screenActs, stepWords } from "./still";
 
-const display = (over: Partial<AgentDisplay> = {}): AgentDisplay => ({ id: "mh-1", width: 1280, height: 800, apps: 0, browser: 1, idle_s: 0, work: "w1", ...over });
+const display = (over: Partial<AgentDisplay> = {}): AgentDisplay => ({ id: "mh-1", width: 1280, height: 800, apps: 0, browser: 1, idle_s: 0, work: "w1", blank: false, ...over });
 
 describe("what the agent does, in words", () => {
   test("in the language its task is written in", () => {
@@ -69,6 +69,9 @@ describe("what a card has of its agent's screen", () => {
     expect(cardScreen({ work: "w1" }, [], kept, ended)).toEqual(last);
     // Its window is still there, on about:blank as the owner's 0G Worker left it 12-31.
     expect(cardScreen({ work: "w1" }, [display({ blank: true })], kept, ended)).toEqual(last);
+  });
+  test("done, on an older computer that does not say whether its window is empty, the last picture", () => {
+    expect(cardScreen({ work: "w1" }, [display({ blank: undefined })], kept, ended)).toEqual({ worker: "mh-1", live: false, shown: false });
   });
   // 12-31, the owner's phone: a done agent's page opened as a desktop-wide picture of it.
   test("done, or at rest, with its page still there, the press opens the page itself", () => {

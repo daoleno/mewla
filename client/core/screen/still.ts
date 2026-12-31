@@ -167,8 +167,8 @@ export function cardScreen(of: { work?: string; worker?: string }, displays: rea
   const there = displays.filter((d) => mine(d.id, d.work) && drawn(d)).sort((a, b) => (a.idle_s ?? 0) - (b.idle_s ?? 0));
   const works = there.find((d) => d.handoff || d.left || (!d.stopped && running(d.id) && (d.idle_s ?? 0) < REST_S));
   if (works) return { worker: works.id, live: true, shown: true };
-  // Its page is there still, whether its agent is done, rests or was stopped: a press opens the page, not a picture of it.
-  const open = there.find((d) => d.stopped) ?? there.find((d) => !d.blank);
+  // Its page is there still (an older computer cannot say so: its window may be empty), whether its agent is done, rests or was stopped: a press opens the page, not a picture of it.
+  const open = there.find((d) => d.stopped) ?? there.find((d) => d.blank === false);
   if (open) return { worker: open.id, live: true, shown: false };
   const last = kept.filter((k) => mine(k.id, k.work)).sort((a, b) => b.last - a.last)[0];
   return last ? { worker: last.id, live: false, shown: false } : null;

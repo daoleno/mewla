@@ -230,7 +230,7 @@ describe("an agent's screen in Brain's chat", () => {
   }, 40_000);
 
   test("done with its page still open, one press opens the page itself, live and laid out for this phone", async () => {
-    const app = await brainWith({ displays: [{ ...live, idle_s: 400 }], ended: true });
+    const app = await brainWith({ displays: [{ ...live, idle_s: 400, blank: false }], ended: true });
     await app.waitFor("id:agent-screen-open", { timeout: 10_000 });
     expect(app.shows("id:agent-screen")).toBe(false);
     await app.press("id:agent-screen-open");

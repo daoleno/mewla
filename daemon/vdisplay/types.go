@@ -91,8 +91,9 @@ type Info struct {
 	Viewers int  `json:"-"`
 	Laid    bool `json:"-"`
 	// Blank says the window's page has nothing on it (about:blank, once the agent closed its last page): the last
-	// picture says more than the window does (stills.Book.Blank).
-	Blank bool `json:"blank,omitempty"`
+	// picture says more than the window does (stills.Book.Blank). Always said:
+	// an app takes its absence for an older Mewla that does not know.
+	Blank bool `json:"blank"`
 }
 
 // Reflow is how an agent's browser window is shown to the person viewing it:
