@@ -155,8 +155,9 @@ See [Screen](screen.md), [Agents in your browser](your-browser.md),
 | `mewla heavy run -lock PATH -- <command>` | The same as a mutex on PATH: one job at a time for one device (a shared emulator lane), no admission by resources |
 | `mewla heavy status` | Running jobs (who, since when, CPU and memory now), waiting jobs with why, and the room left |
 | `mewla gc status [--all]` | What this Session holds and what Mewla collected |
+| `mewla gc plan` | Which finished worktrees and overgrown build folders Mewla would take now, and why it leaves the rest; takes nothing |
 | `mewla gc why <pid / path>` | What holds it, or "not Mewla's" |
-| `mewla gc keep <path> --until 7d --why "<reason>"` | Keep scratch past the Session (30 days at most) |
+| `mewla gc keep <path> --until 7d --why "<reason>"` | Keep scratch past the Session, or a worktree where it is (30 days at most) |
 | `mewla gc release <path / id>`, `mewla gc restore <id>` | Trash it now or end a keep; put a trashed item back |
 
 `mewla heavy` is for VMs, emulators, Gradle/Xcode/release builds and full

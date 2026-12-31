@@ -583,8 +583,17 @@ To keep something on purpose:
 | What | How |
 | --- | --- |
 | A file or folder in TMPDIR | `mewla gc keep PATH --until DATE --why REASON` (30 days at most). When the Session ends it moves to `~/.mewla/gc/kept/`; `mewla gc status` shows where, `mewla gc release ID` ends the keep. |
-| A cache later Sessions reuse | `$MEWLA_CACHE_DIR` (`~/.mewla/gc/cache`). Over 64 GiB, the least recently changed entries are deleted. |
+| A worktree under `$MEWLA_WORKTREE_ROOT` | It stays while it holds work or is in use (below). To keep a finished one too: `mewla gc keep PATH --until DATE --why REASON`; it stays where it is. |
+| A cache later Sessions reuse | `$MEWLA_CACHE_DIR` (`~/.mewla/gc/cache`). On Linux, over 64 GiB, the least recently changed entries are deleted. A Rust target folder over 30 GiB is cleared between builds. |
 | A process | A registered user `systemd` unit: [Keep a service after its Session ends](#keep-a-service-after-its-session-ends). |
+
+A git worktree under `~/.mewla/worktrees` goes to the trash for three days once
+its work is in the remote's default branch, every file is committed (its
+submodules' too), nothing in it has changed for 24 hours, and no Session,
+process, service or other repository uses it. Its branch stays. Files git
+ignores go with it. `mewla gc status --all` says why each of the others stays,
+and `mewla gc plan` looks again now. Mewla never takes a checkout or a worktree
+that is anywhere else.
 
 Do not create folders next to TMPDIR in `~/.mewla/t`: an unmarked item there
 goes to the trash once nothing uses it and it has not been touched for 48

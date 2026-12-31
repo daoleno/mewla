@@ -501,6 +501,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("resolve home: %w", err)
 	}
+	if statedir.Canonical(authManager.StorageDir()) == statedir.Canonical(statedir.Default(home)) {
+		w.CollectRounds()
+	}
 	agentTmux, err := agentTmuxDir(home, authManager.DaemonID())
 	if err != nil {
 		return fmt.Errorf("agent scratch: %w", err)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,15 +19,20 @@ import (
 	"github.com/daoleno/mewla/daemon/statedir"
 )
 
-const gcUsage = `Usage: mewla gc <status|why|keep|release|restore> [flags]
+const gcUsage = `Usage: mewla gc <status|plan|why|keep|release|restore> [flags]
 
   status            What this Session holds and what happens to it when it ends,
-                    and what the collector moved to its trash (--all: everyone's)
+                    what the collector moved to its trash, and why it left each
+                    worktree (--all: everyone's)
+  plan              Look at the worktrees and build folders now: which the
+                    collector would take, and why it leaves the rest. Takes
+                    nothing
   keep PATH --until DATE --why REASON
                     Keep a path in this Session's scratch past the Session, until
                     DATE (YYYY-MM-DD or a number of days: 7d; 30 days at most).
                     From Brain's host: a path in the t/ root outside every
                     Session's scratch, then trashed when the keep ends.
+                    Or a worktree in $MEWLA_WORKTREE_ROOT, which stays there
                     Keeping the same path again moves its date. Keeps do not
                     nest: a path inside or around another kept path is
                     refused; keep the outer one until the later date
@@ -48,6 +54,8 @@ func runGCCommand(args []string, stderr io.Writer) error {
 	switch args[0] {
 	case "status":
 		return runGCStatus(args[1:], os.Stdout, stderr)
+	case "plan":
+		return runGCPlan(args[1:], os.Stdout, stderr)
 	case "restore":
 		return runGCRestore(args[1:], os.Stdout, stderr)
 	case "keep":
@@ -87,6 +95,9 @@ type gcStatus struct {
 	Held    []gc.LedgerSession `json:"held"`
 	Kept    []gc.Keep          `json:"kept"`
 	Trash   []gcTrashItem      `json:"trash"`
+	// Looked is the collector's last round over the worktrees and the build
+	// folders in the shared cache, nil before the first.
+	Looked *gc.Round `json:"looked,omitempty"`
 }
 
 // gcToday is what the collector moved to the trash or deleted from the cache
@@ -190,9 +201,15 @@ func runGCStatus(args []string, stdout, stderr io.Writer) error {
 		}
 		entry := gcTrashItem{Item: item, Path: item.Path, Moved: item.Moved, DeleteAfter: item.DeleteAfter()}
 		if item.Moved {
-			entry.Bytes = gc.Size(item.Path)
+			entry.Bytes = item.Size()
 		}
 		status.Trash = append(status.Trash, entry)
+	}
+	if last, ok := gc.LastRound(root); ok {
+		if session != nil && !*all {
+			last = gcOwnRound(root, session.ID, last)
+		}
+		status.Looked = &last
 	}
 	if *asJSON {
 		encoder := json.NewEncoder(stdout)
@@ -242,6 +259,9 @@ func writeGCStatus(out io.Writer, status gcStatus) {
 		_ = tw.Flush()
 		fmt.Fprintln(out)
 	}
+	if status.Looked != nil {
+		writeGCRound(out, *status.Looked, "Looked at "+status.Looked.At.Local().Format("01-02 15:04"), "taken")
+	}
 	var total int64
 	for _, item := range status.Trash {
 		total += item.Bytes
@@ -262,6 +282,122 @@ func writeGCStatus(out io.Writer, status gcStatus) {
 			item.TrashedAt.Local().Format("01-02 15:04"), item.DeleteAfter.Local().Format("01-02 15:04"), item.Original, item.Reason)
 	}
 	_ = tw.Flush()
+}
+
+// gcOwnRound is what a round said of the worktrees the Session made or is in.
+func gcOwnRound(root, sessionID string, round gc.Round) gc.Round {
+	own := map[string]bool{}
+	made, _ := gc.WorktreesMade(root)
+	paths := made[sessionID]
+	if cwd, err := os.Getwd(); err == nil {
+		paths = append(paths, cwd)
+	}
+	for _, path := range paths {
+		if tree, ok := gc.WorktreeOf(root, path); ok {
+			own[tree] = true
+		}
+	}
+	mine := gc.Round{At: round.At, Worktrees: []gc.Verdict{}, Builds: []gc.Verdict{}}
+	for _, v := range round.Worktrees {
+		if own[v.Path] {
+			mine.Worktrees = append(mine.Worktrees, v)
+		}
+	}
+	return mine
+}
+
+// writeGCRound prints a round: per kind what goes, then what stays and why.
+func writeGCRound(out io.Writer, round gc.Round, when, goes string) {
+	for _, kind := range []struct {
+		name string
+		list []gc.Verdict
+	}{{"Worktrees", round.Worktrees}, {"Build folders", round.Builds}} {
+		if len(kind.list) == 0 {
+			continue
+		}
+		var taken int
+		for _, v := range kind.list {
+			if v.Takes {
+				taken++
+			}
+		}
+		fmt.Fprintf(out, "%s: %d, %d %s, %d left. %s\n", kind.name, len(kind.list), taken, goes, len(kind.list)-taken, when)
+		tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		for _, takes := range []bool{true, false} {
+			for _, v := range kind.list {
+				if v.Takes != takes {
+					continue
+				}
+				mark, size := "stays", ""
+				if takes {
+					mark = goes
+				}
+				if v.Bytes > 0 {
+					size = gcBytes(v.Bytes)
+				}
+				fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", filepath.Base(v.Path), mark, size, v.Why)
+			}
+		}
+		_ = tw.Flush()
+		fmt.Fprintln(out)
+	}
+}
+
+// runGCPlan judges the worktrees and build folders now, as the next round of
+// the collector would, and takes nothing.
+func runGCPlan(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("mewla gc plan", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "print JSON")
+	stateDir := fs.String("state-dir", "", "state directory (default: this Session's, else ~/.mewla)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errors.New("usage: mewla gc plan [--json] [--state-dir DIR]")
+	}
+	_, sessionRoot := gcCallingSession()
+	if *stateDir != "" {
+		sessionRoot = *stateDir
+	}
+	root, err := gcStateRoot(sessionRoot)
+	if err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	round, err := gc.Plan(context.Background(), gc.Look{Root: root, Home: home, Sessions: func() ([]gc.SessionPlace, error) {
+		resp, err := callControl(cliConfig{stateDir: root}, control.Request{Type: "worker_list"})
+		if err != nil {
+			return nil, err
+		}
+		if !resp.OK {
+			return nil, controlResponseError(resp)
+		}
+		var places []gc.SessionPlace
+		for _, w := range resp.Workers {
+			if w.Computer == "" {
+				places = append(places, gc.SessionPlace{ID: w.ID, Name: strings.TrimSuffix(w.Name, " ("+w.ID+")"), Cwd: w.Cwd, Brain: w.Hidden})
+			}
+		}
+		return places, nil
+	}})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		encoder := json.NewEncoder(stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(round)
+	}
+	if len(round.Worktrees)+len(round.Builds) == 0 {
+		fmt.Fprintln(stdout, "No worktrees and no build folders.")
+		return nil
+	}
+	writeGCRound(stdout, round, "Nothing was taken: this is what the next round would do.", "would go")
+	return nil
 }
 
 func runGCRestore(args []string, stdout, stderr io.Writer) error {
@@ -482,6 +618,25 @@ func gcUntil(value string, now time.Time) (time.Time, error) {
 	return day.Add(24*time.Hour - time.Second), nil
 }
 
+// gcKeepWorktree keeps a worktree, the whole of it, where it is.
+func gcKeepWorktree(root, tree, owner, untilFlag, why string, now time.Time, stdout io.Writer) error {
+	if info, err := os.Lstat(tree); err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("%s is not a worktree", tree)
+	}
+	until, err := gcUntil(untilFlag, now)
+	if err != nil {
+		return err
+	}
+	k, err := gc.AddKeep(root, tree, owner, until, why, now)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Kept worktree %s until %s (%s). It stays where it is.\n", tree, k.Until.Local().Format("2006-01-02 15:04"), k.ID)
+	return nil
+}
+
 func runGCKeep(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("mewla gc keep", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -496,15 +651,21 @@ func runGCKeep(args []string, stdout, stderr io.Writer) error {
 	session, err := gcOwnCallingSession()
 	if err != nil {
 		if root, brain := gcBrainCaller(); brain {
+			if tree, ok := gc.WorktreeOf(root, fs.Arg(0)); ok {
+				return gcKeepWorktree(root, tree, gc.OwnerBrain, *untilFlag, *why, time.Now(), stdout)
+			}
 			return gcBrainKeep(root, fs.Arg(0), *untilFlag, *why, time.Now(), stdout)
 		}
 		return err
+	}
+	now := time.Now()
+	if tree, ok := gc.WorktreeOf(session.Root, fs.Arg(0)); ok {
+		return gcKeepWorktree(session.Root, tree, session.Unit, *untilFlag, *why, now, stdout)
 	}
 	path, err := gcOwnPath(session, fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	now := time.Now()
 	until, err := gcUntil(*untilFlag, now)
 	if err != nil {
 		return err

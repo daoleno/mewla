@@ -395,10 +395,14 @@ const (
 
 func measureKinds(stateRoot, day string) ([]SizeSample, []OwnerSize) {
 	byOwner := map[string]int64{}
+	known := map[string]int64{} // a worktree in the trash was measured before it went there
 	sample := func(kind string, paths []string, owners []string) SizeSample {
 		s := SizeSample{Day: day, Kind: kind, Count: len(paths)}
 		for i, p := range paths {
-			bytes := Size(p)
+			bytes, ok := known[p]
+			if !ok {
+				bytes = Size(p)
+			}
 			s.Bytes += bytes
 			if owners != nil && owners[i] != "" {
 				byOwner[owners[i]] += bytes
@@ -429,6 +433,9 @@ func measureKinds(stateRoot, day string) ([]SizeSample, []OwnerSize) {
 	if items, err := List(stateRoot); err == nil {
 		for _, item := range items {
 			if item.Moved {
+				if item.Bytes > 0 {
+					known[item.Path] = item.Bytes
+				}
 				trash, trashOwners = append(trash, item.Path), append(trashOwners, item.Owner)
 			}
 		}

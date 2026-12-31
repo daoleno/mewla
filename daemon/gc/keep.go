@@ -18,6 +18,8 @@ import (
 // scratch to KeptPath; when the keep ends it goes to the trash. A keep can
 // also give a term to a path in no Session's scratch (Brain's backup in t/):
 // the collector leaves it alone until the date, then trashes it where it is.
+// A worktree can be kept the same way; when that ends, the rule of worktrees
+// decides again.
 const (
 	KindKept = "kept"
 	// KeepLimit is the longest a Session may keep something.
@@ -121,25 +123,44 @@ func keepDetail(k Keep) string {
 	return k.ID + ": until " + k.Until.Format(time.DateOnly) + ": " + k.Why
 }
 
-// ListKeeps returns every keep, oldest first.
+// ListKeeps returns every keep that can be read, oldest first.
 func ListKeeps(stateRoot string) ([]Keep, error) {
+	keeps, _, err := listKeeps(stateRoot)
+	return keeps, err
+}
+
+// readKeeps is ListKeeps for a caller that must know of every keep: one that
+// cannot be read is an error.
+func readKeeps(stateRoot string) ([]Keep, error) {
+	keeps, unread, err := listKeeps(stateRoot)
+	return keeps, errors.Join(err, unread)
+}
+
+func listKeeps(stateRoot string) (keeps []Keep, unread, err error) {
 	paths, err := filepath.Glob(filepath.Join(keepRoot(stateRoot), "*.json"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var keeps []Keep
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
+		if errors.Is(err, os.ErrNotExist) {
+			continue // it ended meanwhile
 		}
 		var k Keep
-		if json.Unmarshal(raw, &k) == nil && k.ID != "" {
-			keeps = append(keeps, k)
+		if err == nil {
+			err = json.Unmarshal(raw, &k)
 		}
+		if err == nil && k.ID == "" {
+			err = errors.New("it has no id")
+		}
+		if err != nil {
+			unread = fmt.Errorf("%s: %w", path, err)
+			continue
+		}
+		keeps = append(keeps, k)
 	}
 	sort.Slice(keeps, func(a, b int) bool { return keeps[a].ID < keeps[b].ID })
-	return keeps, nil
+	return keeps, unread, nil
 }
 
 func writeKeep(stateRoot string, k Keep) error {
@@ -265,6 +286,8 @@ func dropKeep(stateRoot string, k Keep, reason string, now time.Time) error {
 			}
 		}
 		_ = os.Remove(filepath.Dir(k.Moved))
+	case isWorktree(stateRoot, k.Path):
+		// The rule of worktrees (worktree.go) applies to it again.
 	case !inMarkedScratch(stateRoot, k.Path):
 		// No Session's scratch takes it away: the keep was its only term.
 		if _, err := os.Lstat(k.Path); err == nil {
@@ -281,6 +304,11 @@ func dropKeep(stateRoot string, k Keep, reason string, now time.Time) error {
 func inMarkedScratch(stateRoot, path string) bool {
 	scratch, ok := scratchOf(stateRoot, path)
 	return ok && hasMarker(scratch)
+}
+
+func isWorktree(stateRoot, path string) bool {
+	_, ok := WorktreeOf(stateRoot, path)
+	return ok
 }
 
 func within(path, dir string) bool {

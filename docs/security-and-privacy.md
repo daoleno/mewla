@@ -269,7 +269,7 @@ Under the state directory, `~/.mewla` by default:
 | `phone-photos/` | Pictures an agent asked your phone for, each deleted after a day (`0600`) |
 | `phone-files/`, `phone-audio/`, `phone-camera/`, `phone-recordings/` | Files, sound files, pictures and recordings an agent asked your phone for, each deleted after a day (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
-| `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
+| `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`), the collector's ledger of paths and sizes (`ledger.db`), and why each worktree stays (`round.json`) |
 | `session-host/` | The session host's switch and log |
 
 Extension and model provider credentials are kept in private files here and

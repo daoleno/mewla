@@ -196,6 +196,27 @@ there stays until the keep ends, then goes to the trash. An item restored to
 the `t/` root comes back as an ordinary unmarked item: its Session's marker is
 dropped and its 48 hours start at the restore. `gc/cache` (`$MEWLA_CACHE_DIR`) over 64 GiB
 loses its least recently changed top-level entries, deleted, not trashed.
+
+Every six hours, on Linux and macOS, a round looks at the git worktrees under
+`worktrees/` in the state root and at the cargo target folders in `gc/cache`.
+Only the daemon the state root belongs to runs it, because it needs the live
+Sessions. A linked worktree goes to the trash, its git folder with it, when all
+of this could be read and holds: nothing uncommitted or untracked, in its
+submodules either; its HEAD is in the remote's default branch as last fetched,
+and every commit, branch and stash of a submodule is on a branch of its remote;
+no process has a file or its folder in it (`/proc`, or `lsof` on macOS); no
+listed Session works in it or made it; no systemd user unit, LaunchAgent or
+trigger names it; it is not kept or locked; nothing in it changed for 24 hours;
+and no other repository borrows its objects or links into it. A clone, a
+squash-merged branch (its commit is not in the default branch) and anything
+that cannot be read stay. The branch stays and is free to be checked out
+again; `mewla gc restore` puts both folders back. Files git ignores go with the
+tree. A cargo target folder over 30 GiB (a full build of the largest one here
+takes about 11) in which nothing was written for an hour and no process has a
+file is cleared: its profile folders are emptied while cargo's own locks are
+held, so a build never loses what it is making. Nothing else in the cache is
+touched by this rule. What the last round said of each is in `gc/round.json`.
+
 Every one of these steps is written to the collector's ledger,
 `gc/ledger.db`. The ledger also records which Session each resource unit
 was, so `mewla gc why` still names a Session after it has ended. It records

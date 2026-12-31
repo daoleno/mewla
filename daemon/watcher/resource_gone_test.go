@@ -3,6 +3,7 @@
 package watcher
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -505,5 +506,50 @@ func TestReconcileWritesTheLedgerOncePerSessionAndAgainAfterARestart(t *testing.
 	m.Reconcile(windows)
 	if s, _, err := gc.SessionOfUnit(m.stateRoot(), unit); err != nil || !s.EndedAt.IsZero() || s.SessionID != "mh-polled" {
 		t.Fatalf("a window listed after its Release: %+v err=%v", s, err)
+	}
+}
+
+// A round needs the live Sessions: a daemon that may not run rounds takes
+// nothing, one whose Sessions are not listed yet asks again a minute later,
+// and then the finished worktree goes.
+func TestCollectRunsARoundOnlyWithTheLiveSessions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	m, err := newPortableDelegatedResourceManager("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	root := m.stateRoot()
+	if err := os.MkdirAll(filepath.Join(root, "worktrees", "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.collect()
+	if _, ok := gc.LastRound(root); ok {
+		t.Fatal("a daemon that knows no Sessions ran a round")
+	}
+	listed := false
+	m.setRoundSessions(func() ([]gc.SessionPlace, error) {
+		if !listed {
+			return nil, errors.New("not listed yet")
+		}
+		return nil, nil
+	})
+	if !m.finalizeDue(now) {
+		t.Fatal("the first pass is due")
+	}
+	m.collect()
+	if _, ok := gc.LastRound(root); ok || m.finalizeDue(now) {
+		t.Fatal("a round ran before the Sessions were listed")
+	}
+	now, listed = now.Add(roundRetry), true
+	if !m.finalizeDue(now) {
+		t.Fatal("the next pass is not due a minute later")
+	}
+	m.collect()
+	round, ok := gc.LastRound(root)
+	if !ok || len(round.Worktrees) != 1 || round.Worktrees[0].Why != "not a git worktree" {
+		t.Fatalf("round = %+v, %v", round, ok)
 	}
 }

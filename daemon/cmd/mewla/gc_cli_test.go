@@ -81,3 +81,51 @@ func TestGCRestorePutsAnItemBack(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGCStatusSaysWhyAWorktreeStays(t *testing.T) {
+	root := t.TempDir()
+	statedir.SetRoot(root)
+	t.Cleanup(func() { statedir.SetRoot("") })
+	t.Setenv("MEWLA_WORKER_RESOURCE_UNIT", "")
+	round := `{"at":"2026-12-31T04:00:00Z","worktrees":[
+		{"path":"` + root + `/worktrees/a","takes":true,"why":"merged","bytes":2048},
+		{"path":"` + root + `/worktrees/b","takes":false,"why":"3 commits not pushed"}],
+		"builds":[{"path":"` + root + `/gc/cache/target","takes":false,"why":"under its limit of 30 GiB","bytes":1024}]}`
+	if err := os.MkdirAll(filepath.Join(root, "gc"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "gc", "round.json"), []byte(round), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runGCStatus(nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Worktrees: 2, 1 taken, 1 left", "b  stays          3 commits not pushed", "Build folders: 1, 0 taken, 1 left"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("status lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestAWorktreeCanBeKeptWhereItIs(t *testing.T) {
+	root := t.TempDir()
+	tree := filepath.Join(root, "worktrees", "demo")
+	if err := os.MkdirAll(filepath.Join(tree, "app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := gc.WorktreeOf(root, filepath.Join(tree, "app")); !ok || filepath.Base(got) != "demo" {
+		t.Fatalf("WorktreeOf = %q, %v", got, ok)
+	}
+	if _, ok := gc.WorktreeOf(root, filepath.Join(root, "worktrees")); ok {
+		t.Fatal("the root is no worktree")
+	}
+	var out bytes.Buffer
+	if err := gcKeepWorktree(root, tree, "u", "2d", "the demo", time.Now(), &out); err != nil {
+		t.Fatal(err)
+	}
+	keeps, err := gc.ListKeeps(root)
+	if err != nil || len(keeps) != 1 || keeps[0].Path != tree || !strings.Contains(out.String(), "It stays where it is") {
+		t.Fatalf("%+v, %v, %s", keeps, err, out.String())
+	}
+}

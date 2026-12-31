@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.55",
+      "date": "2026-12-31",
+      "highlights": [],
+      "fixes": [
+        "Work folders your agents are done with, all merged, now go away by themselves and free the disk."
+      ]
+    },
+    {
       "version": "0.5.54",
       "date": "2026-12-31",
       "highlights": [],
