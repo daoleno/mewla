@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/classifier"
 )
 
 // Provider availability: whether an agent family's model provider is
@@ -16,8 +18,11 @@ import (
 // the family is unavailable Mewla holds still: Brain receives no new deliveries,
 // a Worker's cut-off turn waits instead of being reported lost, and a scheduled
 // action that never started waits instead of failing. One request per probe
-// interval goes out for the whole family, and the first Activity of that family
-// that settles without an error ends the outage: everything held continues.
+// interval goes out for the whole family, and the first answer that family gets
+// ends the outage: everything held continues. An answer counts when it comes,
+// also in the middle of a turn: turns run for many minutes, and on 2027-01-01
+// two single timeouts among 120 answers made an outage nothing ended, because
+// no turn did.
 //
 // The evidence is the provider's own structured error record on a settled
 // Activity, classified by ClassifyProviderError: only a transient error (rate
@@ -89,7 +94,15 @@ type providerAvailability struct {
 	mu       sync.Mutex
 	state    map[string]*providerAvailabilityState
 	listener func()
+	// sessions are this computer's Sessions as the last poll saw them, whose
+	// agents' own records say when the family last got an answer.
+	sessions []classifier.Worker
+	lookedAt map[string]time.Time
+	now      func() time.Time
 }
+
+// answersEvery spaces the looks for an answer while a family is suspected.
+const answersEvery = 2 * time.Second
 
 // observe takes one provider Activity observation of a Session of family
 // provider and reports whether the family's availability changed.
@@ -129,16 +142,51 @@ func (a *providerAvailability) observe(provider string, observation ProviderActi
 		st.next = settled.Add(providerProbeIntervals[0])
 		return true
 	}
-	if strings.TrimSpace(observation.Status) != "completed" || !settled.After(st.lastOK) {
+	if strings.TrimSpace(observation.Status) != "completed" {
 		return false
 	}
-	st.lastOK = settled
-	if !settled.After(st.lastErr) {
+	return st.answered(settled)
+}
+
+// answered takes an answer the family got at at, and reports whether it ended
+// an outage.
+func (st *providerAvailabilityState) answered(at time.Time) bool {
+	if !at.After(st.lastOK) {
+		return false
+	}
+	st.lastOK = at
+	if !at.After(st.lastErr) {
 		return false
 	}
 	wasActive := st.active()
 	st.first, st.since, st.probes, st.next = time.Time{}, time.Time{}, 0, time.Time{}
 	return wasActive
+}
+
+// suspects are the families refused since their last answer, whose Sessions are
+// due a look for a newer one.
+func (a *providerAvailability) suspects(now time.Time) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []string
+	for provider, st := range a.state {
+		if (st.active() || !st.first.IsZero()) && now.Sub(a.lookedAt[provider]) >= answersEvery {
+			out = append(out, provider)
+		}
+	}
+	return out
+}
+
+// newRefusal says whether observation is a refusal of provider the family has
+// not counted yet.
+func (a *providerAvailability) newRefusal(provider string, observation ProviderActivityObservation) bool {
+	if observation.Error == nil || ClassifyProviderError(*observation.Error) != ProviderErrorTransient {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := a.state[provider]
+	return st == nil || observation.SettledAt.After(st.lastErr)
 }
 
 func (a *providerAvailability) outage(provider string) (ProviderOutage, bool) {
@@ -196,9 +244,94 @@ func (w *Watcher) availability() *providerAvailability {
 func (w *Watcher) noteProviderObservation(command string, observation ProviderActivityObservation) {
 	availability := w.availability()
 	family := workerProviderFamily(command)
-	if !availability.observe(family, observation, time.Now().UTC()) {
+	if family == "" {
 		return
 	}
+	// A refusal counts against the answers the family's other Sessions got.
+	if availability.newRefusal(family, observation) {
+		w.lookForAnswer(family)
+	}
+	if availability.observe(family, observation, availability.clock()) {
+		w.providerAvailabilityChanged(family)
+	}
+}
+
+// ProviderAnswerProbe is a ProviderActivityProbe that can say when one of these
+// Sessions' agents last got an answer from its model, by the agent's own
+// record: a reply, a thought or a tool call it wrote, never what was sent to it
+// and never the record of a refusal. Zero when none says.
+type ProviderAnswerProbe interface {
+	LastProviderAnswer(workers []classifier.Worker, now time.Time) time.Time
+}
+
+// noteProviderAnswers keeps the Sessions of this poll and looks for an answer
+// of every family that was refused since its last one.
+func (w *Watcher) noteProviderAnswers(prepared []preparedPollWorker) {
+	availability := w.availability()
+	sessions := make([]classifier.Worker, 0, len(prepared))
+	for _, item := range prepared {
+		sessions = append(sessions, item.workerSnap)
+	}
+	availability.mu.Lock()
+	availability.sessions = sessions
+	availability.mu.Unlock()
+	for _, family := range availability.suspects(availability.clock()) {
+		w.lookForAnswer(family)
+	}
+}
+
+func (w *Watcher) lookForAnswer(family string) {
+	w.mu.RLock()
+	probe, ok := w.providerActivityProbe.(ProviderAnswerProbe)
+	w.mu.RUnlock()
+	if !ok {
+		return
+	}
+	availability := w.availability()
+	now := availability.clock()
+	availability.mu.Lock()
+	if availability.lookedAt == nil {
+		availability.lookedAt = map[string]time.Time{}
+	}
+	availability.lookedAt[family] = now
+	var sessions []classifier.Worker
+	for _, worker := range availability.sessions {
+		if workerProviderFamily(worker.Command) == family {
+			sessions = append(sessions, worker)
+		}
+	}
+	availability.mu.Unlock()
+	at := probe.LastProviderAnswer(sessions, now)
+	if at.IsZero() {
+		return
+	}
+	availability.mu.Lock()
+	if availability.state == nil {
+		availability.state = map[string]*providerAvailabilityState{}
+	}
+	st := availability.state[family]
+	if st == nil {
+		st = &providerAvailabilityState{}
+		availability.state[family] = st
+	}
+	ended := st.answered(at)
+	availability.mu.Unlock()
+	if ended {
+		w.providerAvailabilityChanged(family)
+	}
+}
+
+func (a *providerAvailability) clock() time.Time {
+	if a.now != nil {
+		return a.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// providerAvailabilityChanged says in the log, and to the listener, that the
+// family became unavailable or answers again.
+func (w *Watcher) providerAvailabilityChanged(family string) {
+	availability := w.availability()
 	if outage, unavailable := availability.outage(family); unavailable {
 		logger.Warn("provider is refusing requests, work is held", "provider", family, "since", outage.Since.Format(time.RFC3339), "cause", outage.Cause)
 	} else {
