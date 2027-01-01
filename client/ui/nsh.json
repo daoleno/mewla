@@ -1,7 +1,7 @@
 {
   "name": "Mewla",
   "id": "com.daoleno.mewla",
-  "version": "0.5.60",
+  "version": "0.5.61",
   "build": 1,
   "appearance": "system",
   "schemes": ["mewla"],
