@@ -632,7 +632,7 @@ func (s *Store) reopenClosedWork(workID string, reopens func(*lifecycle.State) b
 		return false, err
 	}
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(workID)
 	if err != nil {
 		s.mu.Unlock()
 		return false, err
@@ -670,7 +670,7 @@ func (s *Store) recordSettleKept(workID string, revision uint64, reason string, 
 	if err != nil || st == nil || st.Revision != revision || st.Status.Terminal() {
 		return err
 	}
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(workID)
 	if err != nil {
 		return err
 	}

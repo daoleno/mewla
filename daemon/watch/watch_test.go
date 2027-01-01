@@ -337,6 +337,8 @@ func (f *fakeWorks) ListWorkEvents(string) ([]brain.WorkEvent, error) {
 	return f.events, nil
 }
 
+func (f *fakeWorks) WorkEventsAfter(uint64) ([]brain.WorkEvent, error) { return f.events, nil }
+
 type fakeAdmissions []*lifecycle.State
 
 func (f fakeAdmissions) ListViews() []*lifecycle.State { return f }

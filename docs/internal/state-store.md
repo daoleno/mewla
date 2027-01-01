@@ -54,8 +54,15 @@ opening, transactions, schema versions and migration.
 - Lifecycle and presentation commit separately, as they always did: the
   lifecycle engine is the authority, the presentation rows are a projection,
   and startup repair rebuilds the projection from the engine.
-- Works and presentation rows stay resident (about a thousand Works), so a read
-  is a memory copy. The Event log and the timeline's history are read by index.
+- Works and presentation rows stay resident, so a read is a memory copy. The
+  Event log and the timeline's history are read by index.
+- A Work closed for a week rests (`brain/resting.go`): its row stays resident,
+  its events and Turns are read by index when someone opens it or writes to it.
+  Memory keeps a mark of each for the readers of all of history (Brain's chat
+  places, a Session's current Turn). A commit refuses a change to a resting
+  Work whose rows were not read first, and never deletes an event or a Turn.
+  Nothing in the database says which Works rest, so an older version reads it
+  as before.
 - The timeline appends with `INSERT` (the unique `id` replaces the old linear
   scan for duplicates). Rewriting it (moving a Work card, marking read) deletes,
   updates and inserts only the rows that differ.

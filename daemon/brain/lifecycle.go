@@ -487,6 +487,13 @@ type presentationDatabase struct {
 	currentTurns map[string]TurnRecord
 	// syncIndex is rebuildFSMProjections' index of its own image.
 	syncIndex *presentationSyncIndex
+	// resting are the Works whose events and Turns are only in the database
+	// (resting.go).
+	resting *restingWorks
+	// store and base are set in a writer's copy only: where whole reads a
+	// resting Work from, and the committed image with what it read.
+	store *Store
+	base  *presentationDatabase
 }
 
 // workRecord is the on-disk Work shape during decode. Unknown never-released
@@ -1047,15 +1054,17 @@ func validateWorkWakeProducer(database presentationDatabase, item Work, wake *Wo
 			return fmt.Errorf("user_input wake must name the Work source Brain thread")
 		}
 	case WorkWakeSessionTerminal:
-		for _, turn := range database.BrainTurns {
-			if watcher.TurnTerminal(turn.Status) || isHostHandlingTurn(turn) ||
+		named := false
+		database.eachTurn(func(turn turnMark) {
+			if watcher.TurnTerminal(turn.Status) || turn.HostHandling ||
 				ref != SessionTerminalWakeRef(turn.SessionID, turn.TurnID) {
-				continue
+				return
 			}
 			producerIndex := workIndex(database.BrainWork, turn.WorkID)
-			if producerIndex >= 0 && database.BrainWork[producerIndex].SourceThreadID == item.SourceThreadID {
-				return nil
-			}
+			named = named || producerIndex >= 0 && database.BrainWork[producerIndex].SourceThreadID == item.SourceThreadID
+		})
+		if named {
+			return nil
 		}
 		return fmt.Errorf("session_terminal wake does not name a permitted live canonical Session Turn")
 	case WorkWakeCalendarResult:
@@ -1266,12 +1275,22 @@ func validCompletionPolicy(policy CompletionPolicy) bool {
 // every row's pointees on every write was most of a write's garbage on a
 // long-lived Brain; the commit's diff then finds the untouched rows by their
 // bytes. The Store's tests check every write keeps to this (presentationAliasCheck).
-func (s *Store) loadPresentationLocked() (presentationDatabase, error) {
+//
+// It names the Works the caller writes to: one that rests is read back first
+// (resting.go). A caller that learns of a Work later calls whole on its copy.
+func (s *Store) loadPresentationLocked(workIDs ...string) (presentationDatabase, error) {
 	s.checkPresentationAliasLocked()
 	if presentationAliasCheck {
 		s.aliasSnapshot, s.aliasSnapshotSet = clonePresentationDatabase(s.presentation), true
 	}
-	return shallowClonePresentation(s.presentation), nil
+	database := shallowClonePresentation(s.presentation)
+	database.store = s
+	for _, id := range workIDs {
+		if err := database.whole(id); err != nil {
+			return presentationDatabase{}, err
+		}
+	}
+	return database, nil
 }
 
 // shallowClonePresentation copies the row slices of database; the rows share
@@ -1359,6 +1378,7 @@ func clonePresentationDatabase(database presentationDatabase) presentationDataba
 	clone := database
 	clone.currentTurns = nil
 	clone.syncIndex = nil
+	clone.store, clone.base = nil, nil
 	clone.BrainInputAdmissions = append([]BrainInputAdmission(nil), database.BrainInputAdmissions...)
 	for index := range clone.BrainInputAdmissions {
 		clone.BrainInputAdmissions[index].AcceptedAt = cloneTimePointer(database.BrainInputAdmissions[index].AcceptedAt)
@@ -1400,7 +1420,11 @@ func cloneTimePointer(value *time.Time) *time.Time {
 // loadPresentationLocked, as the new presentation image. Only rows that differ
 // from the committed image are written, in one transaction.
 func (s *Store) persistPresentationLocked(database presentationDatabase) error {
-	database.currentTurns, database.syncIndex = nil, nil
+	prev := s.presentation
+	if database.base != nil {
+		prev = *database.base
+	}
+	database.currentTurns, database.syncIndex, database.store, database.base = nil, nil, nil, nil
 	database.SchemaVersion = presentationSchemaVersion
 	if database.BrainInputAdmissions == nil {
 		database.BrainInputAdmissions = []BrainInputAdmission{}
@@ -1424,12 +1448,12 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 			return err
 		}
 	}
-	committed, err := commitPresentation(s.db, s.presentationGen, s.presentation, database)
+	committed, err := commitPresentation(s.db, s.presentationGen, prev, database)
 	if err != nil {
 		if errors.Is(err, errConcurrentWriter) {
 			// Another process moved the database; whatever this Store holds is
 			// stale. Fail the command and resume from what is durable.
-			if image, generation, readErr := readPresentationImage(s.db); readErr == nil {
+			if image, generation, readErr := readLiveImage(s.db, s.nowUTC()); readErr == nil {
 				s.presentation, s.presentationGen = image, generation
 				s.aliasSnapshotSet = false
 				s.presentationSeq++
@@ -1447,6 +1471,9 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 	s.presentationSeq++
 	s.presentationGen++
 	s.rev.Add(1)
+	if restAtOnce {
+		s.restWorksLocked(s.nowUTC())
+	}
 	return nil
 }
 
@@ -1634,7 +1661,7 @@ func (s *Store) listWork(items []Work) []Work {
 func (s *Store) UpdateWork(id string, update WorkUpdate) (Work, error) {
 	id = strings.TrimSpace(id)
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(id)
 	var item Work
 	if err == nil {
 		index := workIndex(database.BrainWork, id)
@@ -1825,7 +1852,7 @@ func (s *Store) CloseWork(request WorkCloseRequest) (Work, error) {
 
 	now := s.nowUTC()
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(request.WorkID)
 	if err != nil {
 		s.mu.Unlock()
 		return Work{}, err
@@ -2569,7 +2596,7 @@ func (s *Store) appendWorkEvent(event WorkEvent, producer bool) (WorkEvent, bool
 	}
 
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(event.WorkID)
 	itemIndex := -1
 	if err == nil {
 		itemIndex = workIndex(database.BrainWork, event.WorkID)
@@ -2688,7 +2715,7 @@ func (s *Store) ApplyProducerTransition(
 	}
 
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(event.WorkID)
 	if err != nil {
 		s.mu.Unlock()
 		return Work{}, WorkEvent{}, false, nil, err
@@ -2768,6 +2795,9 @@ func appendWorkEventLocked(database *presentationDatabase, itemIndex int, event 
 	if database == nil || itemIndex < 0 || itemIndex >= len(database.BrainWork) {
 		return WorkEvent{}, ErrWorkNotFound
 	}
+	if err := database.whole(event.WorkID); err != nil {
+		return WorkEvent{}, err
+	}
 	item := &database.BrainWork[itemIndex]
 	hostLaneOwned := workHostLaneOwned(*database, item.ID)
 	if bumpRevision && !hostLaneOwned {
@@ -2835,14 +2865,55 @@ func (s *Store) wakeWaitingWorkLocked(database *presentationDatabase, wake WorkW
 
 func (s *Store) ListWorkEvents(workID string) ([]WorkEvent, error) {
 	workID = strings.TrimSpace(workID)
+	if workID == "" {
+		return s.WorkEventsAfter(0)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	database := s.readPresentationLocked()
 	out := []WorkEvent{}
-	for _, event := range s.readPresentationLocked().BrainWorkEvents {
-		if workID == "" || event.WorkID == workID {
+	if database.resting.of(workID) != nil {
+		events, err := readWorkEvents(s.db, []string{workID})
+		return append(out, events...), err
+	}
+	for _, event := range database.BrainWorkEvents {
+		if event.WorkID == workID {
 			out = append(out, cloneWorkEvent(event))
 		}
 	}
+	return out, nil
+}
+
+// WorkEventsAfter are every Work's events after a sequence, oldest first.
+func (s *Store) WorkEventsAfter(sequence uint64) ([]WorkEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	database := s.readPresentationLocked()
+	out := []WorkEvent{}
+	for _, event := range database.BrainWorkEvents {
+		if event.Sequence > sequence {
+			out = append(out, cloneWorkEvent(event))
+		}
+	}
+	if database.resting == nil {
+		return out, nil
+	}
+	var ids []string
+	for id, work := range database.resting.works {
+		if work.newest > sequence {
+			ids = append(ids, id)
+		}
+	}
+	events, err := readWorkEvents(s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		if event.Sequence > sequence {
+			out = append(out, event)
+		}
+	}
+	sortWorkEvents(out)
 	return out, nil
 }
 
@@ -3370,7 +3441,10 @@ func (s *Store) WorkEvent(eventID string) (WorkEvent, bool, error) {
 	database := s.readPresentationLocked()
 	index := workEventIndex(database.BrainWorkEvents, eventID)
 	if index < 0 {
-		return WorkEvent{}, false, nil
+		if database.resting == nil {
+			return WorkEvent{}, false, nil
+		}
+		return readRow[WorkEvent](s.db, `SELECT body FROM pres_event WHERE id = ?`, eventID)
 	}
 	return cloneWorkEvent(database.BrainWorkEvents[index]), true, nil
 }
@@ -3438,6 +3512,10 @@ func latestWorkResultEvents(database presentationDatabase) map[string]WorkEvent 
 // workResultLifecycle is the lifecycle of one Work's current result Event, and
 // false when the Work has no result Event.
 func workResultLifecycle(database presentationDatabase, latestResult map[string]WorkEvent, workID string) (WorkResultLifecycle, bool) {
+	if work := database.resting.of(workID); work != nil {
+		// Closed and settled long ago, with nothing left to review.
+		return WorkResultLifecycle{CurrentEventID: work.result, ReviewState: WorkReviewResolved, SessionState: WorkResultSessionFinalized}, work.result != ""
+	}
 	event := latestResult[workID]
 	if event.ID == "" || workID == "" {
 		return WorkResultLifecycle{}, false
@@ -3488,7 +3566,7 @@ func sessionHasImmutableTurn(database presentationDatabase, sessionID string) bo
 	if sessionID == "" {
 		return false
 	}
-	turn, found := currentTurnForSession(database, sessionID)
+	turn, found := currentTurnMark(database, sessionID)
 	return found && watcher.TurnImmutable(turn.Status)
 }
 

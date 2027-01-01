@@ -202,7 +202,7 @@ func TestTurnFactsNeverRegressTerminalWork(t *testing.T) {
 		if err != nil || !hasTurn || turn.Status != watcher.TurnDone || turn.SettledAt == nil {
 			t.Fatalf("turn audit = (%+v, %v, %v), want settled Done", turn, hasTurn, err)
 		}
-		database, err := store.loadPresentationLocked()
+		database, err := store.loadPresentationLocked(completed.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

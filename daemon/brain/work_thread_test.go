@@ -139,7 +139,7 @@ func TestBrainRowsAboutWorkFollowStructure(t *testing.T) {
 		row("linked", timelineKindAssistantMessage, 500, "See [card](mewla://brain/work/w1)."),
 		{ID: "elsewhere", ThreadID: "brain_2", Kind: timelineKindAssistantMessage, Body: "mewla://brain/work/w1", CreatedAt: at(510)},
 	}
-	got := brainRowsAboutWork(rows, turns, item, map[string]bool{"w1": true})
+	got := brainRowsAboutWork(rows, (&Store{presentation: presentationDatabase{BrainTurns: turns}}).hostTurnsLocked().list, item, map[string]bool{"w1": true})
 	var ids []string
 	for _, row := range got {
 		ids = append(ids, row.ID)

@@ -105,7 +105,8 @@ func TestDiffTableReturnsWhatTheDatabaseHolds(t *testing.T) {
 		if err := sqlitedb.Tx(db, func(tx *sql.Tx) (err error) {
 			committed, err = diffTable(tx, prev, next,
 				func(row shareRow) string { return row.ID }, decodeRow[shareRow],
-				`INSERT INTO rows(id, body) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
+				func(shareRow) error { return nil },
+				`INSERT INTO rows(id, body) VALUES(?, ?)`, ` ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
 				func(row shareRow, body string) []any { return []any{row.ID, body} },
 				`DELETE FROM rows WHERE id = ?`, func(key string) []any { return []any{key} })
 			return err

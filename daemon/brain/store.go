@@ -80,7 +80,11 @@ type Store struct {
 	// load, for presentationAliasCheck.
 	aliasSnapshot    presentationDatabase
 	aliasSnapshotSet bool
-	lifecycleMemo    workResultLifecycleMemo
+	// restedAt is when Works were last put to rest (resting.go).
+	restedAt time.Time
+	// restingCards are the cards the chat has of resting Works' older results.
+	restingCards  restingCards
+	lifecycleMemo workResultLifecycleMemo
 	// unprojectedMemo is the last unprojected-admission pass, valid while
 	// rev has not moved: the reconcile tick asks every few seconds and the
 	// answer only changes when the timeline or presentation image does.
@@ -166,7 +170,7 @@ func NewStore(root string) (*Store, error) {
 	}
 	store.db = db
 	timing.lap("open")
-	image, generation, err := readPresentationImage(db)
+	image, generation, err := readLiveImage(db, store.nowUTC())
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open Brain presentation database: %w", err)

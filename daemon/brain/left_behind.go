@@ -101,12 +101,8 @@ func (s *Store) lossWorkID(sessionID, turnID string) (string, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turns, err := s.turnRecordsLocked()
-	if err != nil {
-		return "", false
-	}
-	turn, found := turns.exact[turnRecordKey(sessionID, turnID)]
-	if !found || turn.WorkID == "" || turn.Status == watcher.TurnUnknown || watcher.TurnImmutable(turn.Status) {
+	turn, found, err := s.turnLocked(sessionID, turnID)
+	if err != nil || !found || turn.WorkID == "" || turn.Status == watcher.TurnUnknown || watcher.TurnImmutable(turn.Status) {
 		return "", false
 	}
 	return turn.WorkID, true

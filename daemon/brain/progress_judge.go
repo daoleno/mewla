@@ -1189,7 +1189,7 @@ func progressSummary(p WorkProgress) string {
 // is what Brain's close and review checks compare.
 func (s *Store) updateWorkProgressLocked(workID string, change func(*Work) (*WorkEvent, bool)) error {
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(workID)
 	if err != nil {
 		s.mu.Unlock()
 		return err

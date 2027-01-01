@@ -30,6 +30,10 @@ func TestMain(m *testing.M) {
 	// benchmarks time the write without that deep copy.
 	flag.Parse()
 	presentationAliasCheck = flag.Lookup("test.bench").Value.String() == ""
+	// And every closed Work rests as soon as it may, so the tests read and write
+	// Works that are not in memory; BRAIN_TEST_KEEP=1 runs them as they are in a
+	// Work's first week.
+	restAtOnce = presentationAliasCheck && os.Getenv("BRAIN_TEST_KEEP") == ""
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

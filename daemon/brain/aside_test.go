@@ -339,7 +339,7 @@ func TestARowLeavesOnlyForAPageThatListsIt(t *testing.T) {
 		if got, _ := d.shows(false, end); got != one.leaves {
 			t.Errorf("%s: %q leaves the chat, want %q", one.what, got, one.leaves)
 		}
-		listed := brainRowsAboutWork(d.store.timelineCache.items, d.store.presentation.BrainTurns, d.store.presentation.BrainWork[0], map[string]bool{"w1": true})
+		listed := brainRowsAboutWork(d.store.timelineCache.items, d.store.hostTurnsLocked().list, d.store.presentation.BrainWork[0], map[string]bool{"w1": true})
 		if (len(listed) == 1) != (one.leaves != "") {
 			t.Errorf("%s: the page lists %d rows", one.what, len(listed))
 		}

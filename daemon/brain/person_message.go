@@ -78,12 +78,12 @@ func (s *Service) NotePersonMessage(sessionID, requestID, text string) (string, 
 }
 
 // workerTurnOf is the delegated Turn a Session runs now, when a Work owns it.
-func (s *Store) workerTurnOf(sessionID string) (TurnRecord, bool) {
+func (s *Store) workerTurnOf(sessionID string) (turnMark, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turn, ok := currentTurnForSession(s.readPresentationLocked(), sessionID)
-	if !ok || isHostHandlingTurn(turn) || strings.TrimSpace(turn.WorkID) == "" {
-		return TurnRecord{}, false
+	turn, ok := currentTurnMark(s.readPresentationLocked(), sessionID)
+	if !ok || turn.HostHandling || strings.TrimSpace(turn.WorkID) == "" {
+		return turnMark{}, false
 	}
 	return turn, true
 }
@@ -99,17 +99,13 @@ func (s *Store) ReopenWorkForPerson(workID, reason string) (bool, error) {
 
 // lastPersonMessages is when the person last wrote to each Session, from the
 // Work events.
-func lastPersonMessages(events []WorkEvent) map[string]time.Time {
+func lastPersonMessages(database *presentationDatabase) map[string]time.Time {
 	out := map[string]time.Time{}
-	for _, event := range events {
-		if event.Kind != personMessageKind {
-			continue
+	database.eachEvent(func(_ string, mark eventMark) {
+		if mark.says&saysMessage != 0 && mark.at.After(out[mark.session]) {
+			out[mark.session] = mark.at
 		}
-		session := strings.TrimPrefix(event.PayloadRef, "session:")
-		if event.CreatedAt.After(out[session]) {
-			out[session] = event.CreatedAt
-		}
-	}
+	})
 	return out
 }
 

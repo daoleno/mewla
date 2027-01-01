@@ -47,10 +47,11 @@ import (
 // and what was recorded around them. They hold for as long as the turn and
 // event tables are the committed ones.
 type hostTurns struct {
-	valid  bool
-	turns  []TurnRecord
-	events []WorkEvent
-	list   []hostTurn
+	valid   bool
+	turns   []TurnRecord
+	events  []WorkEvent
+	resting *restingWorks
+	list    []hostTurn
 	// byWork are a Work's turns in list, oldest first.
 	byWork map[string][]int
 	// closed is when any Work was closed, oldest first; failed is when a
@@ -73,45 +74,45 @@ type hostTurn struct {
 type span struct{ start, end time.Time }
 
 func (s *Store) hostTurnsLocked() *hostTurns {
-	turns, events := s.presentation.BrainTurns, s.presentation.BrainWorkEvents
-	if known := &s.hostTurns; known.valid && sameTable(known.turns, turns) && sameTable(known.events, events) {
+	image := &s.presentation
+	if known := &s.hostTurns; known.valid && sameTable(known.turns, image.BrainTurns) && sameTable(known.events, image.BrainWorkEvents) && known.resting == image.resting {
 		return known
 	}
-	next := hostTurns{valid: true, turns: turns, events: events, byWork: map[string][]int{}, failed: map[string][]time.Time{}, on: map[string][]span{}}
+	next := hostTurns{valid: true, turns: image.BrainTurns, events: image.BrainWorkEvents, resting: image.resting,
+		byWork: map[string][]int{}, failed: map[string][]time.Time{}, on: map[string][]span{}}
 	type session struct{ id, workID string }
 	ended := map[session][]time.Time{}
-	for index := range events {
-		event := &events[index]
-		switch event.Kind {
-		case "brain.work_closed":
-			next.closed = append(next.closed, event.CreatedAt)
-		case "session.failed", "turn_failed":
-			next.failed[event.WorkID] = append(next.failed[event.WorkID], event.CreatedAt)
-			fallthrough
-		case "session.done", "turn_done", "turn_lost":
-			if id, ok := strings.CutPrefix(event.PayloadRef, "session:"); ok {
-				ended[session{id, event.WorkID}] = append(ended[session{id, event.WorkID}], event.CreatedAt)
-			}
+	image.eachEvent(func(workID string, mark eventMark) {
+		if mark.says&saysClosed != 0 {
+			next.closed = append(next.closed, mark.at)
 		}
-	}
+		if mark.says&saysFailed != 0 {
+			next.failed[workID] = append(next.failed[workID], mark.at)
+		}
+		if mark.says&saysEnded != 0 {
+			ended[session{mark.session, workID}] = append(ended[session{mark.session, workID}], mark.at)
+		}
+	})
 	slices.SortFunc(next.closed, time.Time.Compare)
-	bySession := map[string][]*TurnRecord{}
-	for index := range turns {
-		turn := &turns[index]
-		if turn.AcceptedAt.IsZero() {
-			continue
-		}
-		if !turn.HostHandling {
+	bySession := map[string][]turnMark{}
+	var hosted []turnMark
+	image.eachTurn(func(turn turnMark) {
+		switch {
+		case turn.AcceptedAt.IsZero():
+		case turn.HostHandling:
+			hosted = append(hosted, turn)
+		default:
 			bySession[turn.SessionID] = append(bySession[turn.SessionID], turn)
-			continue
 		}
-		one := hostTurn{workID: turn.WorkID, start: turn.AcceptedAt}
-		if turn.SettledAt != nil {
-			one.end = *turn.SettledAt
-		}
-		next.list = append(next.list, one)
+	})
+	slices.SortFunc(hosted, func(a, b turnMark) int {
+		return cmp.Or(a.AcceptedAt.Compare(b.AcceptedAt), settledTime(a).Compare(settledTime(b)),
+			strings.Compare(a.SessionID, b.SessionID), strings.Compare(a.TurnID, b.TurnID))
+	})
+	next.list = make([]hostTurn, 0, len(hosted))
+	for _, turn := range hosted {
+		next.list = append(next.list, hostTurn{workID: turn.WorkID, start: turn.AcceptedAt, end: settledTime(turn)})
 	}
-	slices.SortStableFunc(next.list, func(a, b hostTurn) int { return cmp.Or(a.start.Compare(b.start), a.end.Compare(b.end)) })
 	before := map[string]time.Time{}
 	for index := range next.list {
 		one := &next.list[index]
@@ -119,7 +120,9 @@ func (s *Store) hostTurnsLocked() *hostTurns {
 		next.byWork[one.workID] = append(next.byWork[one.workID], index)
 	}
 	for id, list := range bySession {
-		slices.SortStableFunc(list, func(a, b *TurnRecord) int { return a.AcceptedAt.Compare(b.AcceptedAt) })
+		slices.SortFunc(list, func(a, b turnMark) int {
+			return cmp.Or(a.AcceptedAt.Compare(b.AcceptedAt), strings.Compare(a.TurnID, b.TurnID))
+		})
 		for index, turn := range list {
 			// The first of these ends it. A Worker's turn is often not settled, or
 			// settled late: its report counts then, so that what is known now does
@@ -144,6 +147,14 @@ func (s *Store) hostTurnsLocked() *hostTurns {
 	}
 	s.hostTurns = next
 	return &s.hostTurns
+}
+
+// settledTime is when a Turn settled, zero when it has not.
+func settledTime(turn turnMark) time.Time {
+	if turn.SettledAt == nil {
+		return time.Time{}
+	}
+	return *turn.SettledAt
 }
 
 // wentOn says whether the Work simply went on from this turn: no Work was
@@ -296,7 +307,6 @@ func (p *chatPlaces) leaves(item *TimelineItem, of int) bool {
 // so does the page of every Work it links.
 func (p *chatPlaces) listed(item *TimelineItem, of int) bool {
 	turn := p.known.list[of]
-	record := TurnRecord{WorkID: turn.workID, HostHandling: true, AcceptedAt: turn.start, SettledAt: &turn.end}
 	pages := []*Work{p.opened(turn.workID)}
 	for _, link := range mewlaWorkLink.FindAllStringSubmatch(item.Body, -1) {
 		pages = append(pages, p.linked(link[1]))
@@ -305,7 +315,7 @@ func (p *chatPlaces) listed(item *TimelineItem, of int) bool {
 		if page == nil {
 			return false
 		}
-		rows := brainRowsAboutWork([]TimelineItem{*item}, []TurnRecord{record}, *page, map[string]bool{page.ID: true})
+		rows := brainRowsAboutWork([]TimelineItem{*item}, []hostTurn{turn}, *page, map[string]bool{page.ID: true})
 		if len(rows) != 1 || utf8.RuneCountInString(asks.Readable(rows[0].Body)) > workThreadTextLimit {
 			return false
 		}

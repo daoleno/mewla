@@ -35,7 +35,8 @@ import (
 // reader or writer changed shape. A commit rewrites only the rows that
 // differ from the last committed image, in one transaction; nothing is ever
 // rewritten as a whole file. The committed image stays resident, so a read is
-// a memory copy, not a decode.
+// a memory copy, not a decode; only the events and Turns of Works long closed
+// stay on disk (resting.go).
 const brainSchemaComponent = "brain"
 
 var brainSchemaSteps = []string{`
@@ -114,17 +115,27 @@ func openBrainDatabase(path string) (*sql.DB, error) {
 // readPresentationImage loads the committed presentation image and its
 // generation. The image is validated exactly as every commit validates it.
 func readPresentationImage(db *sql.DB) (presentationDatabase, int64, error) {
+	return readPresentationRows(db, func(_ []Work, database *presentationDatabase) (err error) {
+		if database.BrainWorkEvents, err = decodeRows[WorkEvent](db, `SELECT body FROM pres_event`); err != nil {
+			return fmt.Errorf("read Brain Work events: %w", err)
+		}
+		if database.BrainTurns, err = decodeRows[TurnRecord](db, `SELECT body FROM pres_turn`); err != nil {
+			return fmt.Errorf("read Brain turns: %w", err)
+		}
+		return nil
+	})
+}
+
+// readPresentationRows reads the image, its events and Turns by history.
+func readPresentationRows(db *sql.DB, history func(works []Work, database *presentationDatabase) error) (presentationDatabase, int64, error) {
 	database := presentationDatabase{SchemaVersion: presentationSchemaVersion}
 	records, err := decodeRows[workRecord](db, `SELECT body FROM pres_work`)
 	if err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain Work: %w", err)
 	}
 	database.BrainWork = worksFromRecords(records)
-	if database.BrainWorkEvents, err = decodeRows[WorkEvent](db, `SELECT body FROM pres_event`); err != nil {
-		return presentationDatabase{}, 0, fmt.Errorf("read Brain Work events: %w", err)
-	}
-	if database.BrainTurns, err = decodeRows[TurnRecord](db, `SELECT body FROM pres_turn`); err != nil {
-		return presentationDatabase{}, 0, fmt.Errorf("read Brain turns: %w", err)
+	if err := history(database.BrainWork, &database); err != nil {
+		return presentationDatabase{}, 0, err
 	}
 	if database.BrainInputAdmissions, err = decodeRows[BrainInputAdmission](db, `SELECT body FROM pres_admission`); err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain input admissions: %w", err)
@@ -161,6 +172,10 @@ func readPresentationImage(db *sql.DB) (presentationDatabase, int64, error) {
 // is read: a start of a long-lived Brain decodes hundreds of MB of rows, and
 // decoding, not reading, is most of it.
 func decodeRows[T any](db *sql.DB, query string) ([]T, error) {
+	return decodeRowsWith(db, query, decodeRow[T])
+}
+
+func decodeRowsWith[T any](db *sql.DB, query string, decodeOne func([]byte) (T, error)) ([]T, error) {
 	const batch = 2048
 	var (
 		wg      sync.WaitGroup
@@ -177,7 +192,8 @@ func decodeRows[T any](db *sql.DB, query string) ([]T, error) {
 			go func() {
 				defer wg.Done()
 				for index := worker; index < len(bodies); index += workers {
-					if err := json.Unmarshal(bodies[index], &out[index]); err != nil {
+					var err error
+					if out[index], err = decodeOne(bodies[index]); err != nil {
 						mu.Lock()
 						failure = errors.Join(failure, err)
 						mu.Unlock()
@@ -212,8 +228,8 @@ func decodeRows[T any](db *sql.DB, query string) ([]T, error) {
 	return out, nil
 }
 
-func scanBodies(db *sql.DB, query string, each func(body []byte) error) error {
-	rows, err := db.Query(query)
+func scanBodies(db *sql.DB, query string, each func(body []byte) error, args ...any) error {
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return err
 	}
@@ -263,18 +279,8 @@ func sortPresentation(database *presentationDatabase) {
 		}
 		return database.BrainInputAdmissions[left].CreatedAt.Before(database.BrainInputAdmissions[right].CreatedAt)
 	})
-	sort.Slice(database.BrainWorkEvents, func(left, right int) bool {
-		if database.BrainWorkEvents[left].CreatedAt.Equal(database.BrainWorkEvents[right].CreatedAt) {
-			return database.BrainWorkEvents[left].ID < database.BrainWorkEvents[right].ID
-		}
-		return database.BrainWorkEvents[left].CreatedAt.Before(database.BrainWorkEvents[right].CreatedAt)
-	})
-	sort.Slice(database.BrainTurns, func(left, right int) bool {
-		if database.BrainTurns[left].SessionID == database.BrainTurns[right].SessionID {
-			return database.BrainTurns[left].TurnID < database.BrainTurns[right].TurnID
-		}
-		return database.BrainTurns[left].SessionID < database.BrainTurns[right].SessionID
-	})
+	sortWorkEvents(database.BrainWorkEvents)
+	sortTurns(database.BrainTurns)
 }
 
 // commitPresentation writes the difference between two images in one
@@ -302,6 +308,14 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		} else if n != 1 {
 			return errConcurrentWriter
 		}
+		// A row of a Work that rests was changed by a writer that has not read
+		// the rest of it.
+		awake := func(workID string) error {
+			if next.resting.of(workID) != nil {
+				return fmt.Errorf("%w: %s", errWorkResting, workID)
+			}
+			return nil
+		}
 		if committed.BrainWork, err = diffTable(tx, prev.BrainWork, next.BrainWork,
 			func(item Work) string { return item.ID },
 			func(body []byte) (Work, error) {
@@ -311,7 +325,8 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 				}
 				return worksFromRecords([]workRecord{record})[0], nil
 			},
-			`INSERT INTO pres_work(id, body) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
+			func(item Work) error { return awake(item.ID) },
+			`INSERT INTO pres_work(id, body) VALUES(?, ?)`, ` ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
 			func(item Work, body string) []any { return []any{item.ID, body} },
 			`DELETE FROM pres_work WHERE id = ?`,
 			func(key string) []any { return []any{key} },
@@ -321,27 +336,28 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		if committed.BrainWorkEvents, err = diffTable(tx, prev.BrainWorkEvents, next.BrainWorkEvents,
 			func(event WorkEvent) string { return event.ID },
 			decodeRow[WorkEvent],
-			`INSERT INTO pres_event(id, work_id, body) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET work_id = excluded.work_id, body = excluded.body`,
+			func(event WorkEvent) error { return awake(event.WorkID) },
+			`INSERT INTO pres_event(id, work_id, body) VALUES(?, ?, ?)`, ` ON CONFLICT(id) DO UPDATE SET work_id = excluded.work_id, body = excluded.body`,
 			func(event WorkEvent, body string) []any { return []any{event.ID, event.WorkID, body} },
-			`DELETE FROM pres_event WHERE id = ?`,
-			func(key string) []any { return []any{key} },
+			"", nil,
 		); err != nil {
 			return fmt.Errorf("write Brain Work events: %w", err)
 		}
 		if committed.BrainTurns, err = diffTable(tx, prev.BrainTurns, next.BrainTurns,
 			func(turn TurnRecord) string { return turnRecordKey(turn.SessionID, turn.TurnID) },
 			decodeRow[TurnRecord],
-			`INSERT INTO pres_turn(session_id, turn_id, body) VALUES(?, ?, ?) ON CONFLICT(session_id, turn_id) DO UPDATE SET body = excluded.body`,
+			func(turn TurnRecord) error { return awake(turn.WorkID) },
+			`INSERT INTO pres_turn(session_id, turn_id, body) VALUES(?, ?, ?)`, ` ON CONFLICT(session_id, turn_id) DO UPDATE SET body = excluded.body`,
 			func(turn TurnRecord, body string) []any { return []any{turn.SessionID, turn.TurnID, body} },
-			`DELETE FROM pres_turn WHERE session_id = ? AND turn_id = ?`,
-			func(key string) []any { session, turn := splitTurnRecordKey(key); return []any{session, turn} },
+			"", nil,
 		); err != nil {
 			return fmt.Errorf("write Brain turns: %w", err)
 		}
 		if committed.BrainInputAdmissions, err = diffTable(tx, prev.BrainInputAdmissions, next.BrainInputAdmissions,
 			func(admission BrainInputAdmission) string { return admission.RequestID + "\x00" + admission.ThreadID },
 			decodeRow[BrainInputAdmission],
-			`INSERT INTO pres_admission(request_id, thread_id, body) VALUES(?, ?, ?) ON CONFLICT(request_id, thread_id) DO UPDATE SET body = excluded.body`,
+			func(BrainInputAdmission) error { return nil },
+			`INSERT INTO pres_admission(request_id, thread_id, body) VALUES(?, ?, ?)`, ` ON CONFLICT(request_id, thread_id) DO UPDATE SET body = excluded.body`,
 			func(admission BrainInputAdmission, body string) []any {
 				return []any{admission.RequestID, admission.ThreadID, body}
 			},
@@ -398,9 +414,11 @@ func splitTurnRecordKey(key string) (string, string) {
 	return key, ""
 }
 
-// diffTable upserts the rows of next that are new or changed against prev,
+// diffTable writes the rows of next that are new or changed against prev,
 // deletes the rows prev has that next lacks, and returns the table as now
-// committed. Rows are compared as values, so an untouched row costs no write.
+// committed. A row prev lacks is only ever inserted: one the database holds
+// all the same is not written over but fails the commit. may refuses a row, and
+// a table without a remove statement has every row for good. Rows are compared as values, so an untouched row costs no write.
 // Each written row is the decode of the JSON that was stored.
 //
 // A write touches a few rows of tables that hold the whole history, so what
@@ -411,7 +429,8 @@ func diffTable[T any](
 	tx *sql.Tx, prev, next []T,
 	key func(T) string,
 	decode func([]byte) (T, error),
-	upsert string, upsertArgs func(T, string) []any,
+	may func(T) error,
+	insert, orUpdate string, writeArgs func(T, string) []any,
 	remove string, removeArgs func(string) []any,
 ) ([]T, error) {
 	from, prevEnd, nextEnd := 0, len(prev), len(next)
@@ -445,7 +464,9 @@ func diffTable[T any](
 	for index := from; index < nextEnd; index++ {
 		row := next[index]
 		k := key(row)
+		write := insert
 		if before, ok := old[k]; ok {
+			write += orUpdate
 			delete(old, k)
 			if sameBytes(before, &next[index]) || reflect.DeepEqual(*before, row) {
 				if index >= len(prev) || before != &prev[index] {
@@ -454,11 +475,14 @@ func diffTable[T any](
 				continue
 			}
 		}
+		if err := may(row); err != nil {
+			return nil, err
+		}
 		body, err := json.Marshal(row)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(upsert, upsertArgs(row, string(body))...); err != nil {
+		if _, err := tx.Exec(write, writeArgs(row, string(body))...); err != nil {
 			return nil, err
 		}
 		stored, err := decode(body)
@@ -469,6 +493,9 @@ func diffTable[T any](
 		committed[index] = stored
 	}
 	for k := range old {
+		if remove == "" {
+			return nil, fmt.Errorf("row %q is gone from the image", k)
+		}
 		if _, err := tx.Exec(remove, removeArgs(k)...); err != nil {
 			return nil, err
 		}
