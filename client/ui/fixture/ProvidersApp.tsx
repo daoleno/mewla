@@ -2,6 +2,7 @@
 // Providers list once, shaped like a real computer's catalog (counts only; names are generic).
 // Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
+import { host, setFontScale } from "nsh";
 import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
@@ -33,18 +34,18 @@ const today = (() => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 })();
-const request = (minutes: number, model: string, input: number, cacheRead: number, output: number, cost?: number) => ({
-  at: ago(minutes), agent: "codex", model, input_tokens: input, cache_read_tokens: cacheRead, output_tokens: output, ms: 2400,
+const request = (minutes: number, model: string, input: number, cacheRead: number, output: number, cost?: number, cacheWrite = 0) => ({
+  at: ago(minutes), agent: "codex", model, input_tokens: input, cache_read_tokens: cacheRead, cache_write_tokens: cacheWrite, output_tokens: output, ms: 2400,
   ...(cost === undefined ? {} : { cost_usd: cost, priced: true }),
 });
 const usage = {
   requests: [
-    request(1, "gpt-6-sol", 2_310, 61_440, 812, 0.0398),
-    request(3, "gpt-6-sol", 1_204, 58_112, 233, 0.0247),
-    request(6, "gpt-6-luna", 940, 0, 96),
-    request(11, "gpt-6-sol", 18_420, 0, 1_510, 0.0611),
-    request(14, "gpt-6-sol", 3_015, 40_960, 402, 0.0254),
-    request(22, "gpt-6-sol", 2_200, 38_400, 318, 0.0218),
+    request(65, "aurora-mini-4-2", 8, 512_760, 1_280, 0.1725, 12_840),
+    request(130, "aurora-enhanced-4-2", 7, 235_800, 732, 0.0582, 7_320),
+    request(180, "aurora-mini-4-2", 2_360, 428_490, 19_380, 0.3851),
+    request(206, "aurora-enhanced-4-2", 42, 0, 98),
+    request(310, "星云测试版-v3", 3_015, 0, 402, 0, 6_144),
+    request(1500, "example/aurora-instruct-extended-context-2026-10-01-preview", 192_800, 920_600, 105_300, 123456.78, 128_900),
   ],
   errors: [
     { at: ago(8), agent: "codex", model: "gpt-6-sol", status: 429, message: "Rate limit reached for requests. Try again in 20s." },
@@ -65,3 +66,4 @@ const daemon = new FakeDaemon({
   },
 });
 installPlatform({ ...platform(), openSocket: () => daemon.open() });
+host.on("fixture.text", (scale) => setFontScale(Number(scale)));
