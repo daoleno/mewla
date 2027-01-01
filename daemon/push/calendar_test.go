@@ -63,7 +63,7 @@ func TestCalendarAlertTextSaysHowSoon(t *testing.T) {
 func TestAndroidCalendarAlertIsDataOnlyForTheAppToPost(t *testing.T) {
 	client := New()
 	client.SetRegistration("phone", "token-1", "server-1")
-	client.SetDevice("phone", "android", true)
+	client.SetDevice("phone", "android", "", "", true)
 	alert := calendarAlertFixture()
 	payload := sendCalendarAlert(t, client, alert)
 	for _, shown := range []string{"title", "body", "sound", "channelId"} {
@@ -86,7 +86,7 @@ func TestIOSCalendarAlertIsTimeSensitiveUnlessTurnedOff(t *testing.T) {
 	for _, strong := range []bool{true, false} {
 		client := New()
 		client.SetRegistration("phone", "token-1", "server-1")
-		client.SetDevice("phone", "ios", strong)
+		client.SetDevice("phone", "ios", "", "", strong)
 		payload := sendCalendarAlert(t, client, calendarAlertFixture())
 		level, has := payload["interruptionLevel"]
 		if strong && level != "time-sensitive" || !strong && has {
@@ -113,8 +113,8 @@ func TestCalendarAlertIsRecordedForWatchOnce(t *testing.T) {
 	client.SetObserver(recorder)
 	client.SetRegistration("a", "token-a", "server-1")
 	client.SetRegistration("b", "token-b", "server-1")
-	client.SetDevice("a", "android", true)
-	client.SetDevice("b", "ios", true)
+	client.SetDevice("a", "android", "", "", true)
+	client.SetDevice("b", "ios", "", "", true)
 	sendCalendarAlert(t, client, calendarAlertFixture())
 	if len(recorder.sent) != 1 {
 		t.Fatalf("records = %d", len(recorder.sent))

@@ -44,6 +44,12 @@ yesterday's merged pull requests." When it is due, Mewla:
 3. posts the result to the Brain thread where you created the action, and
    sends one push that opens that thread.
 
+The notification shows the action title and the first sentence of the result
+or failure reason, in its original language. Mewla masks recognizable credentials,
+pairing links and web addresses with query strings. The preview stops after
+the first line or 110 characters, whichever comes first. The preview can appear on your lock
+screen. Results sent to the Feed stay there without a push.
+
 Each occurrence runs at most once, even across restarts. If the daemon was down
 when an action was due, it runs on startup only if it is at most 15 minutes
 late; older ones are marked failed.

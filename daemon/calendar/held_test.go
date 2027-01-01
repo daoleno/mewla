@@ -196,6 +196,7 @@ func TestRunNowReplacesAHeldRunAndRunsAFailedOccurrenceAgain(t *testing.T) {
 
 // heldWatcher is the watcher a WorkRunner reads a refused agent from.
 type heldWatcher struct {
+	down        bool
 	observation watcher.ProviderActivityObservation
 	typed       []string
 }
@@ -203,7 +204,11 @@ type heldWatcher struct {
 func (w *heldWatcher) GetWorker(id string) *classifier.Worker {
 	return &classifier.Worker{ID: id, Command: "claude --model sonnet", State: classifier.StateDone}
 }
-func (w *heldWatcher) HasSession(string) bool { return true }
+func (w *heldWatcher) ProviderOutage(string) (watcher.ProviderOutage, bool) {
+	return watcher.ProviderOutage{}, w.down
+}
+func (w *heldWatcher) ProviderProbe(string, time.Time) (bool, time.Time) { return !w.down, time.Time{} }
+func (w *heldWatcher) HasSession(string) bool                            { return true }
 func (w *heldWatcher) ProbeProviderEvidence(string) (watcher.ProviderActivityObservation, bool, error) {
 	return w.observation, true, nil
 }
@@ -235,6 +240,19 @@ func TestWorkRunnerReadsARefusalFromTheAgentsOwnProviderRecord(t *testing.T) {
 	}
 	w.observation.Error = &watcher.ProviderActivityError{Code: "authentication_error", HTTPStatus: 401}
 	if _, _, refused := runner.ScheduledActionRefused(Item{}, run); refused {
-		t.Fatal("a sign-in failure is not a provider outage")
+		t.Fatal("one sign-in failure is not a provider outage")
+	}
+	w.down = true
+	if _, _, refused := runner.ScheduledActionRefused(Item{}, run); !refused {
+		t.Fatal("account failure in an outage was not held")
+	}
+	run.Held = &RunHold{Refused: []string{"a1"}}
+	w.down = false
+	if _, _, refused := runner.ScheduledActionRefused(Item{}, run); !refused {
+		t.Fatal("lost the held continuation when another Session answered")
+	}
+	w.observation.ID = "a2"
+	if _, _, refused := runner.ScheduledActionRefused(Item{}, run); refused {
+		t.Fatal("the old hold extended to an unrelated login refusal")
 	}
 }

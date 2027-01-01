@@ -25,10 +25,8 @@ import (
 // no turn did.
 //
 // The evidence is the provider's own structured error record on a settled
-// Activity, classified by ClassifyProviderError: only a transient error (rate
-// limit, overload, 5xx, timeout, dropped connection) counts. A persistent
-// error (sign-in, billing, a bad request) needs a person and is not an outage;
-// an unclassified one is left to each caller's own handling.
+// Activity. Besides transient refusals, repeated account refusals can
+// disable a whole family. Request errors stay local to their own Turn.
 
 // ProviderOutage is one agent family whose provider is refusing requests.
 type ProviderOutage struct {
@@ -49,6 +47,10 @@ type ProviderOutage struct {
 func ProviderRefusalKind(failure ProviderActivityError) string {
 	code := strings.ToLower(strings.TrimSpace(failure.Code))
 	switch {
+	case code == "usage_limit_exceeded" || code == "quota_exceeded":
+		return "rate limit"
+	case accountRefusal(failure):
+		return "account"
 	case failure.HTTPStatus == 429 || strings.Contains(code, "rate_limit"):
 		return "rate limit"
 	case failure.HTTPStatus == 529 || strings.Contains(code, "overloaded"):
@@ -78,21 +80,28 @@ var providerProbeIntervals = []time.Duration{5 * time.Minute, 10 * time.Minute, 
 type providerAvailabilityState struct {
 	// first is a refusal seen with no success since; a second distinct one
 	// makes it an outage (since), so one dropped request is not.
-	first   time.Time
-	since   time.Time
-	lastErr time.Time
-	lastOK  time.Time
-	cause   string
-	kind    string
-	probes  int
-	next    time.Time
+	first         time.Time
+	Since         time.Time
+	LastErr       time.Time
+	lastOK        time.Time
+	cause         string
+	Kind          string
+	Probes        int
+	Next          time.Time
+	Until         time.Time
+	Account       bool
+	Ended         time.Time
+	PreviousSince time.Time
+	Told          bool
+	Retry         time.Time
 }
 
-func (s *providerAvailabilityState) active() bool { return s != nil && !s.since.IsZero() }
+func (s *providerAvailabilityState) active() bool { return s != nil && !s.Since.IsZero() }
 
 type providerAvailability struct {
 	mu       sync.Mutex
 	state    map[string]*providerAvailabilityState
+	path     string
 	listener func()
 	// sessions are this computer's Sessions as the last poll saw them, whose
 	// agents' own records say when the family last got an answer.
@@ -123,10 +132,18 @@ func (a *providerAvailability) observe(provider string, observation ProviderActi
 		a.state[provider] = st
 	}
 	if failure := observation.Error; failure != nil {
-		if ClassifyProviderError(*failure) != ProviderErrorTransient || !settled.After(st.lastOK) || !settled.After(st.lastErr) {
+		if !familyRefusal(*failure) || !settled.After(st.lastOK) || !settled.After(st.LastErr) {
 			return false
 		}
-		st.lastErr, st.cause, st.kind = settled, ProviderErrorSummary(*failure), ProviderRefusalKind(*failure)
+		st.LastErr, st.cause, st.Kind = settled, ProviderErrorSummary(*failure), ProviderRefusalKind(*failure)
+		if !st.active() && (st.first.IsZero() || settled.Sub(st.first) > providerOutageFresh) {
+			st.first, st.Until, st.Account = time.Time{}, time.Time{}, false
+		}
+		if until := retryUntil(failure.Message, settled); !until.IsZero() {
+			st.Until = until
+		}
+		st.Account = st.Account || accountRefusal(*failure) || accountHint.MatchString(failure.Message)
+		defer a.saveLocked()
 		if st.active() {
 			return false
 		}
@@ -138,28 +155,38 @@ func (a *providerAvailability) observe(provider string, observation ProviderActi
 			st.first = settled
 			return false
 		}
-		st.since, st.probes = st.first, 0
-		st.next = settled.Add(providerProbeIntervals[0])
+		st.Since, st.Probes = st.first, 0
+		st.Ended = time.Time{}
+		st.Next = settled.Add(providerProbeIntervals[0])
 		return true
 	}
 	if strings.TrimSpace(observation.Status) != "completed" {
 		return false
 	}
-	return st.answered(settled)
+	return a.answeredLocked(st, settled)
 }
 
-// answered takes an answer the family got at at, and reports whether it ended
+// answeredLocked takes an answer the family got, and reports whether it ended
 // an outage.
-func (st *providerAvailabilityState) answered(at time.Time) bool {
+func (a *providerAvailability) answeredLocked(st *providerAvailabilityState, at time.Time) bool {
 	if !at.After(st.lastOK) {
 		return false
 	}
 	st.lastOK = at
-	if !at.After(st.lastErr) {
+	if !at.After(st.LastErr) {
 		return false
 	}
 	wasActive := st.active()
-	st.first, st.since, st.probes, st.next = time.Time{}, time.Time{}, 0, time.Time{}
+	if !wasActive && st.Told && st.LastErr.After(st.Ended) {
+		st.Ended = at
+		defer a.saveLocked()
+	}
+	if wasActive {
+		st.PreviousSince, st.Ended = st.Since, at
+		st.Retry = time.Time{}
+		defer a.saveLocked()
+	}
+	st.first, st.Since, st.Probes, st.Next = time.Time{}, time.Time{}, 0, time.Time{}
 	return wasActive
 }
 
@@ -180,13 +207,13 @@ func (a *providerAvailability) suspects(now time.Time) []string {
 // newRefusal says whether observation is a refusal of provider the family has
 // not counted yet.
 func (a *providerAvailability) newRefusal(provider string, observation ProviderActivityObservation) bool {
-	if observation.Error == nil || ClassifyProviderError(*observation.Error) != ProviderErrorTransient {
+	if observation.Error == nil || !familyRefusal(*observation.Error) {
 		return false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := a.state[provider]
-	return st == nil || observation.SettledAt.After(st.lastErr)
+	return st == nil || observation.SettledAt.After(st.LastErr)
 }
 
 func (a *providerAvailability) outage(provider string) (ProviderOutage, bool) {
@@ -196,7 +223,7 @@ func (a *providerAvailability) outage(provider string) (ProviderOutage, bool) {
 	if !st.active() {
 		return ProviderOutage{}, false
 	}
-	return ProviderOutage{Provider: strings.TrimSpace(provider), Since: st.since, Cause: st.cause, Kind: st.kind}, true
+	return ProviderOutage{Provider: strings.TrimSpace(provider), Since: st.Since, Cause: st.cause, Kind: st.Kind}, true
 }
 
 func (a *providerAvailability) outages() []ProviderOutage {
@@ -205,7 +232,7 @@ func (a *providerAvailability) outages() []ProviderOutage {
 	out := []ProviderOutage{}
 	for provider, st := range a.state {
 		if st.active() {
-			out = append(out, ProviderOutage{Provider: provider, Since: st.since, Cause: st.cause, Kind: st.kind})
+			out = append(out, ProviderOutage{Provider: provider, Since: st.Since, Cause: st.cause, Kind: st.Kind})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
@@ -222,12 +249,13 @@ func (a *providerAvailability) probe(provider string, now time.Time) (bool, time
 	if !st.active() {
 		return true, time.Time{}
 	}
-	if now.Before(st.next) {
-		return false, st.next
+	if now.Before(st.Next) {
+		return false, st.Next
 	}
-	st.probes++
-	st.next = now.Add(providerProbeIntervals[min(st.probes, len(providerProbeIntervals)-1)])
-	return true, st.next
+	st.Probes++
+	defer a.saveLocked()
+	st.Next = now.Add(providerProbeIntervals[min(st.Probes, len(providerProbeIntervals)-1)])
+	return true, st.Next
 }
 
 func (w *Watcher) availability() *providerAvailability {
@@ -237,6 +265,20 @@ func (w *Watcher) availability() *providerAvailability {
 		}
 	})
 	return w.providerAvailability
+}
+
+// Hooks omit the message. Read just the retry interval from the
+// corresponding transcript failure, once for each new refusal. The Hub
+// and the transcript use different Activity ids.
+func (w *Watcher) noteSessionOutcome(worker classifier.Worker, obs ProviderActivityObservation) {
+	if obs.AgentReported && obs.Error != nil && obs.Error.Message == "" && w.availability().newRefusal(workerProviderFamily(worker.Command), obs) {
+		if read, ok := w.ProbeProviderTranscript(worker.ID); ok && read.Error != nil && read.SettledAt.Sub(obs.SettledAt).Abs() <= 30*time.Second {
+			failure := *obs.Error
+			failure.Message = retryDelay.FindString(read.Error.Message) + " " + accountHint.FindString(read.Error.Message)
+			obs.Error = &failure
+		}
+	}
+	w.noteProviderObservation(worker.Command, obs)
 }
 
 // noteProviderObservation feeds one Session's provider observation to the
@@ -314,7 +356,7 @@ func (w *Watcher) lookForAnswer(family string) {
 		st = &providerAvailabilityState{}
 		availability.state[family] = st
 	}
-	ended := st.answered(at)
+	ended := availability.answeredLocked(st, at)
 	availability.mu.Unlock()
 	if ended {
 		w.providerAvailabilityChanged(family)

@@ -52,12 +52,14 @@ type OwnerConfig struct {
 	DetectUpstreamAPI bool
 	// ReplyTap sees the Anthropic replies the gateway streams to agents
 	// (Brain Chat's live text); nil sees none.
-	ReplyTap      ReplyTap
-	ProfilesPath  string
-	RoutesPath    string
-	ListenerPath  string
-	DiscoveryPath string // secret-free TTL/LKG model id cache
-	ModelsDevURL  string // models.dev metadata feed; empty disables refresh
+	ReplyTap ReplyTap
+	// ProviderChanged wakes held requests after a switch or key repair.
+	ProviderChanged func(client string)
+	ProfilesPath    string
+	RoutesPath      string
+	ListenerPath    string
+	DiscoveryPath   string // secret-free TTL/LKG model id cache
+	ModelsDevURL    string // models.dev metadata feed; empty disables refresh
 	// CodexCatalog reads the installed Codex's own model catalog (see
 	// codex_binary_catalog.go). Nil leaves the Codex picker on Codex's
 	// models_cache.json and the pinned catalog.
@@ -119,6 +121,7 @@ type OwnerConfig struct {
 type Owner struct {
 	mu              sync.Mutex
 	replyTap        ReplyTap
+	providerChanged func(string)
 	store           *Store
 	table           *RouteTable
 	codexControlDir string
@@ -334,6 +337,7 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 
 	o := &Owner{
 		replyTap:        cfg.ReplyTap,
+		providerChanged: cfg.ProviderChanged,
 		store:           store,
 		table:           table,
 		routes:          routes,

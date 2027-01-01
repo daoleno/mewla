@@ -29,6 +29,8 @@ type storedRegistration struct {
 	Token     string `json:"token"`
 	ServerRef string `json:"server_ref,omitempty"`
 	Platform  string `json:"platform,omitempty"`
+	Locale    string `json:"locale,omitempty"`
+	Zone      string `json:"zone,omitempty"`
 	Quiet     bool   `json:"quiet,omitempty"`
 	Live      bool   `json:"live,omitempty"`
 	Refresh   bool   `json:"live_refresh,omitempty"`
@@ -67,7 +69,7 @@ func (c *Client) Persist(path string, trusted func(deviceID string) bool) error 
 		}
 		c.registrations[device.DeviceID] = registration{
 			deviceID: device.DeviceID, token: device.Token, serverRef: device.ServerRef,
-			platform: device.Platform, quiet: device.Quiet,
+			platform: device.Platform, quiet: device.Quiet, locale: device.Locale, zone: device.Zone,
 		}
 		if device.Live {
 			if c.liveDevices == nil {
@@ -97,7 +99,7 @@ func (c *Client) saveLocked() {
 	stored := storedRegistrations{Version: registrationsVersion, Devices: []storedRegistration{}}
 	for id, r := range c.registrations {
 		stored.Devices = append(stored.Devices, storedRegistration{
-			DeviceID: id, Token: r.token, ServerRef: r.serverRef, Platform: r.platform, Quiet: r.quiet, Live: c.liveDevices[id], Refresh: c.liveRefresh[id],
+			DeviceID: id, Token: r.token, ServerRef: r.serverRef, Platform: r.platform, Quiet: r.quiet, Locale: r.locale, Zone: r.zone, Live: c.liveDevices[id], Refresh: c.liveRefresh[id],
 		})
 	}
 	sort.Slice(stored.Devices, func(i, j int) bool { return stored.Devices[i].DeviceID < stored.Devices[j].DeviceID })

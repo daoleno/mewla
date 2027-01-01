@@ -31,6 +31,8 @@ export function pushLink(data: unknown): string | null {
       return "mewla://sessions";
     case "calendar":
       return `mewla://calendar${query({ id: text("calendar_id"), serverId: server })}`;
+    case "providers":
+      return server ? `mewla://computer/providers${query({ serverId: server })}` : null;
     case "brain":
       return `mewla://brain${query({ thread: text("brain_thread_id"), message: text("brain_message_id"), serverId: server })}`;
     default:

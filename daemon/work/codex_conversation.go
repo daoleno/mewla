@@ -2173,12 +2173,12 @@ func maskCodexStepSecrets(event *CodexConversationEvent) {
 	case "user_message", "assistant_message", "commentary", "reasoning":
 		return
 	}
-	event.Title = maskSecrets(event.Title)
-	event.Body = maskSecrets(event.Body)
-	event.Command = maskSecrets(event.Command)
-	event.Input = maskSecrets(event.Input)
-	event.Output = maskSecrets(event.Output)
-	event.Explanation = maskSecrets(event.Explanation)
+	event.Title = MaskSecrets(event.Title)
+	event.Body = MaskSecrets(event.Body)
+	event.Command = MaskSecrets(event.Command)
+	event.Input = MaskSecrets(event.Input)
+	event.Output = MaskSecrets(event.Output)
+	event.Explanation = MaskSecrets(event.Explanation)
 }
 
 func codexConversationContentText(raw json.RawMessage) string {

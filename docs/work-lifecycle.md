@@ -143,7 +143,7 @@ Grok records no turn error, so it has nothing to classify.
 | Stopped with no error and no terminal report, the pane not recognized as idle | One stall escalation after 15 min (`idle`), never before the Turn's own check-in lease |
 
 **Provider outages.** A transient error is not an outcome. When two requests of
-one agent family (claude, codex, pi, opencode, …) settle with a transient error,
+one agent family (claude, codex, pi, opencode, …) settle with a transient or account error,
 from the agents' own records (`ProviderActivity.error`), and no request is answered
 between them, that family's provider is **unavailable**
 (`daemon/watcher/provider_availability.go`). A refusal older than 30 minutes does
@@ -170,15 +170,17 @@ not start one. While the outage lasts:
   out of Chat, since that delivery is replayed. A refused reply to the person's
   own message stays, and so does any refusal that is not transient.
 
-The first Activity of that family that settles without an error ends the outage
-at once. While the outage lasts every Session of the family is read for this,
-including one whose Turn already settled (a Worker that reports done before its
-request finishes). Mewla sends nothing extra to find out, so it notices on the
-next probe, the next request a person makes or the next request any Worker of
-the family finishes, up to one probe interval after the provider is back. Then the line clears, the lane delivers what it held, and every held Turn is
-continued in its own Session on the next poll. Persistent errors (sign-in,
-billing, a bad request) are not an outage, and an unclassified error keeps the
-rows above.
+The first answer after the latest refusal clears the outage, including a
+reply, thought or tool call in the middle of a Turn. Switching providers makes
+the next probe due immediately. Other held requests wait for an actual answer.
+A Session that wakes on a timer or a background completion after reporting Done
+can also be cut off. For a new Activity refused during the outage, Mewla checks
+that the Work is still open and no input is pending, then submits a continuation
+with one admission token for that Activity. The earlier Turn stays Done.
+
+An isolated account refusal still gets its usual handling. Bad requests remain
+local to their Turn. See [Notifications](notifications.md#when-a-model-provider-stops-answering)
+for the alerts and timing.
 
 A Turn that carries its identity in the prompt (a signal Turn) is settled only by
 the Worker's own `worker progress --status done|failed`. The provider's own

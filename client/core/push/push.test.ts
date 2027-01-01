@@ -13,6 +13,10 @@ describe("a tapped push opens", () => {
     expect(asks).toBe("mewla://sessions?ask=session%3Aagent-1&serverId=s1");
     expect(parseLink(asks!)).toEqual({ section: "sessions", path: [], params: { ask: "session:agent-1", serverId: "s1" } });
   });
+  test("Providers on the computer that stopped answering", () => {
+    expect(pushLink({ screen: "providers", server_id: "a/b" })).toBe("mewla://computer/providers?serverId=a%2Fb");
+    expect(pushLink({ screen: "providers" })).toBeNull();
+  });
   test("Brain on the thread (and the message) the push names", () => {
     expect(pushLink({ screen: "brain", server_id: "s1", brain_thread_id: "t1", brain_message_id: "calendar_result:item:run" }))
       .toBe("mewla://brain?thread=t1&message=calendar_result%3Aitem%3Arun&serverId=s1");

@@ -10,6 +10,7 @@
 # 8 GiB of memory is available. The emulator is not a `mewla heavy` job; only the Gradle build of `install` goes through it.
 #
 #   phone.sh up          boot from the snapshot (refuses below 8 GiB of free memory or when one is running), start the test daemon and the dev server
+#   phone.sh up-unpaired  boot a disposable copy for a fresh pairing in an empty temporary lane (provider-notices.sh)
 #   phone.sh reset       the app stopped and started again: Brain open, connected (about 4 s). Not restored: what the app and the
 #                        phone keep (drafts, other apps, files, the test daemon's messages); flows send fresh text and names
 #   phone.sh restore     back to the snapshot's state (paired, Brain open). About 11 s, but about 1 in 20 takes 50-150 s (see README)
@@ -101,6 +102,7 @@ emu_up() {
   (flock -n 8) 8> "$lock" || die "another lane emulator is running (one at a time)"
   local mode=(-no-snapshot-load)
   [[ -d "$HOME/.android/avd/$avd.avd/snapshots/$snapshot" && -z "${COLD:-}" ]] && mode=(-snapshot "$snapshot")
+  if [[ "${1:-}" == disposable ]]; then mode+=(-read-only); fi
   log "booting $avd (${mode[*]}), lane lock $lock"
   # The lock is held by the emulator process itself (flock execs it, `timeout` caps its life): when it exits, the
   # lock is free. The daemon and the dev server are started elsewhere, never with this lock's descriptor.
@@ -494,6 +496,11 @@ verb() {
     case "$v" in reset|wait-connected|shot|tap|tap-scroll|scroll|shows|dump|type|flow|share-file|share-text|open-with) ;; *) die "$v is not available with PHONE_EXTERNAL (the device, app and daemon are not this script's)" ;; esac
   fi
   case "$v" in
+    up-unpaired)
+      [[ "$lane" == "$TMPDIR"/provider-proof.* && ! -e "$lane/state/identity.json" ]] || die "expected a fresh provider test lane"
+      emu_up disposable
+      adb -s "$serial" shell pm clear "$pkg" | grep -q Success || die "cannot clear the test app"
+      daemon_up; dev_up ;;
     up) emu_up; daemon_up; dev_up
       if [[ -z "${COLD:-}" ]]; then after_restore; wait_connected; fi ;;
     reset)

@@ -69,7 +69,8 @@ func (s *Service) hostTurnRefused(hostSessionID, providerTurnID string) (watcher
 		strings.TrimSpace(observation.ID) != activity {
 		return watcher.ProviderActivityError{}, false
 	}
-	if watcher.ClassifyProviderError(*observation.Error) != watcher.ProviderErrorTransient {
+	_, down := s.hostOutage(hostSessionID)
+	if !watcher.HoldProviderError(*observation.Error, down) {
 		return watcher.ProviderActivityError{}, false
 	}
 	return *observation.Error, true
@@ -104,6 +105,20 @@ type hostLaneHold struct {
 	at    time.Time
 }
 
+func (s *Service) hostOutage(hostID string) (string, bool) {
+	availability := s.availability()
+	if availability == nil {
+		return "", false
+	}
+	command := s.hostExecutor().Command
+	if worker := s.watcher.GetWorker(hostID); worker != nil && strings.TrimSpace(worker.Command) != "" {
+		command = worker.Command
+	}
+	family := watcher.ProviderFamily(command)
+	_, down := availability.ProviderOutage(family)
+	return family, down
+}
+
 // hostLaneHeld reports whether the Host lane must deliver nothing now: the
 // Host's agent family is unavailable, a review is waiting, and this is not the
 // family's probe. It arms a pass for the next probe.
@@ -112,12 +127,8 @@ func (s *Service) hostLaneHeld(hostID string) bool {
 	if availability == nil {
 		return false
 	}
-	command := s.hostExecutor().Command
-	if worker := s.watcher.GetWorker(hostID); worker != nil && strings.TrimSpace(worker.Command) != "" {
-		command = worker.Command
-	}
-	family := watcher.ProviderFamily(command)
-	if _, unavailable := availability.ProviderOutage(family); !unavailable {
+	family, unavailable := s.hostOutage(hostID)
+	if !unavailable {
 		return false
 	}
 	// A probe spent on an empty lane would delay noticing the provider is back.

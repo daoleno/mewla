@@ -9,6 +9,7 @@ const (
 	KindWorkerFailed    = "worker_failed"
 	KindWorkerDone      = "worker_done"
 	KindScheduledResult = "scheduled_result"
+	KindProvider        = "provider_availability"
 	KindBrainReply      = "brain_reply"
 	KindWatchUrgent     = "watch_urgent"
 	KindCalendarAlert   = "calendar_alert"

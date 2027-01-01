@@ -199,6 +199,9 @@ export function openNotificationLink(url: string): void {
   }
   // Each opens its page on home, so Back leads home (SPEC §3.8).
   switch (link.section) {
+    case "computer":
+      if (link.path[0] === "providers") return openPage({ name: "computer" }, { name: "settings-providers" });
+      return;
     case "calendar": {
       const id = link.params.id;
       if (!id) return openPage({ name: "calendar" });

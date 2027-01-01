@@ -215,8 +215,8 @@ func TestMaskSecretsKeepsWhatNamesNoSecret(t *testing.T) {
 		"git log --oneline -3",
 		"https://example.test/path?page=2",
 	} {
-		if got := maskSecrets(value); got != value {
-			t.Errorf("maskSecrets(%q) = %q, want it unchanged", value, got)
+		if got := MaskSecrets(value); got != value {
+			t.Errorf("MaskSecrets(%q) = %q, want it unchanged", value, got)
 		}
 	}
 }

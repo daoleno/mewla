@@ -197,7 +197,7 @@ func TestCodexCodeModeCellsReadFromTheMiddle(t *testing.T) {
 			if json.Unmarshal([]byte(line), &record) != nil || record.Payload.Item.Type != "CommandExecution" {
 				continue
 			}
-			command := maskSecrets(shellCommandLabel(record.Payload.Item.Command))
+			command := MaskSecrets(shellCommandLabel(record.Payload.Item.Command))
 			if !shown[command] {
 				t.Errorf("read from line %d: the recorded command %q has no row", start+1, command)
 			}

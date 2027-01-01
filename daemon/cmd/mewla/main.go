@@ -492,6 +492,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 
 	w := watcher.New(500 * time.Millisecond)
+	if err := w.PersistProviderOutages(filepath.Join(authManager.StorageDir(), "provider-outages.json")); err != nil {
+		logger.Warn("could not restore provider outages", applog.Err(err))
+	}
 	// A stop or restart never ends a running Session (watcher/stopping.go).
 	relay.onStop(func() { w.SetStopping(true) })
 	w.ConfigureDelegatedResources(authManager.DaemonID())
@@ -871,6 +874,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,
 		ReplyTap:           liveText,
+		ProviderChanged:    w.ProviderChanged,
 		ProfilesPath:       profilesPath,
 		RoutesPath:         routesPath,
 		ListenerPath:       listenerPath,
@@ -1861,6 +1865,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 			run: func(ctx context.Context) error {
 				sc.Start(ctx)
 				return nil
+			},
+		},
+		{
+			name: "provider notifications",
+			run: func(ctx context.Context) error {
+				return w.RunProviderNotices(ctx, pusher.NotifyProvider)
 			},
 		},
 		{

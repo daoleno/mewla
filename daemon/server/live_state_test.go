@@ -299,9 +299,9 @@ type fakeLivePusher struct {
 	sentSeen atomic.Int64
 }
 
-func (p *fakeLivePusher) SetRegistration(string, string, string)        {}
-func (p *fakeLivePusher) NotifyWorker(string, push.WorkerNotice) error  { return nil }
-func (p *fakeLivePusher) NotifyScheduledResult(_, _, _, _ string) error { return nil }
+func (p *fakeLivePusher) SetRegistration(string, string, string)           {}
+func (p *fakeLivePusher) NotifyWorker(string, push.WorkerNotice) error     { return nil }
+func (p *fakeLivePusher) NotifyScheduledResult(_, _, _, _, _ string) error { return nil }
 
 // ForgetDevice models the real client: a forgotten device is no longer live.
 func (p *fakeLivePusher) ForgetDevice(string) { p.SetLiveCapable("", false) }

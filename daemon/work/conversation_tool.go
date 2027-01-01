@@ -143,8 +143,8 @@ func conversationToolOf(event CodexConversationEvent) (ConversationTool, bool) {
 	if ms, ok := toolDuration(event); ok {
 		tool.DurationMS = ms
 	}
-	tool.Target = truncateRunes(maskSecrets(tool.Target), 240)
-	tool.Scope = truncateRunes(maskSecrets(tool.Scope), 120)
+	tool.Target = truncateRunes(MaskSecrets(tool.Target), 240)
+	tool.Scope = truncateRunes(MaskSecrets(tool.Scope), 120)
 	return tool, true
 }
 
@@ -1268,10 +1268,10 @@ var (
 	secretPEMPattern  = regexp.MustCompile(`(?s)(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`)
 )
 
-// maskSecrets hides literal credentials in a row's words and keeps the
+// MaskSecrets hides literal credentials in a row's words and keeps the
 // rest: `GH_TOKEN=$(gh auth token -u x)` names no secret and stays as it is.
 // A quoted value keeps its quotes, so JSON stays JSON.
-func maskSecrets(value string) string {
+func MaskSecrets(value string) string {
 	if value == "" {
 		return value
 	}

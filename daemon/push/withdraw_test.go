@@ -33,7 +33,7 @@ func TestWithdrawWorkerSendsADataOnlyPush(t *testing.T) {
 	if sent["priority"] != "high" || sent["contentAvailable"] != true || data["mewla_withdraw"] != "worker:mh-1" || data["worker_id"] != "mh-1" {
 		t.Fatalf("sent = %v", sent)
 	}
-	client.SetDevice("phone", "ios", true)
+	client.SetDevice("phone", "ios", "", "", true)
 	if err := client.WithdrawWorker("mh-1"); err != nil {
 		t.Fatal(err)
 	}

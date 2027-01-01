@@ -1972,7 +1972,7 @@ func (w *Watcher) ProbeProviderEvidence(sessionID string) (ProviderActivityObser
 		return ProviderActivityObservation{}, false, nil
 	}
 	observation := probe.ObserveProviderActivity(*worker, time.Now().UTC())
-	w.noteProviderObservation(worker.Command, observation)
+	w.noteSessionOutcome(*worker, observation)
 	// The agent's words travel only with a transcript read: this one is asked
 	// often, also across computers.
 	observation.LastMessage = AgentMessage{}
@@ -2567,13 +2567,14 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		provider := ProviderActivityObservation{}
 		if providerProbe != nil && pendingErr == nil && (item.workerSnap.Hidden || hasPending || (hasTurn && turnErr == nil && !TurnImmutable(turn.Status))) {
 			provider = providerProbe.ObserveProviderActivity(item.workerSnap, item.now)
-			w.noteProviderObservation(item.workerSnap.Command, provider)
-		} else if providerProbe != nil && w.providerFamilyDown(item.workerSnap.Command) {
-			// While its family's provider refuses requests every Session of
-			// the family is read, for availability only: a Worker that reported
-			// done before its request finished has a settled Turn, and that
-			// request completing is the provider answering again.
-			w.noteProviderObservation(item.workerSnap.Command, providerProbe.ObserveProviderActivity(item.workerSnap, item.now))
+			w.noteSessionOutcome(item.workerSnap, provider)
+		} else if providerProbe != nil && w.checkSettledSession(item, turn) {
+			// A Session can wake on its own timer after reporting Done.
+			// Keep its refused Activity for recovery without changing that Turn.
+			provider = providerProbe.ObserveProviderActivity(item.workerSnap, item.now)
+			if w.providerFamilyDown(item.workerSnap.Command) {
+				w.noteSessionOutcome(item.workerSnap, provider)
+			}
 		}
 		if hasPending && providerFactRelevant(provider) {
 			for _, pending := range pendingList {
