@@ -1,0 +1,30 @@
+{
+  "version": "0.5.61",
+  "date": "2027-01-02",
+  "highlights": [
+    {
+      "id": "0.5.61-provider-alerts",
+      "title": "Model provider alerts",
+      "line": "Your paired phone can alert you to a long outage and let you know when service returns.",
+      "media": {"scene": "any-provider"},
+      "try": {"kind": "open", "target": "settings"},
+      "platforms": ["android", "ios"]
+    },
+    {
+      "id": "0.5.61-scheduled-results",
+      "title": "Scheduled results at a glance",
+      "line": "Phone notifications can preview a scheduled action’s result or explain why it failed.",
+      "media": {"scene": "calendar-day"},
+      "try": {"kind": "open", "target": "calendar"},
+      "platforms": ["android", "ios"]
+    },
+    {
+      "id": "0.5.61-recent-requests",
+      "title": "Compare costs and token counts",
+      "line": "In Recent requests, each price sits beside the model name, with token counts below.",
+      "media": {"scene": "provider-usage"},
+      "try": {"kind": "open", "target": "settings"}
+    }
+  ],
+  "fixes": []
+}
