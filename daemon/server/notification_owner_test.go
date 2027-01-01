@@ -19,6 +19,7 @@ type recordedPush struct {
 	kind      string
 	workerID  string
 	title     string
+	text      string
 	status    string
 	threadID  string
 	resultID  string
@@ -49,9 +50,10 @@ func (p *recordingNotificationPusher) NotifyWorker(kind string, notice push.Work
 	return p.record(recordedPush{kind: short, workerID: notice.WorkerID, title: notice.Window})
 }
 
-func (p *recordingNotificationPusher) NotifyScheduledResult(title, status, threadID, resultID string) error {
+func (p *recordingNotificationPusher) NotifyScheduledResult(title, status, threadID, resultID, text string) error {
 	return p.record(recordedPush{
 		kind:     "scheduled_result",
+		text:     text,
 		title:    title,
 		status:   status,
 		threadID: threadID,
@@ -235,7 +237,7 @@ func TestCalendarTerminalEventAttemptsOneUnsuppressedResultPush(t *testing.T) {
 	result := event.ScheduledResult
 	if call.kind != "scheduled_result" || call.title != result.Title ||
 		call.status != string(result.Status) || call.threadID != result.ThreadID ||
-		call.resultID != result.ID {
+		call.resultID != result.ID || call.text != "private deliverable" {
 		t.Fatalf("result push = %#v, result = %#v", call, result)
 	}
 }

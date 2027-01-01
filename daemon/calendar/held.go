@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -248,6 +249,15 @@ type sessionInput interface {
 	SendInput(sessionID, text string) error
 }
 
+func (r *WorkRunner) holdRefusal(worker *classifier.Worker, failure watcher.ProviderActivityError) bool {
+	availability, ok := r.Watcher.(providerAvailability)
+	down := false
+	if ok && worker != nil {
+		_, down = availability.ProviderOutage(watcher.ProviderFamily(worker.Command))
+	}
+	return watcher.HoldProviderError(failure, down)
+}
+
 // ScheduledActionRefused implements ActionHolder from the agent's own
 // structured provider record: its current Activity settled with a transient
 // provider error (watcher.ClassifyProviderError).
@@ -266,7 +276,13 @@ func (r *WorkRunner) ScheduledActionRefused(_ Item, run Run) (ProviderRefusal, b
 	}
 	observation, _, err := probe.ProbeProviderEvidence(session)
 	if err != nil || observation.ProbeState != watcher.ProbeStateOK || observation.Error == nil ||
-		observation.SettledAt.IsZero() || watcher.ClassifyProviderError(*observation.Error) != watcher.ProviderErrorTransient {
+		observation.SettledAt.IsZero() {
+		return ProviderRefusal{}, true, false
+	}
+	// An answer in a different Session releases this run's continuation.
+	// The refusal it was held on is still its latest Activity until then.
+	held := run.Held != nil && slices.Contains(run.Held.Refused, strings.TrimSpace(observation.ID))
+	if !held && !r.holdRefusal(worker, *observation.Error) {
 		return ProviderRefusal{}, true, false
 	}
 	refusal := ProviderRefusal{

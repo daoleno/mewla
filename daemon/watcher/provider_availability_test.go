@@ -73,7 +73,7 @@ func TestOneDroppedRequestBetweenAnswersIsNotAnOutage(t *testing.T) {
 	}
 }
 
-func TestOnlyTransientRefusalsCountAndOldOnesAreIgnored(t *testing.T) {
+func TestRepeatedAccountRefusalsCountAndOldOnesAreIgnored(t *testing.T) {
 	base := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
 	a := &providerAvailability{}
 	auth := func(at time.Time) ProviderActivityObservation {
@@ -83,8 +83,8 @@ func TestOnlyTransientRefusalsCountAndOldOnesAreIgnored(t *testing.T) {
 	}
 	a.observe("claude", auth(base), base)
 	a.observe("claude", auth(base.Add(time.Minute)), base.Add(time.Minute))
-	if _, ok := a.outage("claude"); ok {
-		t.Fatal("a sign-in failure is not a provider outage")
+	if _, ok := a.outage("claude"); !ok {
+		t.Fatal("repeated sign-in failures must hold the family")
 	}
 	b := &providerAvailability{}
 	now := base.Add(48 * time.Hour)

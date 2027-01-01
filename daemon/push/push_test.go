@@ -157,17 +157,17 @@ func TestNotifyFailuresAreSingleAttempts(t *testing.T) {
 	}
 }
 
-func TestScheduledResultPushUsesOnlyRoutingAndGenericCopy(t *testing.T) {
+func TestScheduledResultPushShowsFirstSentenceAndKeepsRouting(t *testing.T) {
 	tests := []struct {
 		status, wantTitle, wantBody, wantPriority string
 	}{
 		{
-			status: "completed", wantTitle: "Frozen report is ready",
-			wantBody: "Open Brain for the scheduled result.", wantPriority: "default",
+			status: "completed", wantTitle: "Frozen report",
+			wantBody: "气温 12.5°C。", wantPriority: "default",
 		},
 		{
 			status: "failed", wantTitle: "Frozen report failed",
-			wantBody: "Open Brain for the failure outcome.", wantPriority: "high",
+			wantBody: "No access.", wantPriority: "high",
 		},
 	}
 	for _, test := range tests {
@@ -183,7 +183,7 @@ func TestScheduledResultPushUsesOnlyRoutingAndGenericCopy(t *testing.T) {
 			})
 
 			if err := client.NotifyScheduledResult(
-				"Frozen report", test.status, "thread-frozen", "calendar_result:item:run",
+				"Frozen report", test.status, "thread-frozen", "calendar_result:item:run", test.wantBody+" private deliverable",
 			); err != nil {
 				t.Fatal(err)
 			}

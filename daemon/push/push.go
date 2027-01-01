@@ -20,6 +20,7 @@ import (
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/lazyre"
+	"github.com/daoleno/mewla/daemon/work"
 )
 
 const (
@@ -73,13 +74,16 @@ type Client struct {
 }
 
 type registration struct {
-	deviceID  string
-	token     string
-	serverRef string // Opaque client-side server identifier for notification routing
-	platform  string // "android" or "ios" once the device said so
+	deviceID     string
+	token        string
+	serverRef    string // Opaque client-side server identifier for notification routing
+	locale, zone string
+	platform     string // "android" or "ios" once the device said so
 	// quiet is a device that turned strong calendar alerts off.
 	quiet bool
 }
+
+func (r registration) chinese() bool { return strings.HasPrefix(strings.ToLower(r.locale), "zh") }
 
 // New creates a push notification client.
 func New() *Client {
@@ -100,7 +104,7 @@ func (c *Client) SetRegistration(deviceID, token, serverRef string) {
 		return
 	}
 	for id, existing := range c.registrations {
-		if existing.token == token {
+		if id != deviceID && existing.token == token {
 			delete(c.registrations, id)
 		}
 	}
@@ -108,7 +112,7 @@ func (c *Client) SetRegistration(deviceID, token, serverRef string) {
 		c.registrations = map[string]registration{}
 	}
 	previous := c.registrations[deviceID]
-	c.registrations[deviceID] = registration{deviceID: deviceID, token: token, serverRef: serverRef, platform: previous.platform, quiet: previous.quiet}
+	c.registrations[deviceID] = registration{deviceID: deviceID, token: token, serverRef: serverRef, platform: previous.platform, quiet: previous.quiet, locale: previous.locale, zone: previous.zone}
 	c.saveLocked()
 }
 
@@ -126,13 +130,14 @@ func (c *Client) ForgetDevice(deviceID string) {
 // SetDevice records what a device said about itself in its latest
 // registration: its platform ("android" or "ios") and whether it wants strong
 // calendar alerts. It does nothing for a device that has no token yet.
-func (c *Client) SetDevice(deviceID, platform string, strongAlerts bool) {
+func (c *Client) SetDevice(deviceID, platform, locale, zone string, strongAlerts bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, ok := c.registrations[deviceID]
 	if !ok {
 		return
 	}
+	r.locale, r.zone = locale, zone
 	r.platform, r.quiet = strings.ToLower(strings.TrimSpace(platform)), !strongAlerts
 	c.registrations[deviceID] = r
 	c.saveLocked()
@@ -612,27 +617,54 @@ func (c *Client) BrainNotifier(kind string) func(threadID, title, body string) e
 	}
 }
 
-// NotifyScheduledResult sends a notification that deep-links to one canonical
-// Calendar result projected in Brain. Result and failure contents deliberately
-// never cross this boundary.
-func (c *Client) NotifyScheduledResult(title, status, threadID, resultID string) error {
-	label := strings.TrimSpace(title)
-	if label == "" {
-		label = "Scheduled Work"
+// A result can include a pairing link, a signed URL or an install token.
+// Protect both the title and the result before splitting or shortening.
+var privateNoticeLink = lazyre.New(`(?i)\b(?:mewla://[^\s]+|https?://[^\s?]+\?[^\s]+|Expo(?:nent)?PushToken\[[^]]*\])`)
+
+func scheduledText(text string) string {
+	text = genui.Readable(asks.Readable(text))
+	text = privateNoticeLink.ReplaceAllString(text, "•••")
+	return work.MaskSecrets(text)
+}
+
+func scheduledPreview(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(scheduledText(text)), "\n")
+	body := normalizeNotificationSummary(line)
+	for i, ch := range body {
+		switch ch {
+		case '。', '！', '？', '!', '?', '.', '…':
+			end := i + len(string(ch))
+			if ch == '.' && end < len(body) && body[end] != ' ' {
+				continue
+			}
+			return body[:end]
+		}
 	}
-	body := "Open Brain for the scheduled result."
-	priority := "default"
-	switch status {
-	case "completed":
-		title = label + " is ready"
-	case "failed":
-		title = label + " failed"
-		body = "Open Brain for the failure outcome."
-		priority = "high"
-	default:
+	return body
+}
+
+// NotifyScheduledResult opens the captured Brain thread. Only the preview
+// goes to the phone, never the Chat projection or a copy in the routing data.
+func (c *Client) NotifyScheduledResult(title, status, threadID, resultID, text string) error {
+	if status != "completed" && status != "failed" {
 		return fmt.Errorf("invalid scheduled result status %q", status)
 	}
+	label := buildNotificationBody(scheduledText(title), "Scheduled Work")
+	preview := scheduledPreview(text)
 	return c.dispatch(KindScheduledResult, func(r registration) Message {
+		title, body, priority := label, preview, "default"
+		if status == "failed" {
+			title, priority = label+" failed", "high"
+			if r.chinese() {
+				title = label + "失败"
+			}
+		}
+		if body == "" {
+			body = "Open Brain for details."
+			if r.chinese() {
+				body = "在大脑中查看详情。"
+			}
+		}
 		return Message{
 			Title:    title,
 			Body:     body,

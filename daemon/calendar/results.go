@@ -13,15 +13,17 @@ const maxScheduledFailureRunes = 240
 // ScheduledResult is a read-only presentation of one canonical terminal Run.
 // It is rebuilt from Calendar state and is never persisted independently.
 type ScheduledResult struct {
-	ID             string    `json:"id"`
-	ThreadID       string    `json:"thread_id"`
-	Body           string    `json:"body"`
-	CreatedAt      time.Time `json:"created_at"`
-	Status         Status    `json:"status"`
-	Title          string    `json:"title"`
-	CalendarItemID string    `json:"calendar_item_id"`
-	CalendarRunID  string    `json:"calendar_run_id"`
-	ScheduledFor   time.Time `json:"scheduled_for"`
+	ID       string `json:"id"`
+	ThreadID string `json:"thread_id"`
+	// NotificationText is the Run's result or failure without the Chat heading.
+	NotificationText string    `json:"-"`
+	Body             string    `json:"body"`
+	CreatedAt        time.Time `json:"created_at"`
+	Status           Status    `json:"status"`
+	Title            string    `json:"title"`
+	CalendarItemID   string    `json:"calendar_item_id"`
+	CalendarRunID    string    `json:"calendar_run_id"`
+	ScheduledFor     time.Time `json:"scheduled_for"`
 }
 
 // scheduledResultIndex is every terminal Run projection of the calendar as of
@@ -106,6 +108,7 @@ func scheduledResultFromRun(itemID string, run Run) (ScheduledResult, bool) {
 		run.FinishedAt == nil || run.FinishedAt.IsZero() {
 		return ScheduledResult{}, false
 	}
+	text := run.Result
 	switch run.Status {
 	case StatusCompleted:
 		result, err := normalizeScheduledResult(run.Result)
@@ -113,6 +116,7 @@ func scheduledResultFromRun(itemID string, run Run) (ScheduledResult, bool) {
 			return ScheduledResult{}, false
 		}
 	case StatusFailed:
+		text = run.FailureReason
 		failure, err := normalizeScheduledFailure(run.FailureReason)
 		if err != nil || failure != run.FailureReason || run.Result != "" {
 			return ScheduledResult{}, false
@@ -121,15 +125,16 @@ func scheduledResultFromRun(itemID string, run Run) (ScheduledResult, bool) {
 		return ScheduledResult{}, false
 	}
 	return ScheduledResult{
-		ID:             "calendar_result:" + strings.TrimSpace(itemID) + ":" + strings.TrimSpace(run.ID),
-		ThreadID:       threadID,
-		Body:           scheduledResultBody(run),
-		CreatedAt:      run.FinishedAt.UTC(),
-		Status:         run.Status,
-		Title:          title,
-		CalendarItemID: strings.TrimSpace(itemID),
-		CalendarRunID:  strings.TrimSpace(run.ID),
-		ScheduledFor:   run.ScheduledFor,
+		ID:               "calendar_result:" + strings.TrimSpace(itemID) + ":" + strings.TrimSpace(run.ID),
+		ThreadID:         threadID,
+		Body:             scheduledResultBody(run),
+		NotificationText: text,
+		CreatedAt:        run.FinishedAt.UTC(),
+		Status:           run.Status,
+		Title:            title,
+		CalendarItemID:   strings.TrimSpace(itemID),
+		CalendarRunID:    strings.TrimSpace(run.ID),
+		ScheduledFor:     run.ScheduledFor,
 	}, true
 }
 

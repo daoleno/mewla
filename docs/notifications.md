@@ -12,7 +12,7 @@ setting. If pushes never arrive, see
 
 ## Push notifications
 
-Mewla pushes only when an agent needs you or has stopped:
+For individual agents, these are the alerts you can receive.
 
 | State | Title | Priority |
 | --- | --- | --- |
@@ -49,10 +49,24 @@ check. Nothing is sent while an agent runs or for connection changes.
 - One push per question: the same prompt redrawn or coming back after a daemon
   restart does not ping again.
 - A newer push for a Session replaces the older one instead of stacking.
-- Each push is a single attempt. A missed one is not retried; the state is
+- Each Session push is a single attempt. A missed one is not retried; the state is
   still there when you open the app.
 
 [Calendar](calendar.md) adds reminders and one push per finished Mewla action.
+
+### When a model provider stops answering
+
+If an agent family such as Claude keeps getting refused, your computer can alert
+you even while Brain cannot answer. A sign-in or account problem, or a limit
+with a retry time, gets one alert after three minutes. For other problems such
+as timeouts, Mewla waits for another refusal at least 30 minutes into the outage.
+If the provider answers in time, the phone stays quiet.
+
+The alert says when work paused and when the provider expects to take requests
+again, if known. Tap to open **Providers** on that computer. Switching providers
+lets one waiting request try immediately. One minute after answers resume,
+you get a recovery alert if the first alert went out. Your computer remembers
+the alert across restarts and retries a failed send after five minutes.
 
 ### What a notification opens
 
@@ -62,6 +76,7 @@ check. Nothing is sent while an agent runs or for connection changes.
 | A Session | That Session |
 | Sessions that need you | Home, with the tray open |
 | A Work | Work detail |
+| A provider outage or recovery | **Providers** on the sending computer |
 | A Calendar item | The item in Calendar |
 | An earlier Brain thread | That thread, read-only, with **Current chat** to return |
 | Another paired computer | Switches to that computer first |

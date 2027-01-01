@@ -1287,6 +1287,9 @@ func (o *Owner) SetProviderCredential(connectionID, secret string) (ProviderCred
 		return ProviderCredentialResult{}, err
 	}
 	ready := connectionCredentialReady(profile, creds, o.lookup)
+	if ready && o.providerChanged != nil && o.store.DefaultProfileID(executorFromClient(profile.Client)) == connectionID {
+		o.providerChanged(profile.Client)
+	}
 	return ProviderCredentialResult{
 		ConnectionID:       connectionID,
 		CredentialReady:    ready,

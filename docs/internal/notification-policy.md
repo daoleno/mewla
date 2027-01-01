@@ -29,6 +29,10 @@ Mewla should stay silent for these states and events:
 - reconnect / disconnect / websocket chatter
 - periodic refreshes with no meaningful state change
 
+The daemon also sends a [provider outage and recovery alert](../notifications.md#when-a-model-provider-stops-answering)
+independently of Brain. Only the family name, timing and a short instruction
+reach the lock screen. Provider responses stay off it.
+
 ## Suppression Rule
 
 There is one primary suppression rule:

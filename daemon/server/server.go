@@ -107,13 +107,13 @@ type notificationPusher interface {
 	SetRegistration(deviceID, token, serverRef string)
 	ForgetDevice(deviceID string)
 	NotifyWorker(kind string, notice push.WorkerNotice) error
-	NotifyScheduledResult(title, status, threadID, resultID string) error
+	NotifyScheduledResult(title, status, threadID, resultID, text string) error
 }
 
 // deviceInfoPusher is a pusher that keeps what a device says about itself:
 // its platform and whether it wants strong calendar alerts.
 type deviceInfoPusher interface {
-	SetDevice(deviceID, platform string, strongAlerts bool)
+	SetDevice(deviceID, platform, locale, zone string, strongAlerts bool)
 }
 
 // notificationRecorder is how the server tells Watch what the phone did with
@@ -1647,7 +1647,7 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		if raw.PushToken != "" && s.pusher != nil {
 			s.pusher.SetRegistration(s.deviceIDOf(conn), raw.PushToken, raw.ServerRef)
 			if pusher, ok := s.pusher.(deviceInfoPusher); ok {
-				pusher.SetDevice(s.deviceIDOf(conn), raw.Platform, raw.StrongAlerts == nil || *raw.StrongAlerts)
+				pusher.SetDevice(s.deviceIDOf(conn), raw.Platform, raw.Locale, raw.TimeZone, raw.StrongAlerts == nil || *raw.StrongAlerts)
 			}
 			if s.deviceHook != nil {
 				s.deviceHook(strings.TrimSpace(raw.TimeZone), strings.TrimSpace(raw.Locale))
@@ -4755,7 +4755,7 @@ func (s *Server) handleCalendarEvent(event calendar.Event) {
 	}
 	result, pusher := *event.ScheduledResult, s.pusher
 	s.sendPush(func() error {
-		return pusher.NotifyScheduledResult(result.Title, string(result.Status), result.ThreadID, result.ID)
+		return pusher.NotifyScheduledResult(result.Title, string(result.Status), result.ThreadID, result.ID, result.NotificationText)
 	}, func(err error) { logPushFailure("scheduled-result", "result="+result.ID, err) })
 }
 

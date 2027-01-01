@@ -467,6 +467,9 @@ func (o *Owner) refreshGatewayUpstream(client ...string) {
 		which = "any"
 	}
 	o.refreshGateway(which)
+	if o.providerChanged != nil {
+		o.providerChanged(which)
+	}
 }
 
 // refreshGateway is refreshGatewayUpstream; explicit is the client the person

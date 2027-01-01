@@ -18,7 +18,7 @@ func TestRegistrationsSurviveARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	first.SetRegistration("phone", "ExponentPushToken[a]", "srv-1")
-	first.SetDevice("phone", "android", false)
+	first.SetDevice("phone", "android", "zh-CN", "Asia/Shanghai", false)
 	first.SetLiveCapable("phone", true)
 	first.SetRegistration("tablet", "ExponentPushToken[b]", "srv-1")
 
@@ -41,7 +41,7 @@ func TestRegistrationsSurviveARestart(t *testing.T) {
 	for _, r := range again.snapshot() {
 		got[r.deviceID] = r
 	}
-	if r := got["phone"]; r.token != "ExponentPushToken[a]" || r.serverRef != "srv-1" || r.platform != "android" || !r.quiet {
+	if r := got["phone"]; r.token != "ExponentPushToken[a]" || r.serverRef != "srv-1" || r.platform != "android" || r.locale != "zh-CN" || r.zone != "Asia/Shanghai" || !r.quiet {
 		t.Fatalf("phone = %+v", r)
 	}
 	if len(again.liveTargets()) != 1 {

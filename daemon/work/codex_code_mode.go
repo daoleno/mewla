@@ -432,7 +432,7 @@ func codexItemEvent(item codexItemRecord) (CodexConversationEvent, bool) {
 		}
 		return CodexConversationEvent{
 			// The command line as Codex ran it, its secrets masked: it shows when the step is opened.
-			Kind: "command", Title: title, ToolName: "exec_command", Command: maskSecrets(command), ExitCode: &exitCode,
+			Kind: "command", Title: title, ToolName: "exec_command", Command: MaskSecrets(command), ExitCode: &exitCode,
 			Status: status, Body: truncateConversationBody(cleanConversationText(item.AggregatedOutput)),
 		}, true
 	case "McpToolCall":

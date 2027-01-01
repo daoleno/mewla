@@ -160,10 +160,10 @@ type deviceAddedPusher struct {
 	added []string
 }
 
-func (p *deviceAddedPusher) SetRegistration(string, string, string)        {}
-func (p *deviceAddedPusher) ForgetDevice(string)                           {}
-func (p *deviceAddedPusher) NotifyWorker(string, push.WorkerNotice) error  { return nil }
-func (p *deviceAddedPusher) NotifyScheduledResult(_, _, _, _ string) error { return nil }
+func (p *deviceAddedPusher) SetRegistration(string, string, string)           {}
+func (p *deviceAddedPusher) ForgetDevice(string)                              {}
+func (p *deviceAddedPusher) NotifyWorker(string, push.WorkerNotice) error     { return nil }
+func (p *deviceAddedPusher) NotifyScheduledResult(_, _, _, _, _ string) error { return nil }
 func (p *deviceAddedPusher) NotifyDeviceAdded(id, _, _ string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

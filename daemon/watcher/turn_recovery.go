@@ -545,6 +545,9 @@ func (w *Watcher) superviseDelegatedTurns(results []probedPollWorker) {
 		// stale, whether or not the Worker looks stalled and whether or not a
 		// recovery record exists for it.
 		w.releaseStaleAdmissions(item.id, staleAdmissionIDs(item))
+		if w.resumeIndependentActivity(item, supervisor, ledger) {
+			continue
+		}
 		stall, stalled := stalledDelegatedTurn(item)
 		supervisor.mu.Lock()
 		key := item.id + "\x00" + stall.turnID + "\x00" + item.provider.ID
@@ -620,9 +623,14 @@ func (w *Watcher) superviseDelegatedTurns(results []probedPollWorker) {
 		decision, compaction := decideCompaction(policy, stall.settledAt, failure, compactedAt, item.workerSnap.Command, records)
 		if !compaction {
 			decision = decideTurnRecovery(policy, item.now, settledAt, deadline, item.provider.Error, records)
-			if item.provider.Error != nil && ClassifyProviderError(*item.provider.Error) == ProviderErrorTransient {
+			if item.provider.Error != nil && familyRefusal(*item.provider.Error) {
 				family := workerProviderFamily(item.workerSnap.Command)
 				_, unavailable := w.ProviderOutage(family)
+				// An account refusal in a confirmed outage may be read again
+				// just after a different Session proved the account works.
+				if !unavailable && accountRefusal(*item.provider.Error) && w.refusedDuringOutage(family, settledAt) {
+					decision = turnRecoveryDecision{action: turnRecoveryResume, attempt: 1, reason: "provider recovered"}
+				}
 				decision = holdTransientTurn(policy, item.now, stall.turnID, records, decision, unavailable,
 					func() (bool, time.Time) { return w.ProviderProbe(family, item.now) })
 			}
@@ -888,7 +896,10 @@ func (w *Watcher) submitContinuation(
 	sessionID, workID, fromTurn string,
 	attempt int, reason, prompt string,
 ) {
-	turnID := "turn:" + uuid.NewString()
+	w.submitRecovery(ledger, supervisor, sessionID, workID, fromTurn, "turn:"+uuid.NewString(), attempt, reason, prompt)
+}
+
+func (w *Watcher) submitRecovery(ledger TurnRecoveryLedger, supervisor *turnRecoverySupervisor, sessionID, workID, fromTurn, turnID string, attempt int, reason, prompt string) {
 	at := time.Now().UTC()
 	result, submitErr := supervisor.submit(sessionID, DelegatedLifecyclePayload(prompt, turnID), workID, turnID, at)
 	outcome := result.Outcome

@@ -102,7 +102,7 @@ func TestObserverHearsCredentialRejection(t *testing.T) {
 	})
 	observer := &recordingObserver{}
 	client.SetObserver(observer)
-	if err := client.NotifyScheduledResult("Report", "completed", "thread", "result"); err == nil {
+	if err := client.NotifyScheduledResult("Report", "completed", "thread", "result", "Ready."); err == nil {
 		t.Fatal("expected an error")
 	}
 	sent, _ := observer.snapshot()

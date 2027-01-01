@@ -78,6 +78,15 @@ func TestAResultWhoseHostTurnTheProviderRefusedIsDeliveredAgainNotCountedAsRead(
 	}
 }
 
+func TestAccountRefusalDuringOutageKeepsTheHostReviewUnread(t *testing.T) {
+	store, service, item, claimed := hostHandlingFixture(t)
+	service.watcher = &outageWatcher{fakeWatcher: service.watcher.(*fakeWatcher), unavailable: true}
+	endHostTurnWith(t, store, service, claimed, &watcher.ProviderActivityError{Code: "authentication_error", HTTPStatus: 401})
+	if handlingEnded(t, store, item.ID) || !store.reviewClaimable(time.Now()) {
+		t.Fatal("a refused review must wait for redelivery")
+	}
+}
+
 func TestWithNoKnownOutageARefusedResultIsDeliveredAgainAtOnce(t *testing.T) {
 	// One refusal is not yet an outage (it takes two): the lane delivers the
 	// same review again in a new handling right away.

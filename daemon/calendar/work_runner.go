@@ -205,7 +205,7 @@ func (r *WorkRunner) restedWithoutResult(sessionID string) string {
 	if probe, ok := r.Watcher.(providerEvidence); ok {
 		observation, _, err := probe.ProbeProviderEvidence(sessionID)
 		if err == nil && observation.ProbeState == watcher.ProbeStateOK && observation.Error != nil && !observation.SettledAt.IsZero() &&
-			watcher.ClassifyProviderError(*observation.Error) != watcher.ProviderErrorTransient {
+			!r.holdRefusal(r.Watcher.GetWorker(sessionID), *observation.Error) {
 			if now.Sub(since) < erroredTurnGrace {
 				return ""
 			}
