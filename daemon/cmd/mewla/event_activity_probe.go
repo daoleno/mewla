@@ -71,6 +71,16 @@ func (p *eventActivityProbe) ObserveProviderTranscript(worker classifier.Worker,
 	return p.fallback.ObserveProviderActivity(worker, now)
 }
 
+// LastProviderAnswer answers from the agents' own transcripts
+// (watcher.ProviderAnswerProbe): a hook says when a tool call starts, which can
+// be long after the model asked for it.
+func (p *eventActivityProbe) LastProviderAnswer(workers []classifier.Worker, now time.Time) time.Time {
+	if probe, ok := p.fallback.(watcher.ProviderAnswerProbe); ok {
+		return probe.LastProviderAnswer(workers, now)
+	}
+	return time.Time{}
+}
+
 // ForgetProviderActivity is the watcher saying a Worker has no turn in flight,
 // not that it is gone: the Hub keeps the Worker's binding for its next turn
 // and is pruned by the event service when the Worker disappears.

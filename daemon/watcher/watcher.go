@@ -2075,6 +2075,7 @@ func (w *Watcher) poll() {
 
 	observations := observePanes(windows, capturePane)
 	prepared, missing, probe, providerProbe := w.preparePollObservations(observations, processes, processSnapshotAt, inventoryEpoch)
+	w.noteProviderAnswers(prepared)
 	prepared, missing, lent := w.splitLentPoll(prepared, missing)
 	supervise := w.SnapshotReady()
 	for owner, poll := range lent {

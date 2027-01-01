@@ -25,6 +25,9 @@ type workProviderActivityProbe struct {
 	// lost is the last loss reported per Worker, so a source that stays lost
 	// is logged once, and logged again when it is lost for another reason.
 	lost map[string]string
+	// answers are the readers that only look for a Session's last answer.
+	answersMu sync.Mutex
+	answers   map[string]*work.ProviderConversationReader
 	// progress is the status a Session's program reported about itself.
 	progress func(sessionID string) (state string, at time.Time, ok bool)
 }
@@ -183,6 +186,31 @@ func (p *workProviderActivityProbe) ObserveProviderActivity(
 		break
 	}
 	return observation
+}
+
+// LastProviderAnswer is when one of workers last got an answer from its model
+// (watcher.ProviderAnswerProbe).
+func (p *workProviderActivityProbe) LastProviderAnswer(workers []classifier.Worker, now time.Time) time.Time {
+	p.answersMu.Lock()
+	defer p.answersMu.Unlock()
+	kept := make(map[string]*work.ProviderConversationReader, len(workers))
+	var last time.Time
+	for _, worker := range workers {
+		provider := work.InferWorkerProvider(worker.Command, worker.Name)
+		if provider == "" {
+			continue
+		}
+		reader := p.answers[worker.ID]
+		if reader == nil {
+			reader = work.NewProviderConversationReader()
+		}
+		kept[worker.ID] = reader
+		if at := reader.LastAnswer(worker, provider, now); at.After(last) {
+			last = at
+		}
+	}
+	p.answers = kept
+	return last
 }
 
 // lastAgentMessageRunes bounds the message an observation carries, which may

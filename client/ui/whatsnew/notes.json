@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.60",
+      "date": "2027-01-01",
+      "highlights": [],
+      "fixes": [
+        "Brain's chat no longer says Claude hasn't answered while it does, and no work waits for that."
+      ]
+    },
+    {
       "version": "0.5.59",
       "date": "2027-01-01",
       "highlights": [],
