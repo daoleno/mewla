@@ -1,0 +1,9 @@
+{
+  "version": "0.5.59",
+  "date": "2027-01-01",
+  "highlights": [],
+  "fixes": [
+    "Mewla takes less memory on your computer, above all after months of use.",
+    "The Android page now says how to install Mewla on your computer before it asks for its code."
+  ]
+}
