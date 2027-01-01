@@ -2,12 +2,12 @@ package brain
 
 import (
 	"cmp"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 )
 
@@ -40,8 +40,10 @@ type chatView struct {
 	turns  []TurnRecord
 	events []WorkEvent
 	works  []Work
-	cards  []placedCard
-	view   *timelineThreadView
+	// resting are the Works whose events and Turns are not in those.
+	resting *restingWorks
+	cards   []placedCard
+	view    *timelineThreadView
 }
 
 // placedCard is a stored card, by its row, as the chat has it; -1 is one read
@@ -61,14 +63,14 @@ func (s *Store) chatViewLocked(threadID string) (*timelineThreadView, error) {
 	}
 	now := &s.presentation
 	if last := s.chatViews[threadID]; last != nil && last.of == stored &&
-		sameTable(last.turns, now.BrainTurns) && sameTable(last.events, now.BrainWorkEvents) && sameTable(last.works, now.BrainWork) {
+		sameTable(last.turns, now.BrainTurns) && sameTable(last.events, now.BrainWorkEvents) && sameTable(last.works, now.BrainWork) && last.resting == now.resting {
 		return last.view, nil
 	}
 	places, err := s.chatPlacesLocked()
 	if err != nil {
 		return nil, err
 	}
-	next := &chatView{of: stored, turns: now.BrainTurns, events: now.BrainWorkEvents, works: now.BrainWork}
+	next := &chatView{of: stored, turns: now.BrainTurns, events: now.BrainWorkEvents, works: now.BrainWork, resting: now.resting}
 	var older []TimelineItem
 	next.cards, older = places.placeCards(stored)
 	// Most events move no card: the thread, thousands of rows, is copied only
@@ -89,9 +91,11 @@ func (s *Store) chatViewLocked(threadID string) (*timelineThreadView, error) {
 type cardFacts struct {
 	work   *Work
 	thread string
-	// cards are its rows in the thread, results its result events.
+	// cards are its rows in the thread, results when its results came back, and
+	// events those of them in memory.
 	cards   []int
-	results []int
+	results []time.Time
+	events  []int
 	// closed is when it was closed, wrote when the person wrote about it, and
 	// answered when that answered what it asked.
 	closed, wrote, answered []time.Time
@@ -172,27 +176,31 @@ func withCards(stored *timelineThreadView, cards []placedCard, older []TimelineI
 }
 
 func (p *chatPlaces) readCardFacts(facts map[string]*cardFacts) {
-	events := p.s.presentation.BrainWorkEvents
-	for index := range events {
-		event := &events[index]
-		about := facts[event.WorkID]
+	p.s.presentation.eachEvent(func(workID string, mark eventMark) {
+		about := facts[workID]
 		if about == nil {
-			continue
+			return
 		}
-		switch {
-		case event.Kind == "brain.work_closed":
-			about.closed = append(about.closed, event.CreatedAt)
-		case event.Kind == "user.replied":
-			about.wrote = append(about.wrote, event.CreatedAt)
-			var details replyDetails
-			if json.Unmarshal([]byte(event.DetailsJSON), &details) == nil && strings.TrimSpace(details.Question) != "" {
-				about.answered = append(about.answered, event.CreatedAt)
-			}
-		case isProjectedWorkResultEvent(event.Kind), event.Kind == "turn_done", event.Kind == "turn_failed", event.Kind == "turn_lost":
-			about.results = append(about.results, index)
+		if mark.says&saysClosed != 0 {
+			about.closed = append(about.closed, mark.at)
 		}
-		if event.HandledAt != nil && (event.Disposition == WorkDispositionComplete || event.Disposition == WorkDispositionCancel) {
-			about.closed = append(about.closed, *event.HandledAt)
+		if mark.says&saysWrote != 0 {
+			about.wrote = append(about.wrote, mark.at)
+		}
+		if mark.says&saysAnswered != 0 {
+			about.answered = append(about.answered, mark.at)
+		}
+		if mark.says&saysResult != 0 {
+			about.results = append(about.results, mark.at)
+		}
+		if mark.settled != nil {
+			about.closed = append(about.closed, *mark.settled)
+		}
+	})
+	for index := range p.s.presentation.BrainWorkEvents {
+		event := &p.s.presentation.BrainWorkEvents[index]
+		if about := facts[event.WorkID]; about != nil && isWorkResultRow(event.Kind) {
+			about.events = append(about.events, index)
 		}
 	}
 	if p.s.fsm == nil {
@@ -274,10 +282,7 @@ func (p *chatPlaces) newsOf(about *cardFacts) (news cardNews, ok bool) {
 }
 
 func (p *chatPlaces) resultSince(about *cardFacts, since, until time.Time) bool {
-	events := p.s.presentation.BrainWorkEvents
-	return slices.ContainsFunc(about.results, func(index int) bool {
-		return events[index].CreatedAt.After(since) && !events[index].CreatedAt.After(until)
-	})
+	return slices.ContainsFunc(about.results, func(at time.Time) bool { return at.After(since) && !at.After(until) })
 }
 
 // over says whether the turn is, and when it was at the latest: an end that
@@ -336,12 +341,53 @@ func (p *chatPlaces) lastWords(about *cardFacts, of int) (news cardNews, said bo
 // resultCard is the Work's card as it was when its newest result by then had
 // come back.
 func (p *chatPlaces) resultCard(about *cardFacts, until time.Time) (TimelineItem, bool) {
-	events := p.s.presentation.BrainWorkEvents
-	own := presentationDatabase{}
-	for _, index := range about.results {
-		if !events[index].CreatedAt.After(until) {
-			own.BrainWorkEvents = append(own.BrainWorkEvents, events[index])
+	event, ok := p.resultEvent(about, until)
+	if !ok {
+		return TimelineItem{}, false
+	}
+	item := *about.work
+	item.Review = nil // of the newest result
+	return workCardTimelineItem(item, event, false), true
+}
+
+// restingCards are the results of resting Works that cards say, so that the
+// chat reads each from the database once. They hold while the same Works rest.
+type restingCards struct {
+	resting *restingWorks
+	events  map[restingCard]WorkEvent
+}
+
+type restingCard struct {
+	workID string
+	until  time.Time
+}
+
+func (p *chatPlaces) resultEvent(about *cardFacts, until time.Time) (WorkEvent, bool) {
+	resting := p.s.presentation.resting
+	rests := resting.of(about.work.ID) != nil
+	if rests {
+		if p.s.restingCards.resting != resting {
+			p.s.restingCards = restingCards{resting: resting, events: map[restingCard]WorkEvent{}}
 		}
+		if event, known := p.s.restingCards.events[restingCard{about.work.ID, until}]; known {
+			return event, event.ID != ""
+		}
+	}
+	own := presentationDatabase{}
+	for _, index := range about.events {
+		if event := &p.s.presentation.BrainWorkEvents[index]; !event.CreatedAt.After(until) {
+			own.BrainWorkEvents = append(own.BrainWorkEvents, *event)
+		}
+	}
+	if rests {
+		image, err := p.s.workImageLocked(about.work.ID)
+		if err != nil {
+			logger.Warn("could not read a Work's results for its card", applog.Work(about.work.ID), applog.Err(err))
+			return WorkEvent{}, false
+		}
+		own.BrainWorkEvents = slices.DeleteFunc(image.BrainWorkEvents, func(event WorkEvent) bool {
+			return !isWorkResultRow(event.Kind) || event.CreatedAt.After(until)
+		})
 	}
 	// Of one result's events the review's own is last: the card has its id.
 	slices.SortStableFunc(own.BrainWorkEvents, func(a, b WorkEvent) int {
@@ -356,14 +402,15 @@ func (p *chatPlaces) resultCard(about *cardFacts, until time.Time) (TimelineItem
 		}
 		return 0
 	})
+	var found WorkEvent
 	for index := len(own.BrainWorkEvents) - 1; index >= 0; index-- {
-		event := cardEventForCanonicalReview(own, own.BrainWorkEvents[index])
-		if !isProjectedWorkResultEvent(event.Kind) {
-			continue
+		if event := cardEventForCanonicalReview(own, own.BrainWorkEvents[index]); isProjectedWorkResultEvent(event.Kind) {
+			found = event
+			break
 		}
-		item := *about.work
-		item.Review = nil // of the newest result
-		return workCardTimelineItem(item, event, false), true
 	}
-	return TimelineItem{}, false
+	if rests {
+		p.s.restingCards.events[restingCard{about.work.ID, until}] = found
+	}
+	return found, found.ID != ""
 }

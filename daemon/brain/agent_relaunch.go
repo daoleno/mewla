@@ -151,7 +151,10 @@ func promptInFlight(st *lifecycle.State, sessionID string) *lifecycle.AdmissionS
 func (s *Store) agentRelaunches(workID, sessionID string) ([]agentRelaunchDetails, []time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database := s.readPresentationLocked()
+	database, err := s.workImageLocked(workID)
+	if err != nil {
+		return nil, nil, err
+	}
 	var records []agentRelaunchDetails
 	var at []time.Time
 	for _, event := range database.BrainWorkEvents {

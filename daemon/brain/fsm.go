@@ -120,6 +120,9 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 	if st == nil {
 		return nil
 	}
+	if err := database.whole(workID); err != nil {
+		return err
+	}
 	if raised, err := s.fsmRaiseOwedAsk(database, st); err != nil {
 		logger.Warn("a Worker's question is not raised", applog.Work(workID), applog.Err(err))
 	} else {
@@ -979,6 +982,12 @@ func (s *Store) SweepLifecycle() error {
 		s.sweptRevision[string(st.id)] = st.revision
 		s.mu.Unlock()
 	}
+	s.mu.Lock()
+	if now := s.nowUTC(); s.restedAt.IsZero() || now.Sub(s.restedAt) >= restEvery {
+		s.restedAt = now
+		s.restWorksLocked(now)
+	}
+	s.mu.Unlock()
 	return firstErr
 }
 

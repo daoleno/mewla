@@ -3,6 +3,7 @@ package brain
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -44,13 +45,12 @@ func (s *Service) ResourceWorkContext(consumers []watcher.ProcessConsumer) ([]wa
 	}
 	// Finished Work can have no current Attempt; accepted Turn lineage retains
 	// its exact Session owner for orphan attribution without per-consumer reads.
-	latest := map[string]*TurnRecord{}
+	latest := map[string]turnMark{}
+	if database.resting != nil {
+		latest = maps.Clone(database.resting.current)
+	}
 	for index := range database.BrainTurns {
-		turn := &database.BrainTurns[index]
-		old, ok := latest[turn.SessionID]
-		if !ok || turn.AcceptedAt.After(old.AcceptedAt) {
-			latest[turn.SessionID] = turn
-		}
+		noteCurrent(latest, markOfTurn(&database.BrainTurns[index]))
 	}
 	for id, turn := range latest {
 		if _, ok := byWorker[id]; !ok {

@@ -162,7 +162,7 @@ func (s *Store) RecordWorkUserAction(request WorkUserActionRequest, admission Ex
 	request.Text = strings.TrimSpace(request.Text)
 	now := s.nowUTC()
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(request.WorkID)
 	if err != nil {
 		s.mu.Unlock()
 		return Work{}, WorkEvent{}, err

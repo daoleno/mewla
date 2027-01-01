@@ -215,7 +215,7 @@ func (s *Store) escalateUnadmittedPrompt(st *lifecycle.State, stall watcher.Turn
 func (s *Store) appendWorkAuditEvent(event WorkEvent) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(event.WorkID)
 	if err != nil {
 		return false, err
 	}

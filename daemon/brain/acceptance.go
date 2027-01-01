@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,7 +143,11 @@ func (s *Store) acceptanceClaims(now time.Time) ([]acceptanceClaim, error) {
 	results := map[string]WorkEvent{}
 	closes := map[string]WorkEvent{}
 	closedLater := map[string]bool{} // closed after now: open at now (a replay)
-	for _, event := range database.BrainWorkEvents {
+	events, err := s.eventsWithLocked(maps.Keys(candidates))
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range events {
 		if _, ok := candidates[event.WorkID]; !ok {
 			continue
 		}
@@ -194,7 +199,7 @@ func (s *Store) acceptanceClaims(now time.Time) ([]acceptanceClaim, error) {
 		}
 		for _, claim := range relays {
 			item := candidates[claim.WorkID]
-			replies := brainRepliesAbout(s.timelineCache.items, database.BrainTurns, item, claim.At, now)
+			replies := brainRepliesAbout(s.timelineCache.items, s.hostTurnsLocked().list, item, claim.At, now)
 			if len(replies) == 0 {
 				continue // not relayed
 			}
@@ -221,12 +226,12 @@ func (s *Store) acceptanceClaims(now time.Time) ([]acceptanceClaim, error) {
 // end: one that links or asks for the Work, or one written in a Host turn that
 // handled an event of it (brainRowsAboutWork's rules, for one Work), each cut
 // to what counts for it.
-func brainRepliesAbout(rows []TimelineItem, turns []TurnRecord, item Work, since, until time.Time) []TimelineItem {
+func brainRepliesAbout(rows []TimelineItem, turns []hostTurn, item Work, since, until time.Time) []TimelineItem {
 	thread := strings.TrimSpace(item.SourceThreadID)
 	var windows []hostWindow
 	for _, turn := range turns {
-		if turn.WorkID == item.ID && turn.HostHandling && !turn.AcceptedAt.IsZero() && turn.SettledAt != nil && !turn.SettledAt.Before(since) {
-			windows = append(windows, hostWindow{workID: turn.WorkID, start: turn.AcceptedAt, end: *turn.SettledAt})
+		if turn.workID == item.ID && !turn.end.IsZero() && !turn.end.Before(since) {
+			windows = append(windows, hostWindow{workID: turn.workID, start: turn.start, end: turn.end})
 		}
 	}
 	var out []TimelineItem

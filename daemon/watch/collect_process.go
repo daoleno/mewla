@@ -37,6 +37,7 @@ const (
 type WorkSource interface {
 	ListWork() ([]brain.Work, error)
 	ListWorkEvents(workID string) ([]brain.WorkEvent, error)
+	WorkEventsAfter(sequence uint64) ([]brain.WorkEvent, error)
 }
 
 // AdmissionSource lists the lifecycle aggregates with their turn admissions.
@@ -112,7 +113,7 @@ func (c *Collector) collectProcess(ctx context.Context) (int, error) {
 	if cursor.Closed == nil {
 		cursor.Closed = map[string]bool{}
 	}
-	events, err := c.works.ListWorkEvents("")
+	events, err := c.works.WorkEventsAfter(cursor.Sequence)
 	if err != nil {
 		return 0, err
 	}

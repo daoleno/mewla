@@ -85,7 +85,6 @@ func chatReadings(t *testing.T, store *Store, works []Work, times []time.Time) m
 	add("the person's messages on their way", []any{waiting, more, err})
 	cards, err := store.readTimelineWorkCardsLocked()
 	add("Work cards", []any{cards, err})
-	database := store.readPresentationLocked()
 	for _, at := range times {
 		claims, err := store.acceptanceClaims(at)
 		if err != nil {
@@ -101,7 +100,7 @@ func chatReadings(t *testing.T, store *Store, works []Work, times []time.Time) m
 	}
 	for _, item := range works {
 		ids := map[string]bool{item.ID: true}
-		add("a Work's page", strip(brainRowsAboutWork(store.timelineCache.items, database.BrainTurns, item, ids)))
+		add("a Work's page", strip(brainRowsAboutWork(store.timelineCache.items, store.hostTurnsLocked().list, item, ids)))
 		add("the closure judge", service.settleBrief(item))
 		add("finished Works", service.finishedWork(item, item.UpdatedAt))
 		messages, readTo := store.personMessagesFor(item, store.nowUTC())
@@ -155,7 +154,7 @@ func TestWhoeverReadsTheChatReadsTheSame(t *testing.T) {
 		if err := store.MaterializeProviderConversation(threadID, work.CodexConversation{Available: true, SessionID: "provider-1", Events: events}); err != nil {
 			t.Fatal(err)
 		}
-		database, err := store.loadPresentationLocked()
+		database, err := store.loadPresentationLocked(works[0].ID, works[1].ID)
 		if err != nil {
 			t.Fatal(err)
 		}

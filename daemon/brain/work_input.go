@@ -3,6 +3,7 @@ package brain
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -67,7 +68,7 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 		}
 		out[admission.RequestID] = shown
 	}
-	for _, event := range database.BrainWorkEvents {
+	for _, event := range s.replyEventsLocked(database, ids, out) {
 		receipt := strings.TrimSpace(event.PayloadRef)
 		if event.Kind != "user.replied" || !ids[receipt] || !strings.HasPrefix(receipt, workReplyReceiptPrefix) {
 			continue
@@ -91,6 +92,32 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 	}
 	s.showAnswers(out, ids, database.BrainInputAdmissions, works)
 	return out
+}
+
+// replyEventsLocked are the events that may be the replies ids name: those in
+// memory, and those of each resting Work an unanswered receipt names.
+func (s *Store) replyEventsLocked(database presentationDatabase, ids map[string]bool, known map[string]workInputShown) []WorkEvent {
+	if database.resting == nil {
+		return database.BrainWorkEvents
+	}
+	about := map[string]bool{}
+	for id := range ids {
+		rest, ok := strings.CutPrefix(id, workReplyReceiptPrefix)
+		if _, done := known[id]; done || !ok {
+			continue
+		}
+		for at := range rest { // "<work>:<request>", and either may hold a colon
+			if rest[at] == ':' && database.resting.of(rest[:at]) != nil {
+				about[rest[:at]] = true
+			}
+		}
+	}
+	events, err := s.eventsWithLocked(maps.Keys(about))
+	if err != nil {
+		logger.Warn("could not read what the person wrote about old Works", applog.Err(err))
+		return database.BrainWorkEvents
+	}
+	return events
 }
 
 // annotateWorkInputs shows each message about a Work as the person wrote it:

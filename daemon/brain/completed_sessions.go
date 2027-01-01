@@ -68,7 +68,7 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 	// Only each Session's current Turn can be reclaimed, and only a Work's
 	// newest Turn is its own Worker's. Both are picked in one walk (in
 	// currentTurnForSession's order), so the set costs one pass over the
-	// Turns however long their history is.
+	// Turns. A Work that rests has none to reclaim (keepInMemory).
 	current := map[string]TurnRecord{}
 	newest := map[string]TurnRecord{}
 	for _, turn := range database.BrainTurns {
@@ -89,7 +89,7 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 	}
 	// A person's message to a Worker counts as its last turn for the open
 	// Work cases: it keeps the Session for a day after (person_message.go).
-	spoke := lastPersonMessages(database.BrainWorkEvents)
+	spoke := lastPersonMessages(&database)
 	var result []ReclaimableTurn
 	for _, turn := range current {
 		if workID != "" && turn.WorkID != workID {
@@ -177,6 +177,11 @@ func (s *Store) MarkTurnsReclaimed(turns []watcher.TurnSnapshot) error {
 	want := make(map[[2]string]struct{}, len(turns))
 	for _, turn := range turns {
 		want[[2]string{turn.SessionID, turn.TurnID}] = struct{}{}
+	}
+	for _, turn := range turns {
+		if err := s.wholeForTurnLocked(&database, turn.SessionID, turn.TurnID); err != nil {
+			return err
+		}
 	}
 	changed := false
 	for index := range database.BrainTurns {

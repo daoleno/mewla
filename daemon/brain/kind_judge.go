@@ -256,7 +256,7 @@ func (s *Store) applyWorkKinds(kinds, unanswered map[string]string) error {
 	changed := false
 	write := func(id string, set func(*WorkShown)) {
 		index := workIndex(database.BrainWork, id)
-		if index < 0 {
+		if index < 0 || err != nil {
 			return
 		}
 		item := &database.BrainWork[index]
@@ -272,6 +272,9 @@ func (s *Store) applyWorkKinds(kinds, unanswered map[string]string) error {
 		if shown.Kind == kind && shown.KindAsked == asked {
 			return
 		}
+		if err = database.whole(id); err != nil {
+			return
+		}
 		item.Shown = &shown
 		changed = true
 	}
@@ -281,8 +284,8 @@ func (s *Store) applyWorkKinds(kinds, unanswered map[string]string) error {
 	for id, question := range unanswered {
 		write(id, func(shown *WorkShown) { shown.KindAsked = question })
 	}
-	if !changed {
-		return nil
+	if err != nil || !changed {
+		return err
 	}
 	return s.persistPresentationLocked(database)
 }

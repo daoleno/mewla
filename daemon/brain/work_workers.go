@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -196,7 +197,7 @@ func (s *Store) workWorkersLocked() (map[string]WorkWorkerRecord, error) {
 // workWorkerIndex is one pass over the turn ledger for a projection: each
 // Session's newest turn, and each Work's delegated (non-host) turns.
 type workWorkerIndex struct {
-	latestBySession map[string]TurnRecord
+	latestBySession map[string]turnMark
 	turnsByWork     map[string][]TurnRecord
 	records         map[string]WorkWorkerRecord
 	live            map[string]WorkerRef
@@ -207,16 +208,16 @@ type workWorkerIndex struct {
 func newWorkWorkerIndex(database presentationDatabase, records map[string]WorkWorkerRecord, workers []WorkerRef, hostID string) workWorkerIndex {
 	index := workWorkerIndex{
 		hostID:          strings.TrimSpace(hostID),
-		latestBySession: map[string]TurnRecord{},
+		latestBySession: map[string]turnMark{},
 		turnsByWork:     map[string][]TurnRecord{},
 		records:         records,
 		live:            map[string]WorkerRef{},
 	}
+	if database.resting != nil {
+		index.latestBySession = maps.Clone(database.resting.current)
+	}
 	for _, turn := range database.BrainTurns {
-		if best, ok := index.latestBySession[turn.SessionID]; !ok || turn.AcceptedAt.After(best.AcceptedAt) ||
-			(turn.AcceptedAt.Equal(best.AcceptedAt) && turn.TurnID > best.TurnID) {
-			index.latestBySession[turn.SessionID] = turn
-		}
+		noteCurrent(index.latestBySession, markOfTurn(&turn))
 		if isHostHandlingTurn(turn) || turn.WorkID == "" {
 			continue
 		}
@@ -305,7 +306,7 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 		if isLive {
 			// A reused Session that has since taken another Work's turn is
 			// finished for this one; its live state is the other Work's.
-			if latest, ok := index.latestBySession[sessionID]; ok && !isHostHandlingTurn(latest) && latest.WorkID != workID {
+			if latest, ok := index.latestBySession[sessionID]; ok && !latest.HostHandling && latest.WorkID != workID {
 				isLive = false
 			}
 		}
@@ -435,7 +436,11 @@ func (s *Store) WorkDetail(workID string, workers []WorkerRef) (WorkDetail, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database := s.readPresentationLocked()
+	all := s.readPresentationLocked()
+	database, err := s.workImageLocked(workID)
+	if err != nil {
+		return WorkDetail{}, err
+	}
 	index := workIndex(database.BrainWork, workID)
 	if workID == "" || index < 0 {
 		return WorkDetail{}, ErrWorkNotFound
@@ -449,7 +454,11 @@ func (s *Store) WorkDetail(workID string, workers []WorkerRef) (WorkDetail, erro
 	if err != nil {
 		st = nil
 	}
-	sessions := newWorkWorkerIndex(database, records, workers, host.ID).workWorkerSessions(item.ID, st)
+	workerIndex := newWorkWorkerIndex(all, records, workers, host.ID)
+	if database.resting.of(item.ID) != nil {
+		workerIndex.turnsByWork[item.ID] = newWorkWorkerIndex(database, nil, nil, "").turnsByWork[item.ID]
+	}
+	sessions := workerIndex.workWorkerSessions(item.ID, st)
 	if sessions == nil {
 		sessions = []WorkWorkerSession{}
 	}

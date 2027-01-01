@@ -130,12 +130,8 @@ func (s *Store) raiseIdleWorker(notice idleWorkerNotice) (bool, error) {
 func (s *Store) turnCheckIn(sessionID, turnID string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turns, err := s.turnRecordsLocked()
-	if err != nil {
-		return time.Time{}, false
-	}
-	turn, found := turns.exact[turnRecordKey(strings.TrimSpace(sessionID), strings.TrimSpace(turnID))]
-	if !found || turn.LeaseDeadline.IsZero() {
+	turn, found, err := s.turnLocked(strings.TrimSpace(sessionID), strings.TrimSpace(turnID))
+	if err != nil || !found || turn.LeaseDeadline.IsZero() {
 		return time.Time{}, false
 	}
 	return turn.LeaseDeadline, true

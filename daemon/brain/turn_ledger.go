@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -681,6 +682,21 @@ func (s *Store) rebuildFSMProjections(timing *openTiming) error {
 	}
 	timing.lap("repair_load")
 	now := s.nowUTC()
+	if database.resting != nil {
+		// A Work that rests as Lifecycle has it needs no repair.
+		rows := make(map[string]Work, len(database.BrainWork))
+		for _, item := range database.BrainWork {
+			rows[item.ID] = item
+		}
+		for _, st := range states {
+			if work := database.resting.of(string(st.ID)); work != nil && !settledInLifecycle(rows[string(st.ID)], st, work.turns) {
+				if err := database.whole(string(st.ID)); err != nil {
+					return err
+				}
+			}
+		}
+		states = slices.DeleteFunc(states, func(st *lifecycle.State) bool { return database.resting.of(string(st.ID)) != nil })
+	}
 	database.indexForSync()
 	for _, st := range states {
 		if err := s.fsmSyncWorkLocked(&database, string(st.ID), now); err != nil {
@@ -773,6 +789,9 @@ func projectAcceptedAdmission(database *presentationDatabase, st *lifecycle.Stat
 	if resultTurnID == "" {
 		return fmt.Errorf("accepted admission %s has no aggregate result token", admission.TurnToken)
 	}
+	if err := database.whole(string(st.ID)); err != nil {
+		return err
+	}
 	leaseFrom := resolution.ResolvedAt
 	if leaseFrom.IsZero() {
 		leaseFrom = now
@@ -814,7 +833,7 @@ func projectAcceptedAdmission(database *presentationDatabase, st *lifecycle.Stat
 	fact := watcher.TurnFact{SessionID: admission.SessionID, TurnID: resultTurnID,
 		Class: watcher.EvidenceReceipt, Kind: "admission",
 		SourceID: "receipt\x00" + admission.Receipt + "\x00accepted\x00" + admission.PayloadSHA256}
-	database.BrainTurns = append(database.BrainTurns, TurnRecord{
+	return database.addTurn(TurnRecord{
 		SessionID: admission.SessionID, TurnID: resultTurnID, WorkID: string(st.ID),
 		Status: watcher.TurnAccepted, Receipt: admission.Receipt, PaneGeneration: admission.PaneGeneration,
 		ProcessIdentity: admission.ProcessIdentity, PayloadSHA256: admission.PayloadSHA256,
@@ -826,8 +845,6 @@ func projectAcceptedAdmission(database *presentationDatabase, st *lifecycle.Stat
 		SignalProtocol:    admission.SignalProtocol, HostHandling: admission.ClaimToken != "",
 		LeaseDeadline: leaseFrom.Add(turnLeaseGrace).UTC(), UpdatedAt: now,
 	})
-	database.noteTurnAppended()
-	return nil
 }
 
 // Turn returns the canonical snapshot for the current turn of the session.
@@ -890,6 +907,13 @@ func (s *Store) Turn(sessionID string) (watcher.TurnSnapshot, bool, error) {
 		return snapshot, true, nil
 	}
 	turn, found := turns.current[sessionID]
+	if !found && s.presentation.resting != nil {
+		if mark, rests := s.presentation.resting.current[sessionID]; rests {
+			if turn, found, err = readTurn(s.db, sessionID, mark.TurnID); err != nil {
+				return watcher.TurnSnapshot{}, false, err
+			}
+		}
+	}
 	if !found {
 		return watcher.TurnSnapshot{}, false, nil
 	}
@@ -956,15 +980,11 @@ func (s *Store) TurnByID(sessionID, turnID string) (watcher.TurnSnapshot, bool, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turns, err := s.turnRecordsLocked()
-	if err != nil {
+	turn, found, err := s.turnLocked(sessionID, turnID)
+	if err != nil || !found {
 		return watcher.TurnSnapshot{}, false, err
 	}
-	turn, found := turns.exact[turnRecordKey(sessionID, turnID)]
-	if found {
-		return turn.snapshot(), true, nil
-	}
-	return watcher.TurnSnapshot{}, false, nil
+	return turn.snapshot(), true, nil
 }
 
 func (s *Store) turnRecordsLocked() (*turnReadCache, error) {
@@ -996,12 +1016,8 @@ func (s *Store) TurnWorkID(sessionID, turnID string) (string, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turns, err := s.turnRecordsLocked()
-	if err != nil {
-		return "", false
-	}
-	turn, found := turns.exact[turnRecordKey(strings.TrimSpace(sessionID), strings.TrimSpace(turnID))]
-	if !found || strings.TrimSpace(turn.WorkID) == "" {
+	turn, found, err := s.turnLocked(strings.TrimSpace(sessionID), strings.TrimSpace(turnID))
+	if err != nil || !found || strings.TrimSpace(turn.WorkID) == "" {
 		return "", false
 	}
 	return turn.WorkID, true
@@ -1788,6 +1804,9 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 		}
 		return errNoDelegatedSignalContract
 	}
+	if err := database.whole(string(state.ID)); err != nil {
+		return err
+	}
 	token := lifecycle.TurnToken(fact.TurnID)
 	if fact.At.Before(admission.AttemptedAt) {
 		return s.rejectDelegatedTurn(fact, s.latestSignalTurn(fact.SessionID), false, "was reported before its prompt was sent")
@@ -1818,7 +1837,7 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 		state.Attempt.TurnToken == token
 	lateTerminal := state.Attempt == nil && (fact.Kind == "done" || fact.Kind == "failed") &&
 		s.fsm.CanRecoverTerminal(state.ID, fact.SessionID, token)
-	current, currentFound := currentTurnForSession(*database, fact.SessionID)
+	current, currentFound := currentTurnMark(*database, fact.SessionID)
 	duplicateTerminal := state.Attempt == nil && (fact.Kind == "done" || fact.Kind == "failed") &&
 		currentFound && current.TurnID == fact.TurnID && current.SignalProtocol &&
 		(current.Status == watcher.TurnDone || current.Status == watcher.TurnFailed)
@@ -1848,7 +1867,7 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 		}
 	}
 	if lateTerminal {
-		if current, found := currentTurnForSession(*database, fact.SessionID); !found ||
+		if current, found := currentTurnMark(*database, fact.SessionID); !found ||
 			current.TurnID != fact.TurnID || !current.SignalProtocol {
 			return s.rejectDelegatedTurn(fact, s.latestSignalTurn(fact.SessionID), false, "is no longer the Session's current turn")
 		}
@@ -1861,7 +1880,7 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 			return nil
 		}
 	}
-	database.BrainTurns = append(database.BrainTurns, TurnRecord{
+	return database.addTurn(TurnRecord{
 		SessionID: admission.SessionID, TurnID: fact.TurnID, WorkID: string(state.ID),
 		Status: watcher.TurnAccepted, Receipt: admission.Receipt,
 		PaneGeneration: admission.PaneGeneration, ProcessIdentity: admission.ProcessIdentity,
@@ -1871,7 +1890,6 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 			PiFlag: admission.TranscriptFlag, PiPath: admission.TranscriptPath},
 		SignalProtocol: true, LeaseDeadline: now.Add(turnLeaseGrace).UTC(), UpdatedAt: now,
 	})
-	return nil
 }
 
 // claimSessionForTurnLocked applies SESS-OWNER before a report admits or
@@ -2040,6 +2058,9 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 			*outcome = prepared
 		}
 	}
+	if err := s.wholeForTurnLocked(&database, fact.SessionID, fact.TurnID); err != nil {
+		return watcher.TurnSnapshot{}, false, err
+	}
 	turnIndex := -1
 	for index := range database.BrainTurns {
 		turn := &database.BrainTurns[index]
@@ -2073,7 +2094,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 			return watcher.TurnSnapshot{}, false, nil
 		}
 		if !attemptSet {
-			current, currentSet := currentTurnForSession(database, fact.SessionID)
+			current, currentSet := currentTurnMark(database, fact.SessionID)
 			if currentSet && current.TurnID != fact.TurnID {
 				if delegatedSignal {
 					return watcher.TurnSnapshot{}, false, s.rejectDelegatedTurn(&fact, current.TurnID, false, "is no longer the Session's current turn")
@@ -2370,7 +2391,7 @@ func (s *Store) AppendDeliveryNote(workID, eventID, kind, dedupeKey, summary str
 	now := s.nowUTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.loadPresentationLocked(workID)
 	if err != nil {
 		return WorkEvent{}, false, err
 	}
@@ -2436,7 +2457,7 @@ func (s *Store) ResolveReviewLease(workID string, resolution ReviewLeaseResoluti
 		return WorkReviewAction{}, false, err
 	}
 	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
+	database, err := s.workImageLocked(workID)
 	s.mu.Unlock()
 	if err != nil {
 		return WorkReviewAction{}, false, err

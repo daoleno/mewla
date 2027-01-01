@@ -98,7 +98,10 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database := s.readPresentationLocked()
+	database, err := s.workImageLocked(strings.TrimSpace(workID))
+	if err != nil {
+		return workThreadSources{}, err
+	}
 	index := workIndex(database.BrainWork, strings.TrimSpace(workID))
 	if index < 0 {
 		return workThreadSources{}, ErrWorkNotFound
@@ -125,7 +128,7 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	if err := s.loadTimelineCacheLocked(); err != nil {
 		return workThreadSources{}, err
 	}
-	src.brain = brainRowsAboutWork(s.timelineCache.items, database.BrainTurns, item, src.ids)
+	src.brain = brainRowsAboutWork(s.timelineCache.items, s.hostTurnsLocked().list, item, src.ids)
 	return src, nil
 }
 
@@ -161,16 +164,16 @@ func linksWork(linkID, workID string) bool {
 // A reply to the person's chat message is not matched by being next: Brain
 // answers queued messages in its own order (12-08: the row after a reply from
 // the page answered an earlier question about another Work).
-func brainRowsAboutWork(rows []TimelineItem, turns []TurnRecord, item Work, ids map[string]bool) []TimelineItem {
+func brainRowsAboutWork(rows []TimelineItem, turns []hostTurn, item Work, ids map[string]bool) []TimelineItem {
 	thread := strings.TrimSpace(item.SourceThreadID)
 	var windows []hostWindow
 	for _, turn := range turns {
 		// Only a settled turn is bounded: one that never settled (its outcome
 		// unknown) would hold every reply after it.
-		if !turn.HostHandling || turn.AcceptedAt.IsZero() || turn.SettledAt == nil {
+		if turn.end.IsZero() {
 			continue
 		}
-		windows = append(windows, hostWindow{workID: turn.WorkID, start: turn.AcceptedAt, end: *turn.SettledAt})
+		windows = append(windows, hostWindow{workID: turn.workID, start: turn.start, end: turn.end})
 	}
 	var out []TimelineItem
 	for _, row := range rows {

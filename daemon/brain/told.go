@@ -213,10 +213,16 @@ func (s *Store) toldOf(reply TimelineItem) []string {
 		if asked.IsZero() {
 			asked = s.lastAskedBeforeLocked(reply)
 		}
-		if !item.CreatedAt.Before(asked) && item.Status != WorkDone && !slices.ContainsFunc(database.BrainWorkEvents, func(event WorkEvent) bool {
-			return event.WorkID == item.ID && isResultEvent(event.Kind)
-		}) {
-			continue
+		if !item.CreatedAt.Before(asked) && item.Status != WorkDone {
+			own, err := s.workImageLocked(item.ID)
+			if err != nil {
+				logger.Warn("could not read a Work's events", applog.Work(item.ID), applog.Err(err))
+			}
+			if !slices.ContainsFunc(own.BrainWorkEvents, func(event WorkEvent) bool {
+				return event.WorkID == item.ID && isResultEvent(event.Kind)
+			}) {
+				continue
+			}
 		}
 		out = append(out, item.ID)
 	}

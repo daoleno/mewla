@@ -132,7 +132,7 @@ func (s *Service) staleList(workers []WorkerRef) *StaleList {
 func (s *Store) currentTurnWork(sessionID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turn, found := currentTurnForSession(s.readPresentationLocked(), sessionID)
+	turn, found := currentTurnMark(s.readPresentationLocked(), sessionID)
 	if !found {
 		return ""
 	}

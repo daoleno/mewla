@@ -114,7 +114,7 @@ func mustWorkEvents(t *testing.T, store *Store, workID string) []WorkEvent {
 	t.Helper()
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	database, err := store.loadPresentationLocked()
+	database, err := store.loadPresentationLocked(workID)
 	if err != nil {
 		t.Fatal(err)
 	}
