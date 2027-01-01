@@ -1,10 +1,10 @@
 package watch
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -31,16 +31,26 @@ type Store struct {
 	projects  map[string]*Project
 	byRoot    map[string]string
 	cwdCache  map[string]string
-	signals   []Signal
-	seen      map[string]struct{}
 	cursors   map[string]json.RawMessage
 	problems  map[string]*Problem
 	index     placeIndex
 	dirtyMeta bool
 	written   atomicfile.Memo
 
-	byID        map[string]int // signal ID -> position in signals
-	annotations map[string]Annotation
+	// The signals (signal_log.go). byID has the place in refs of every signal
+	// ever collected, the retracted ones too.
+	refs     []signalRef
+	byID     map[string]int32
+	names    []string
+	nameAt   map[string]uint16
+	gone     int
+	unplaced map[int32]placeRefs
+	said     saidCount
+
+	// annotations by signal ID. An Annotation here is never changed in place:
+	// the signals a run judged and said nothing more of share one.
+	annotations map[string]*Annotation
+	seenBy      map[string]*Annotation
 }
 
 // placeIndex remembers where turns, Sessions and Work ran.
@@ -70,13 +80,16 @@ func OpenStore(dir string) (*Store, error) {
 		projects: map[string]*Project{},
 		byRoot:   map[string]string{},
 		cwdCache: map[string]string{},
-		seen:     map[string]struct{}{},
 		cursors:  map[string]json.RawMessage{},
 		problems: map[string]*Problem{},
 		index:    placeIndex{Turns: map[string]string{}, Sessions: map[string]string{}, Works: map[string]string{}},
 
-		byID:        map[string]int{},
-		annotations: map[string]Annotation{},
+		byID:        map[string]int32{},
+		nameAt:      map[string]uint16{},
+		unplaced:    map[int32]placeRefs{},
+		said:        saidCount{links: map[string]map[string]int{}},
+		annotations: map[string]*Annotation{},
+		seenBy:      map[string]*Annotation{},
 	}
 	if err := readJSON(filepath.Join(dir, configFile), &s.config); err != nil {
 		return nil, err
@@ -112,19 +125,12 @@ func OpenStore(dir string) (*Store, error) {
 	if s.cursors == nil {
 		s.cursors = map[string]json.RawMessage{}
 	}
+	if err := s.loadAnnotations(); err != nil {
+		return nil, err
+	}
 	if err := s.loadSignals(); err != nil {
 		return nil, err
 	}
-	if err := readJSON(filepath.Join(dir, annotationsFile), &s.annotations); err != nil {
-		return nil, err
-	}
-	if s.annotations == nil {
-		s.annotations = map[string]Annotation{}
-	}
-	for id, annotation := range s.annotations {
-		s.applyAnnotationLocked(id, annotation)
-	}
-	s.dropRetractedLocked()
 	return s, nil
 }
 
@@ -154,35 +160,7 @@ func (s *Store) writeJSON(path string, value any) error {
 	return err
 }
 
-func (s *Store) loadSignals() error {
-	file, err := os.Open(filepath.Join(s.dir, signalsFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 1<<20)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 && line[len(line)-1] == '\n' {
-			var signal Signal
-			// A torn final line from a crash is ignored; its signal is
-			// collected again because cursors are saved after appends.
-			if json.Unmarshal(line, &signal) == nil && signal.ID != "" {
-				if _, dup := s.seen[signal.ID]; !dup {
-					s.seen[signal.ID] = struct{}{}
-					s.byID[signal.ID] = len(s.signals)
-					s.signals = append(s.signals, signal)
-				}
-			}
-		}
-		if readErr != nil {
-			return nil
-		}
-	}
-}
+func (s *Store) signalsPath() string { return filepath.Join(s.dir, signalsFile) }
 
 // Config returns the Watch setting.
 func (s *Store) Config() Config {
@@ -342,12 +320,14 @@ func (s *Store) Append(signals []Signal) (int, error) {
 	defer s.mu.Unlock()
 	var lines []byte
 	var added []Signal
+	var sizes []int
+	fresh := map[string]bool{}
 	now := s.now()
 	for _, signal := range signals {
 		if signal.ID == "" {
 			continue
 		}
-		if _, dup := s.seen[signal.ID]; dup {
+		if _, dup := s.byID[signal.ID]; dup || fresh[signal.ID] {
 			continue
 		}
 		signal = redactSignal(signal)
@@ -360,15 +340,18 @@ func (s *Store) Append(signals []Signal) (int, error) {
 			return 0, err
 		}
 		lines = append(append(lines, raw...), '\n')
-		s.seen[signal.ID] = struct{}{}
-		added = append(added, signal)
+		fresh[signal.ID] = true
+		added, sizes = append(added, signal), append(sizes, len(raw)+1)
 	}
 	if len(added) == 0 {
 		return 0, nil
 	}
-	file, err := os.OpenFile(filepath.Join(s.dir, signalsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	var offset int64
+	file, err := os.OpenFile(s.signalsPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
-		_, err = file.Write(lines)
+		if offset, err = file.Seek(0, io.SeekEnd); err == nil {
+			_, err = file.Write(lines)
+		}
 		if syncErr := file.Sync(); err == nil {
 			err = syncErr
 		}
@@ -377,14 +360,11 @@ func (s *Store) Append(signals []Signal) (int, error) {
 		}
 	}
 	if err != nil {
-		for _, signal := range added {
-			delete(s.seen, signal.ID)
-		}
 		return 0, err
 	}
-	for _, signal := range added {
-		s.byID[signal.ID] = len(s.signals)
-		s.signals = append(s.signals, signal)
+	for index, signal := range added {
+		s.addSignalLocked(signal, offset, sizes[index])
+		offset += int64(sizes[index])
 	}
 	for _, signal := range added {
 		if signal.ProjectID != "" {
@@ -392,45 +372,6 @@ func (s *Store) Append(signals []Signal) (int, error) {
 		}
 	}
 	return len(added), nil
-}
-
-// Signals returns matching signals, newest first.
-func (s *Store) Signals(filter Filter) []Signal {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []Signal
-	for index := len(s.signals) - 1; index >= 0; index-- {
-		signal := s.signals[index]
-		if !filter.matches(signal.ProjectID, signal.Source, signal.Kind, signal.Time) {
-			continue
-		}
-		out = append(out, signal)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
-	if filter.Limit > 0 && len(out) > filter.Limit {
-		out = out[:filter.Limit]
-	}
-	return out
-}
-
-// SignalCount returns how many signals are stored.
-func (s *Store) SignalCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.signals)
-}
-
-func (f Filter) matches(projectID, source, kind string, at time.Time) bool {
-	if f.ProjectID != "" && f.ProjectID != projectID {
-		return false
-	}
-	if f.Source != "" && f.Source != source {
-		return false
-	}
-	if f.Kind != "" && f.Kind != kind {
-		return false
-	}
-	return f.Since.IsZero() || !at.Before(f.Since)
 }
 
 // Cursor decodes a source cursor into out; ok is false when none is saved.

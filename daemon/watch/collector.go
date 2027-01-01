@@ -323,6 +323,7 @@ func (c *Collector) Collect(ctx context.Context, sources []string, force bool) (
 	c.noteError("rules", err)
 	result.Problems = changed
 	c.applyLinks()
+	c.store.Rest()
 	return result
 }
 
@@ -355,25 +356,13 @@ func (c *Collector) SetEnabled(enabled bool) (bool, error) {
 }
 
 func (c *Collector) Status() Status {
-	status := Status{Config: c.store.Config(), BySource: map[string]map[string]int{}, Placed: map[string]Placement{}}
-	for _, signal := range c.store.Signals(Filter{}) {
-		status.Signals++
-		placed := status.Placed[signal.Source]
-		placed.Total++
-		switch {
-		case signal.ProjectID == "":
-		case signal.PlacedBy == PlacedByIndex:
-			placed.ByIndex++
-		case signal.PlacedBy == PlacedByJudgment:
-			placed.ByJudgment++
-		default:
-			placed.AtCollection++
+	tally := c.store.Tally()
+	status := Status{Config: c.store.Config(), Signals: tally.Total, BySource: tally.Projects, Placed: tally.Placed}
+	for _, projects := range status.BySource {
+		if n, ok := projects[""]; ok {
+			projects["(none)"] = n
+			delete(projects, "")
 		}
-		status.Placed[signal.Source] = placed
-		if status.BySource[signal.Source] == nil {
-			status.BySource[signal.Source] = map[string]int{}
-		}
-		status.BySource[signal.Source][firstNonEmpty(signal.ProjectID, "(none)")]++
 	}
 	for _, problem := range c.store.Problems(Filter{}) {
 		if problem.Active && problem.MergedInto == "" {
@@ -574,13 +563,13 @@ func (c *Collector) placeFromIndex() error {
 	changes := map[string]Annotation{}
 	for _, signal := range c.store.Unplaced() {
 		for _, place := range []struct{ kind, key string }{
-			{"turn", signal.Refs["turn"]}, {"work", signal.Refs["work"]}, {"session", signal.Refs["session"]},
+			{"turn", signal.Turn}, {"work", signal.Work}, {"session", signal.Session},
 		} {
 			if place.key == "" {
 				continue
 			}
 			cwd := c.store.PlaceOf(place.kind, place.key)
-			if cwd == "" || cwd == signal.Refs["cwd"] {
+			if cwd == "" || cwd == signal.CWD {
 				continue
 			}
 			if projectID, ok := c.store.ProjectForCWD(cwd, signal.Time); ok {

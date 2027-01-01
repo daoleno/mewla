@@ -78,12 +78,41 @@ type ModelUsage struct {
 	USD        float64 `json:"costUSD"`
 }
 
-func (s *Store) applyAnnotationLocked(id string, annotation Annotation) {
-	index, ok := s.byID[id]
-	if !ok {
+// loadAnnotations reads the overlay.
+func (s *Store) loadAnnotations() error {
+	var stored map[string]*Annotation
+	if err := readJSON(filepath.Join(s.dir, annotationsFile), &stored); err != nil {
+		return err
+	}
+	for id, annotation := range stored {
+		if annotation == nil {
+			annotation = &Annotation{}
+		}
+		s.setAnnotationLocked(id, *annotation)
+	}
+	return nil
+}
+
+func (s *Store) annotationLocked(id string) Annotation {
+	if annotation := s.annotations[id]; annotation != nil {
+		return *annotation
+	}
+	return Annotation{}
+}
+
+func (s *Store) setAnnotationLocked(id string, annotation Annotation) {
+	if annotation != (Annotation{Run: annotation.Run}) {
+		s.annotations[id] = &annotation
 		return
 	}
-	signal := &s.signals[index]
+	if s.seenBy[annotation.Run] == nil {
+		s.seenBy[annotation.Run] = &annotation
+	}
+	s.annotations[id] = s.seenBy[annotation.Run]
+}
+
+// annotate shows a stored signal as its annotation has it.
+func annotate(signal *Signal, annotation Annotation) {
 	if signal.ProjectID == "" && annotation.ProjectID != "" {
 		signal.ProjectID, signal.PlacedBy, signal.PlaceReason = annotation.ProjectID, annotation.PlacedBy, annotation.PlaceReason
 	}
@@ -106,11 +135,14 @@ func (s *Store) Annotate(changes map[string]Annotation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, change := range changes {
-		if _, ok := s.byID[id]; !ok {
+		index, ok := s.findLocked(id)
+		if !ok {
 			continue
 		}
-		current := s.annotations[id]
-		if change.ProjectID != "" && current.ProjectID == "" && s.signals[s.byID[id]].ProjectID == "" {
+		ref := &s.refs[index]
+		current := s.annotationLocked(id)
+		placed := change.ProjectID != "" && current.ProjectID == "" && s.names[ref.project] == ""
+		if placed {
 			current.ProjectID, current.PlacedBy, current.PlaceReason = change.ProjectID, change.PlacedBy, change.PlaceReason
 		}
 		if change.Author != "" {
@@ -122,54 +154,24 @@ func (s *Store) Annotate(changes map[string]Annotation) error {
 		if change.Notification != nil {
 			current.Notification = mergeNotification(current.Notification, change.Notification)
 		}
-		s.annotations[id] = current
-		s.applyAnnotationLocked(id, current)
+		var before, after Signal
+		if placed {
+			before, _ = s.signalLocked(index)
+		}
+		s.setAnnotationLocked(ref.id, current)
+		if ref.body != nil {
+			annotate(ref.body, current)
+		}
+		if placed {
+			after = before
+			annotate(&after, current)
+			ref.project, ref.placedBy = s.nameLocked(current.ProjectID), s.nameLocked(current.PlacedBy)
+			delete(s.unplaced, index)
+			s.said.add(&before, -1)
+			s.said.add(&after, 1)
+		}
 	}
 	return s.writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations)
-}
-
-// Unjudged returns the signals judgment has not seen, oldest first.
-func (s *Store) Unjudged() []Signal {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []Signal
-	for _, signal := range s.signals {
-		annotation := s.annotations[signal.ID]
-		if annotation.Run != "" {
-			continue
-		}
-		// A notification is judged once its outcome is known.
-		if signal.Source == SourceNotification && (annotation.Notification == nil || annotation.Notification.SettledAt.IsZero()) {
-			continue
-		}
-		out = append(out, signal)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.Before(out[j].Time) })
-	return out
-}
-
-// Signal returns one signal by ID.
-func (s *Store) Signal(id string) (Signal, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	index, ok := s.byID[id]
-	if !ok {
-		return Signal{}, false
-	}
-	return s.signals[index], true
-}
-
-// Unplaced returns signals without a project.
-func (s *Store) Unplaced() []Signal {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []Signal
-	for _, signal := range s.signals {
-		if signal.ProjectID == "" {
-			out = append(out, signal)
-		}
-	}
-	return out
 }
 
 // judgedProblemID gives a new judged problem an ID that a re-run of the same
@@ -391,36 +393,25 @@ func (s *Store) Retract(ids []string, reason string) error {
 	defer s.mu.Unlock()
 	found := false
 	for _, id := range ids {
-		if _, ok := s.byID[id]; !ok {
+		index, ok := s.findLocked(id)
+		if !ok {
 			continue
 		}
-		annotation := s.annotations[id]
+		if signal, ok := s.signalLocked(index); ok {
+			s.said.add(&signal, -1)
+		}
+		// It stays in byID, so no later read of its transcript appends it again.
+		ref := &s.refs[index]
+		annotation := s.annotationLocked(id)
 		annotation.Retracted = reason
-		s.annotations[id] = annotation
+		s.setAnnotationLocked(ref.id, annotation)
+		ref.gone, ref.body = true, nil
+		delete(s.unplaced, index)
+		s.gone++
 		found = true
 	}
 	if !found {
 		return nil
 	}
-	if err := s.writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations); err != nil {
-		return err
-	}
-	s.dropRetractedLocked()
-	return nil
-}
-
-// dropRetractedLocked removes retracted signals from memory. They stay in
-// s.seen, so no later read of their transcript appends them again.
-func (s *Store) dropRetractedLocked() {
-	kept := s.signals[:0]
-	clear(s.byID)
-	for _, signal := range s.signals {
-		if s.annotations[signal.ID].Retracted != "" {
-			continue
-		}
-		s.byID[signal.ID] = len(kept)
-		kept = append(kept, signal)
-	}
-	clear(s.signals[len(kept):])
-	s.signals = kept
+	return s.writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations)
 }

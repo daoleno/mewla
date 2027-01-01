@@ -1036,18 +1036,7 @@ func (c *Collector) collectLinear(ctx context.Context) (int, error) {
 // suggestLinear proposes team mappings by name and by issue links seen in a
 // project's own transcripts.
 func (c *Collector) suggestLinear(teams map[string]LinearTeam) {
-	linked := map[string]map[string]int{}
-	for _, signal := range c.store.Signals(Filter{Source: SourceHuman}) {
-		if signal.ProjectID == "" {
-			continue
-		}
-		for _, match := range linearIssueLink.FindAllStringSubmatch(signal.Excerpt, -1) {
-			if linked[signal.ProjectID] == nil {
-				linked[signal.ProjectID] = map[string]int{}
-			}
-			linked[signal.ProjectID][match[1]]++
-		}
-	}
+	linked := c.store.linearLinks()
 	for _, project := range c.store.Projects() {
 		if project.Builtin {
 			continue
