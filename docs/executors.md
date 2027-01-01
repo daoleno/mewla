@@ -372,8 +372,12 @@ Two connections that both speak the agent's own API (two Anthropic endpoints
 for Claude Code, two Responses endpoints for Codex) cannot be paired.
 
 **Usage.** A Provider's page shows its last 30 days (cost, tokens, requests,
-failures), recent requests and errors. `mewla providers usage --connection
-<id>` prints the same as JSON.
+failures), recent requests and errors. Each recent request shows the model,
+price and time, with input and output counts together. “cached” counts tokens
+read from the prompt cache, and “to cache” counts those written to it.
+“No price” means pricing is unavailable. “Free” means a known cost of zero.
+
+`mewla providers usage --connection <id>` prints the same as JSON.
 
 **Models.** A Provider's page turns each model on or off for every agent using
 it; a Session asking for a model that is off fails. Choosing a connection sets

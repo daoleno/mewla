@@ -214,8 +214,10 @@ describe("Model Providers", () => {
     expect(texts).toContain("8");
     expect(texts).toContain("· 8 today");
     expect(texts).toContain("$0.0123");
-    expect(texts).toContain("1.2K in · 48K cached · 350 out");
-    expect(texts).toContain("900 in · 40 out");
+    for (const word of ["1.2K", "in", "48K", "cached", "350", "out", "900", "40", "No price"]) expect(texts).toContain(word);
+    expect(texts).not.toContain("to cache");
+    expect(app.shows("label:glm-5, Claude Code, 2m, 1.2K in · 48K cached · 350 out, $0.0123")).toBe(true);
+    expect(app.shows("label:kimi-k2, Codex, 9m, 900 in · 40 out, No price")).toBe(true);
     expect(texts).toContain("2m");
     expect(texts).toContain("Rate limit reached for requests");
     expect(texts).toContain("429 · Codex · kimi-k2 · 5m");
@@ -223,7 +225,69 @@ describe("Model Providers", () => {
     expect(app.shows("id:provider-usage-request-5")).toBe(false);
     await app.press("id:provider-usage-more");
     await app.waitFor("id:provider-usage-request-6");
+    await app.setLifecycle("background");
+    requests[0].model = "new-model";
+    await app.setLifecycle("active");
+    await app.waitFor("text:new-model");
+    expect(app.shows("id:provider-usage-request-6")).toBe(true);
+    await app.press("id:provider-usage-more");
+    expect(app.shows("id:provider-usage-request-5")).toBe(false);
   });
+
+  for (const [platform, width, fontScale] of [
+    ["android", 363, 1], ["ios", 390, 1], ["android", 320, 1], ["ios", 390, 1.3],
+    ["android", 320, 1.6], ["ios", 320, 2], ["macos", 1280, 1],
+  ] as const) {
+    test(`request amounts stay with their models and token labels at ${width} and text ${fontScale} on ${platform}`, async () => {
+      const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+      const request = { agent: "claude", priced: true, input_tokens: 8, output_tokens: 1280, cache_read_tokens: 512760, cache_write_tokens: 12840 };
+      const requests = [
+        { ...request, model: "aurora-mini-4-2", at: ago(1), cost_usd: 0.1725 },
+        { ...request, model: "aurora-enhanced-4-2", at: ago(2), cost_usd: 0.0582 },
+        { ...request, model: "星云测试版-" + "extended".repeat(5), at: ago(25), cost_usd: 123456.78, cache_write_tokens: 128900 },
+      ];
+      const c = computer({ name: "settings-providers" }, (type) => {
+        if (type === "list_providers") return snapshot();
+        if (type === "provider_usage") return { reply: type, connection_id: "c1", usage: { requests } };
+        return null;
+      });
+      const app = await open(HARNESS, { ...c.options, width, height: 4800, platform, fontScale });
+      await app.waitFor("id:provider-c1");
+      await app.press("id:provider-c1");
+      await app.waitFor("id:provider-usage-request-2");
+      for (const [i, cost] of ["$0.1725", "$0.0582", "$123,456.78"].entries()) {
+        const row = app.layout(`id:provider-usage-request-${i}`)!;
+        const model = app.layout(`text:${requests[i].model}`)!;
+        const price = app.layout(`text:${cost}`)!;
+        const time = app.layout(`text:${["1h", "2h", "yesterday"][i]}`)!;
+        const count = app.layout(i === 2 ? "text:128.9K" : `text:12.8K >> nth=${i}`)!;
+        const label = app.layout(`text:to cache >> nth=${i}`)!;
+        const read = app.layout(`text:512.8K >> nth=${i}`)!;
+        const cached = app.layout(`text:cached >> nth=${i}`)!;
+        const input = app.layout(`text:in >> nth=${i}`)!;
+        const output = app.layout(`text:out >> nth=${i}`)!;
+        for (const box of [model, price, time, input, output, read, cached, count, label]) {
+          expect(box.clipped).toBe(false);
+          expect(box.x).toBeGreaterThanOrEqual(row.x);
+          expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width);
+          expect(box.y).toBeGreaterThanOrEqual(row.y);
+          expect(box.y + box.height).toBeLessThanOrEqual(row.y + row.height);
+        }
+        expect(Math.abs(read.y - cached.y)).toBeLessThan(2);
+        expect(Math.abs(count.y - label.y)).toBeLessThan(2);
+        expect(count.x + count.width).toBeLessThanOrEqual(label.x);
+        expect(label.height).toBeLessThan(26 * fontScale);
+        expect(Math.abs(price.x + price.width - time.x - time.width)).toBeLessThan(2);
+        if (i < 2 && fontScale <= 1.3) {
+          expect(Math.abs(price.y - model.y)).toBeLessThan(4);
+          expect(model.x + model.width).toBeLessThanOrEqual(price.x);
+          expect(Math.abs(time.y - input.y)).toBeLessThan(2);
+          expect(output.x + output.width).toBeLessThanOrEqual(time.x);
+          expect(row.height).toBeLessThanOrEqual(96 * fontScale);
+        }
+      }
+    });
+  }
 
   test("a Provider of its agent's own API is offered no fallback of that API", async () => {
     const c = computer({ name: "settings-providers" }, (type) => {
