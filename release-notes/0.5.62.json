@@ -1,0 +1,14 @@
+{
+  "version": "0.5.62",
+  "date": "2027-01-02",
+  "highlights": [
+    {
+      "id": "0.5.62-active-work",
+      "title": "See what’s actually running",
+      "line": "Work counts each active task once. Tap the clock to see what changed.",
+      "media": {"scene": "work-page"},
+      "try": {"kind": "open", "target": "brain"}
+    }
+  ],
+  "fixes": []
+}
