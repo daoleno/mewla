@@ -217,7 +217,7 @@ type state struct {
 	Ahead *plan `json:"ahead,omitempty"`
 	// Lost is what rounds cost that were given up before they were made.
 	Lost []Lost `json:"lost,omitempty"`
-	// Asked: a round is wanted now. FailedAt, Failures and Trouble are the tries since the last that worked.
+	// Asked: a round is wanted now. Failures counts consecutive failures on the Feed day of FailedAt.
 	Asked    bool       `json:"asked,omitempty"`
 	FailedAt *time.Time `json:"failed_at,omitempty"`
 	Failures int        `json:"failures,omitempty"`
@@ -343,8 +343,7 @@ func (s *Store) SetEnabled(on bool) error {
 	})
 }
 
-// Plain is an error in words for the person; any other is shown to them as
-// troubleElse, and its own words go to the log.
+// Plain is an error in words for the person, such as a missing prerequisite.
 type Plain string
 
 func (p Plain) Error() string { return string(p) }
@@ -353,6 +352,23 @@ func (p Plain) Error() string { return string(p) }
 func inWords(err error) string {
 	if said := Plain(""); errors.As(err, &said) {
 		return said.Error()
+	}
+	var failure stepFailure
+	if errors.As(err, &failure) {
+		switch failure.step {
+		case "reading":
+			return "Feed reading failed."
+		case "privacy":
+			return "Privacy check failed."
+		case "finding":
+			return "Web search failed."
+		case "sourcing":
+			return "Source search failed."
+		case "checking":
+			return "Source check failed."
+		case "writing":
+			return "Card writing failed."
+		}
 	}
 	return troubleElse.Error()
 }
@@ -559,9 +575,13 @@ func (s *Store) forget(cards []Card) {
 	}
 }
 
-func (s *Store) failed(err error, at time.Time) error {
+func (s *Store) failed(err error, at time.Time, zone *time.Location) error {
 	why := inWords(err)
 	return s.change(func(kept *state) error {
+		// The previous day must not use this day's retry. Keep the checkpoint and its cost.
+		if kept.FailedAt == nil || dayOfFeed(*kept.FailedAt, zone).Before(dayOfFeed(at, zone)) {
+			kept.Failures = 0
+		}
 		kept.FailedAt, kept.Trouble, kept.Asked = &at, why, false
 		kept.Failures++
 		return nil

@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { anchorTop, feedAnchor, feedBlocks, feedLayout, feedSeats, tilesBetween, WORDS, type FeedLayout, type FeedTile } from "../../core/feed/columns";
 import { feedCameTo, feedRows, feedTalked, readCards, type FeedCard, type FeedRow, type FeedSaid } from "../../core/feed/feed";
+import { formatFullDateTime } from "../../core/more/dates";
 import { motion } from "../../core/motion/tokens";
 import { pageColumnWidth } from "../../core/web/places";
 import { Composer, composerEdits, createComposerText } from "../chat/Composer";
@@ -113,11 +114,11 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
       known = all ? { cards: new Set(cards), rounds: new Set(rounds.map((round) => round.id)) } : null;
     });
   });
-  // What a look came to is said once, where the person saw it look, when it came to nothing.
+  // A failure stays with the previous cards. Only an empty result needs a toast.
   let looked = false;
   effect(() => {
     const now = looking();
-    const cameTo = feedCameTo(feed());
+    const cameTo = feed()?.trouble ? "" : feedCameTo(feed());
     untracked(() => {
       if (looked && !now && cameTo && feed()?.rounds.length && props.onTop()) feedNotice.set(cameTo);
       looked = now;
@@ -177,8 +178,17 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   /** How far the page has gone, and by steps, for what is drawn. */
   let y = 0;
   const step = signal(0);
-  /** What stands over the cards: the page's head. */
-  const over = capsuleScrollTop;
+  // A batch can be partial or waiting behind "new". Its time says when
+  // the cards were made, not when an update last succeeded.
+  const issue = derived(() => {
+    const all = feed();
+    if (!all?.trouble || saved() || looking() || !rows().length) return null;
+    // An undated batch could be newer than all the others.
+    const latest = all.rounds.reduce((at, round) => Math.max(at, Date.parse(round.madeAt)), 0);
+    return { trouble: all.trouble, at: latest > 0 ? formatFullDateTime(latest) : "" };
+  });
+  // When present the notice already clears the floating phone header.
+  const over = () => issue() ? 0 : capsuleScrollTop();
   let seated: (FeedTile | null)[] = [];
   const seats = derived(() => {
     const room = high() || windowSize().height;
@@ -199,7 +209,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   const look = () => {
     clearTimeout(resting);
     if (untracked(saved) || untracked(lifecycle) !== "active" || !untracked(props.onTop)) return since.clear();
-    const [from, to] = untracked(() => [y - over() + capsuleScrollTop(), y - over() + high()]);
+    const [from, to] = untracked(() => [y, y - over() + high()]);
     const shown = tilesBetween(untracked(layout), from, to).filter((one) => one.row.kind === "card" && Math.min(to, one.y + one.height) - Math.max(from, one.y) >= VIEWED.of * Math.min(one.height, to - from));
     const at = Date.now();
     for (const id of since.keys()) if (!shown.some((one) => one.id === id)) since.delete(id);
@@ -209,7 +219,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
     if (rested.length < shown.length) resting = setTimeout(look, VIEWED.ms);
   };
   effect(() => {
-    layout(); high(); props.onTop(); lifecycle(); saved();
+    layout(); high(); over(); props.onTop(); lifecycle(); saved();
     untracked(look);
   });
   cleanup(() => {
@@ -272,9 +282,20 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
         {action("steer", "options", () => "More or less of", steer)}
       </View></If>}
       rail={[...(saved() ? [] : [{ id: "feed-again", icon: "refresh" as IconName, label: lookLabel(), turning: looking, onPress: again }]), { id: "feed-saved", ...keep() }, { id: "feed-steer", icon: "options", label: "More or less of", onPress: steer }]}>
+      <If when={issue()}>{(why) => (
+        <View class="bg-background px-4" style={{ paddingTop: capsuleScrollTop() }}>
+          <View testID="feed-issue" class="flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
+            <Icon name="alert-circle" size={18} tone="warning" />
+            <View class="flex-1">
+              <Text class="text-sub font-semibold text-foreground">{why().trouble}</Text>
+              <If when={why().at}><Text testID="feed-batch" class="text-caption text-muted-foreground">{`Latest cards · ${why().at}`}</Text></If>
+            </View>
+          </View>
+        </View>
+      )}</If>
       <View class="flex-1 bg-background" onLayout={({ bounds }) => { high.set(bounds.size.height); wide.set(bounds.size.width); }}>
         <Scroll testID="feed-list" class="flex-1 bg-background" keyboardShouldPersistTaps="handled" ref={(node) => { page = node ?? undefined; }}
-          contentStyle={{ flexGrow: 1, paddingTop: capsuleScrollTop(), paddingBottom: 24 + foot() }}
+          contentStyle={{ flexGrow: 1, paddingTop: over(), paddingBottom: 24 + foot() }}
           refreshing={pulled()} onRefresh={saved() || !feed()?.enabled ? undefined : pull} onScroll={({ offset }) => moved(offset.y)} scrollEventThrottle={32}>
           <If when={rows().length} else={<Empty saved={saved()} again={again} />}>
             <View testID="feed-stream" style={{ height: layout().height }}>
@@ -287,7 +308,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
             </View>
           </If>
         </Scroll>
-        <If when={waiting().size > 0 && !saved()}><View class="absolute left-4 right-4 items-center" style={{ top: capsuleScrollTop() + 8, pointerEvents: "box-none" }}>
+        <If when={waiting().size > 0 && !saved()}><View class="absolute left-4 right-4 items-center" style={{ top: over() + 8, pointerEvents: "box-none" }}>
           <Button testID="feed-new" accessibilityLabel={`${waiting().size} new in the Feed, to the top`} hitSlop={4} onPress={toTop} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 focus-visible:ring-2 focus-visible:ring-ring">
             <Icon name="arrow-up" size={16} tone="canvas" />
             <Text class="text-sub font-semibold text-background">{`${waiting().size} new`}</Text>
@@ -299,7 +320,7 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
         {/* The stream takes the whole width, the box a message box's. */}
         <If when={steering()}><View class="absolute inset-0 items-center" style={{ pointerEvents: "box-none" }}><View class="w-full flex-1" style={{ maxWidth: pageColumnWidth("page", density() !== "phone") ?? undefined, pointerEvents: "box-none" }}>
           <View class="flex-1" style={{ pointerEvents: "none" }} onLayout={({ bounds }) => clear.set(bounds.size.height)} />
-          <Steer close={() => steering.set(false)} over={under} room={() => (clear() ? clear() - capsuleScrollTop() : undefined)} active={props.onTop} />
+          <Steer close={() => steering.set(false)} over={under} room={() => (clear() ? clear() - over() : undefined)} active={props.onTop} />
         </View></View></If>
       </View>
     </NavPage>

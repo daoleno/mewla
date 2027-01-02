@@ -323,7 +323,7 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		logger.Warn("the feed's round failed", applog.Err(err), "cards", len(round.Cards), "usd", round.Cost.USD, "seconds", round.Cost.Seconds)
 	}
 	if err != nil && len(round.Cards) == 0 {
-		if err := m.Store.failed(err, m.now()); err != nil {
+		if err := m.Store.failed(err, m.now(), zone); err != nil {
 			logger.Error("the feed cannot be kept", applog.Err(err))
 		}
 		return
