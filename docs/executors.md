@@ -118,8 +118,10 @@ Open Brain's menu (**⋯** in Brain's header):
 - **Model** opens **Model & Effort** for Brain's current agent.
 
 A Session's own **⋯ › Model & Effort**, or the model beside **Send** in its
-composer, changes that Session only. Brain picks each Worker's agent and model
-itself; see [Worker routing](brain-and-work.md#worker-routing).
+composer, changes that Session only. Work progress and acceptance checks,
+Watch, Feed, comics and Friends follow Brain's choice of agent unless you
+give a step its own row in `routing.md`. Brain picks each Worker's agent
+and model itself. See [Worker routing](brain-and-work.md#worker-routing).
 
 ### Codex's Persistent mode
 

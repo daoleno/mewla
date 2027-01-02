@@ -59,6 +59,7 @@ type Options struct {
 	Thread func() string
 	// Executor names the Brain host's executor; judgment tries it first.
 	Executor func() string
+	Host     func() HostChoice
 	// RoutingPath is routing.md in the Brain workspace, where the Watch
 	// judgment row picks the executor, model and reasoning.
 	RoutingPath string
@@ -120,6 +121,8 @@ func NewCollector(options Options) *Collector {
 	}
 	c.judge.language = c.language
 	c.judge.preferred = options.Executor
+	c.judge.host = options.Host
+	c.judge.strict = options.Host != nil || options.Executor != nil
 	c.judge.routingPath = options.RoutingPath
 	if options.Brain != nil {
 		notify, err := newNotifier(options.Store, options.Brain, options.Push, options.Thread)

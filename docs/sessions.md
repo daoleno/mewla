@@ -363,9 +363,12 @@ press **Look now**: the first cards take about a minute and a half.
   prices, a round over full notes brought 9 or 10 cards in three minutes for
   about $0.58, and one over few notes 10 cards in two minutes for $0.39. Most
   of that is the web search, at a cent for each.
-- Searching the web needs Claude Code on the computer. Without it there is no Feed yet,
-  no cat on the message box and no button; it comes by itself once Claude Code is there, unless you turned it off. The other steps run on
-  Brain's agent, Claude Code or Codex. Each step has a row in `routing.md`:
+- The Feed follows Brain's agent. Claude Code and Codex can search the web.
+  Grok can search with an isolated API-key setup. Pi needs an extension,
+  OpenCode needs a separately chosen search service, and Antigravity cannot
+  limit a run to search alone here. If the selected agent cannot search
+  safely, the Feed explains why and keeps any previous cards.
+  Each step can have its own row in `routing.md` for an explicit choice.
   **Feed reading**, **Feed privacy**, **Feed finding**, **Feed checking** and
   **Feed writing**.
 - While the switch is off nothing runs, and Brain isn't told that the feed

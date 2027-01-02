@@ -64,7 +64,7 @@ describe("the feed", () => {
   });
 
   test("a feed the computer lacks something for is off, and says what", () => {
-    expect([readFeed({ enabled: false, needs: "It needs Claude Code." }), readFeed({ enabled: true, needs: "It needs Claude Code." })].map(({ enabled, needs }) => [enabled, needs])).toEqual([[false, "It needs Claude Code."], [true, ""]]);
+    expect([readFeed({ enabled: false, needs: "Pi needs an extension to search the web." }), readFeed({ enabled: true, needs: "Pi needs an extension to search the web." })].map(({ enabled, needs }) => [enabled, needs])).toEqual([[false, "Pi needs an extension to search the web."], [true, ""]]);
   });
 
   test("what a look came to is said only when it came to nothing", () => {

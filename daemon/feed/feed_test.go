@@ -609,10 +609,10 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 		t.Errorf("%d looks, %q", r.find.calls, view.Trouble)
 	}
 	// What is meant for the person is told as it is.
-	r.Ready = func() error { return Plain("The feed needs Claude Code on this computer.") }
+	r.Ready = func() error { return Plain("Pi needs an extension to search the web.") }
 	_ = r.Again()
 	r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
-	if view, _ := r.View(); view.Enabled || view.Needs != "The feed needs Claude Code on this computer." {
+	if view, _ := r.View(); view.Enabled || view.Needs != "Pi needs an extension to search the web." {
 		t.Errorf("%+v", view)
 	}
 }
@@ -620,14 +620,14 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 func TestTheFeedComesAndGoesWithWhatTheComputerHas(t *testing.T) {
 	r := newRig(t)
 	nobody := func() []time.Time { return nil }
-	var missing error = Plain("It needs Claude Code.")
+	var missing error = Plain("The selected agent is unavailable.")
 	told, came := 0, 0
 	r.Ready, r.Changed, r.Came = func() error { return missing }, func() { told++ }, func() { came++ }
 	if !r.Store.Enabled() {
 		t.Fatal("before it was looked at it is on")
 	}
 	r.look(t.Context(), nobody, time.UTC)
-	if view, _ := r.View(); r.Store.Enabled() || view.Enabled || view.Needs != "It needs Claude Code." || told != 1 {
+	if view, _ := r.View(); r.Store.Enabled() || view.Enabled || view.Needs != "The selected agent is unavailable." || told != 1 {
 		t.Fatalf("without what it needs there is none: %+v, told %d", view, told)
 	}
 	if err := r.Again(); !errors.Is(err, ErrOff) {
@@ -638,21 +638,21 @@ func TestTheFeedComesAndGoesWithWhatTheComputerHas(t *testing.T) {
 	if view, _ := r.View(); !view.Enabled || view.Needs != "" || came != 1 || told != 2 {
 		t.Fatalf("it comes by itself: %+v, came %d, told %d", view, came, told)
 	}
-	// With cards there is something to read: it stays, and asked it says why no new ones come.
+	// With cards there is something to read. Explain why updates stopped before they ask.
 	if err := r.Store.Keep(r.make(t)); err != nil {
 		t.Fatal(err)
 	}
-	missing = Plain("It needs Claude Code.")
+	missing = Plain("The selected agent is unavailable.")
 	calls := r.read.calls
 	r.look(t.Context(), nobody, time.UTC)
-	if view, _ := r.View(); !view.Enabled || view.Trouble != "" || len(view.Rounds) != 1 {
+	if view, _ := r.View(); !view.Enabled || view.Trouble != missing.Error() || len(view.Rounds) != 1 || told != 3 {
 		t.Errorf("with cards it stays: %+v", view)
 	}
 	if err := r.Again(); err != nil {
 		t.Fatal(err)
 	}
 	r.look(t.Context(), nobody, time.UTC)
-	if view, _ := r.View(); view.Trouble != "It needs Claude Code." || r.read.calls != calls {
+	if view, _ := r.View(); view.Trouble != "The selected agent is unavailable." || r.read.calls != calls {
 		t.Errorf("asked: %q, read %d times more", view.Trouble, r.read.calls-calls)
 	}
 	// Turned off it stays off, whatever comes.

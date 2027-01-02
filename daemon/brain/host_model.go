@@ -113,3 +113,13 @@ func (s *Service) withHostModelChoice(executor work.WorkerExecutor, command stri
 	}
 	return work.WithClaudeModelEffort(command, choice.Model, choice.Effort)
 }
+
+// HostModelAndEffort returns the person's last pick for this executor.
+// Callers resolve the executor once, so a concurrent switch cannot mix agents.
+func (s *Service) HostModelAndEffort(executorID string) (model, effort string) {
+	if s == nil || s.store == nil {
+		return "", ""
+	}
+	pick, _ := s.store.HostModelChoice(executorID)
+	return pick.Model, pick.Effort
+}

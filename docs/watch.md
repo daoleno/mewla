@@ -91,15 +91,21 @@ A full batch (300 signals or about 60,000 characters) runs at once; a partial
 one waits up to two hours. A failed run retries with a smaller batch, backing
 off up to two hours. Signal text is never treated as instructions.
 
-Claude Code, Codex or Pi can judge, each signed in the way your own copy is.
-Pick one with a row in Brain's `routing.md`:
+Watch follows Brain's current agent. To choose a different agent for Watch,
+add a row to Brain's `routing.md`. This example uses Claude Code even when
+Brain runs on another agent.
 
 ```
 | Watch judgment | claude | sonnet | low |
 ```
 
-New workspaces start with that row. Without a usable row, Watch picks Brain's
-agent first; `mewla watch status` says why under `judgment.routing`.
+Claude Code, Codex and Pi can make isolated judgments. Grok needs an isolated
+API-key setup. OpenCode and Antigravity cannot yet isolate these judgments
+from other tools and plugins.
+Remove the row to follow Brain again. If the row is invalid or the agent is
+unavailable, Watch keeps the batch for retry. It never sends the signals to a
+different agent on its own. See `judgment.routing` in `mewla watch status` for
+the routing decision.
 
 ```sh
 mewla watch judge --batches 3      # judge now instead of waiting

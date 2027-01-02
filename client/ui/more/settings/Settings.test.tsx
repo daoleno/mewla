@@ -703,7 +703,7 @@ describe("Groups and Phone use", () => {
         "GET http://desk.test:9877/feed": () => json(state),
         "POST http://desk.test:9877/feed": (request: { body?: string }) => {
           posted.push(JSON.parse(String(request.body)));
-          state = { enabled: true, rounds: [], hours, trouble: "The feed needs Claude Code on this computer: it looks on the web." };
+          state = { enabled: true, rounds: [], hours, trouble: "Pi needs an extension to search the web." };
           return json({ ok: true, ...state });
         },
       },
@@ -715,12 +715,12 @@ describe("Groups and Phone use", () => {
     await app.waitFor("text:≈ $1.10");
     expect(app.shows("id:feed-days")).toBe(false);
     await pressWhenEnabled(app, "id:feed-switch");
-    await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
+    await app.waitFor("text:Pi needs an extension to search the web.");
     expect(posted).toEqual([{ action: "set", enabled: true }]);
   });
 
   test("a Feed the computer cannot make yet stays switched on and says what is missing; it can be turned off", async () => {
-    let state: Record<string, unknown> = { enabled: false, needs: "The feed needs Claude Code on this computer: it looks on the web.", rounds: [] };
+    let state: Record<string, unknown> = { enabled: false, needs: "Pi needs an extension to search the web.", rounds: [] };
     const posted: unknown[] = [];
     const c = computer({ name: "settings" }, () => null, {
       network: {
@@ -736,9 +736,9 @@ describe("Groups and Phone use", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Not ready");
     await app.press("id:settings-feed");
-    await app.waitFor("text:The feed needs Claude Code on this computer: it looks on the web.");
+    await app.waitFor("text:Pi needs an extension to search the web.");
     await pressWhenEnabled(app, "id:feed-switch");
-    await app.waitUntil(() => !app.shows("text:The feed needs Claude Code on this computer: it looks on the web."));
+    await app.waitUntil(() => !app.shows("text:Pi needs an extension to search the web."));
     expect(posted).toEqual([{ action: "set", enabled: false }]);
   });
 

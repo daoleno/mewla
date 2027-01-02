@@ -171,7 +171,7 @@ func TestRoutingFallsBackAndSaysWhy(t *testing.T) {
 	for name, c := range map[string]struct{ routing, reason string }{
 		"missing row":       {routingTable, "no Watch judgment row"},
 		"not installed":     {routingTable + "| Watch judgment | pi | m | low |\n", `"pi" is not installed`},
-		"cannot judge":      {routingTable + "| Watch judgment | opencode | m | low |\n", "cannot judge"},
+		"cannot judge":      {routingTable + "| Watch judgment | dsh | m | low |\n", "cannot judge"},
 		"bad reasoning":     {routingTable + "| Watch judgment | claude | sonnet | off |\n", `it has: low, medium, brisk`},
 		"wrong cell count":  {routingTable + "| Watch judgment | claude | sonnet |\n", "four cells"},
 		"model with spaces": {routingTable + "| Watch judgment | claude | some model | low |\n", "not a model id"},
@@ -229,10 +229,15 @@ func TestRoutingIsReadAgainWhenTheFileChanges(t *testing.T) {
 	}
 }
 
-func TestDefaultRoutingGuideCarriesAValidWorkProgressRow(t *testing.T) {
-	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), "Work progress", func(name string) (string, error) { return filepath.Join(t.TempDir(), name), nil })
-	if err != nil || !found || route != (judgeRoute{Executor: "claude", Model: "sonnet", Effort: "low"}) {
-		t.Fatalf("default row = %#v found=%v err=%v", route, found, err)
+func TestDefaultRoutingGuideLeavesJudgmentsToBrain(t *testing.T) {
+	for _, task := range []string{routingTask, "Work progress", "Work acceptance", "Scheduled action"} {
+		route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), task, func(name string) (string, error) {
+			t.Fatalf("the seed chose %s for %s", name, task)
+			return "", nil
+		})
+		if err != nil || found || route != (judgeRoute{}) {
+			t.Errorf("default %s row = %#v found=%v err=%v", task, route, found, err)
+		}
 	}
 }
 
@@ -253,31 +258,61 @@ func TestAnAskerReadsItsOwnRow(t *testing.T) {
 	}
 }
 
-func TestDefaultRoutingGuideCarriesAValidWatchJudgmentRow(t *testing.T) {
-	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), routingTask, func(name string) (string, error) { return filepath.Join(t.TempDir(), name), nil })
-	if err != nil || !found || route.Executor != "claude" || route.Model != "sonnet" {
-		t.Fatalf("default row = %#v found=%v err=%v", route, found, err)
+// An unsupported or missing host must never send its search to another agent.
+func TestWebSearchFollowsBrain(t *testing.T) {
+	const codex = `if [ "$1" = debug ]; then echo '{"models":[{"slug":"test-model","tool_mode":"code_mode_only","shell_type":"unified_exec"}]}'; exit 0; fi
+echo "$@" > "$0.args"
+echo '{"type":"item.completed","item":{"type":"web_search"}}'
+` + codexOK
+	j := agentFixture(t, map[string]string{"claude": claudeOK, "codex": codex, "pi": piOK}, "claude")
+	j.web, j.searchOnly, j.strict = true, true, true
+	selected := "codex"
+	j.host = func() HostChoice { return HostChoice{Agent: selected} }
+	_, used, err := j.runAgents(t.Context(), "s", "p", "{}")
+	if err != nil || used.Executor != "codex" || used.WebSearches != 1 {
+		t.Fatalf("codex search: %+v %v", used, err)
+	}
+	path, _ := j.lookPath("codex")
+	checkArgs := func(mode string) {
+		t.Helper()
+		args, _ := os.ReadFile(path + ".args")
+		for _, flag := range []string{"--web-search " + mode, "--no-read-memories", "--no-subagents", "--ignore-user-config", "--disable shell_tool", "--disable view_image", "--disable unified_exec", "model_catalog_json="} {
+			if !strings.Contains(string(args), flag) {
+				t.Errorf("missing %s", flag)
+			}
+		}
+	}
+	checkArgs("live")
+	j.web = false
+	if _, _, err := j.runAgents(t.Context(), "s", "p", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	checkArgs("disabled")
+	j.web = true
+	for _, selected = range []string{"pi", "agy", "opencode", "dsh", "unknown", ""} {
+		if _, _, err := j.runAgents(t.Context(), "s", "p", "{}"); err == nil {
+			t.Errorf("%q used another agent", selected)
+		}
+	}
+	selected = "claude"
+	if _, used, err := j.runAgents(t.Context(), "s", "p", "{}"); err != nil || used.Executor != "claude" {
+		t.Errorf("after switch: %+v %v", used, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	selected = "codex"
+	if _, _, err := j.runAgents(t.Context(), "s", "p", "{}"); err == nil {
+		t.Fatal("missing Codex fell back")
 	}
 }
 
-// A step that needs the web is Claude's or nobody's: an agent without it would
-// answer from memory and be believed (Friends' fact check, 12-22).
-func TestAWebRunIsNeverAnsweredByAnAgentWithoutTheWeb(t *testing.T) {
-	installed := map[string]string{"claude": claudeBroken, "codex": codexOK, "pi": piOK}
-	j := agentFixture(t, installed, "codex")
-	j.web = true
-	if out, _, err := j.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "claude: ") || !strings.Contains(err.Error(), "not signed in") || strings.Contains(err.Error(), "codex") {
-		t.Fatalf("out=%s err=%v", out, err)
-	}
-	none := agentFixture(t, map[string]string{"codex": codexOK, "pi": piOK}, "codex")
-	none.web = true
-	if out, _, err := none.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "needs the web") {
-		t.Fatalf("out=%s err=%v", out, err)
-	}
-	routed, _ := routedFixture(t, map[string]string{"claude": claudeOK, "codex": codexOK}, routingTable+"| Watch judgment | codex | default | low |\n")
-	routed.web = true
-	if out, _, err := routed.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "routing.md names codex") {
-		t.Fatalf("out=%s err=%v", out, err)
+func TestSearchHonorsExplicitSelection(t *testing.T) {
+	j, _ := routedFixture(t, map[string]string{"claude": claudeOK, "pi": piOK}, routingTable+"| Watch judgment | claude | sonnet | default |\n")
+	j.strict, j.web = true, true
+	j.preferred = func() string { return "pi" }
+	if _, used, err := j.runAgents(t.Context(), "s", "p", "{}"); err != nil || used.Executor != "claude" {
+		t.Fatalf("explicit route ignored: %+v %v", used, err)
 	}
 }
 

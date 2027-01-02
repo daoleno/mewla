@@ -69,6 +69,8 @@ type judge struct {
 	// preferred names the executor to try first (the Brain host's); lookPath
 	// finds an installed CLI. Both are replaced in tests.
 	preferred func() string
+	host      func() HostChoice
+	small     bool
 	lookPath  func(string) (string, error)
 	lastGood  string
 
@@ -88,8 +90,7 @@ type judge struct {
 	// model is Claude's model when the route names none; empty is
 	// judgeClaudeModel.
 	model string
-	// web lets a Claude run search and read the public web (WebSearch,
-	// WebFetch); no other executor is asked then (askable).
+	// web requires isolated public search on the chosen agent.
 	web bool
 	// searchOnly leaves it WebSearch alone.
 	searchOnly bool

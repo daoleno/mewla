@@ -31,56 +31,38 @@ import (
 const feedReadTask, feedHoldTask, feedFindTask, feedCheckTask, feedWriteTask = "Feed reading", "Feed privacy", "Feed finding", "Feed checking", "Feed writing"
 
 // newFeedMaker is the feed (daemon/feed) asked of the person's own agent.
-func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func() string, names func() *friends.Scrubber) *feed.Maker {
+func newFeedMaker(store *feed.Store, routingPath, workdir string, host func() watch.HostChoice, names func() *friends.Scrubber) *feed.Maker {
 	askers := map[string]*watch.Asker{}
-	ask := func(task, model, effort, budget string, web bool) feed.AskFunc {
+	ask := func(task, effort, budget string) feed.AskFunc {
+		web := task == feedFindTask
 		asker := watch.NewAsker(watch.AskerOptions{
-			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Model: model, Web: web, SearchOnly: web, Strict: true, Once: !web,
+			Task: task, RoutingPath: routingPath, Workdir: workdir, Host: host, Strict: true,
+			BudgetUSD: budget, Effort: effort, Web: web, SearchOnly: web, Small: web || task == feedCheckTask, Once: !web,
 		})
 		askers[task] = asker
 		return func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
 			if brain.HostOff() {
-				return nil, watch.Usage{}, errors.New("no agent runs on this computer")
-			}
-			if agent, _, routing := asker.Expected(); !web && !comicAgent(agent, preferred(), routing) {
-				// What Brain knows of the person goes to no agent they did not choose.
 				return nil, watch.Usage{}, errFeedAgent
 			}
 			return asker.Ask(ctx, system, prompt, schema)
 		}
 	}
-	// Looking and checking are nine tenths of a round's tokens, so the small model does
-	// them. Looking, it cites a page that does not say the thing now and then, which the
-	// check finds; checking a few finds at a time it was as strict as the large one
-	// (12-30: 26 finds alike, none of 8 false ones let through). Not every subscription
-	// has it: refused before it began, the next one is asked.
-	small := func(task, effort, budget string, web bool) feed.AskFunc {
-		small, next := ask(task, "haiku", effort, budget, web), ask(task, "", "low", budget, web)
-		return func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
-			answer, usage, err := small(ctx, system, prompt, schema)
-			if errors.Is(err, watch.ErrRefused) {
-				return next(ctx, system, prompt, schema)
-			}
-			return answer, usage, err
-		}
-	}
 	return &feed.Maker{
 		Store: store,
-		Read:  ask(feedReadTask, "", "medium", "2", false),
-		Hold:  ask(feedHoldTask, "", "low", "0.5", false),
-		Find:  small(feedFindTask, "medium", "2", true),
-		Check: small(feedCheckTask, "low", "0.5", false),
-		Write: ask(feedWriteTask, "", "medium", "0.5", false),
+		Read:  ask(feedReadTask, "medium", "2"),
+		Hold:  ask(feedHoldTask, "low", "0.5"),
+		Find:  ask(feedFindTask, "medium", "2"),
+		Check: ask(feedCheckTask, "low", "0.5"),
+		Write: ask(feedWriteTask, "medium", "0.5"),
 		Ready: func() error {
 			if brain.HostOff() {
 				return errFeedAgent
 			}
-			if askers[feedFindTask].Askable() != nil {
-				return errFeedWeb
-			}
-			if agent, _, routing := askers[feedReadTask].Expected(); !comicAgent(agent, preferred(), routing) {
-				return errFeedAgent
+			// Check search first so no private step is paid for without it.
+			for _, task := range []string{feedFindTask, feedReadTask, feedHoldTask, feedCheckTask, feedWriteTask} {
+				if err := askers[task].Askable(); err != nil {
+					return feed.Plain(err.Error())
+				}
 			}
 			return nil
 		},
@@ -122,10 +104,35 @@ func feedNames(scrub *friends.Scrubber) feed.Names {
 	}
 }
 
-var (
-	errFeedAgent = feed.Plain("The feed needs Claude Code or Codex as Brain’s agent.")
-	errFeedWeb   = feed.Plain("The feed needs Claude Code on this computer: it looks on the web.")
-)
+const errFeedAgent = feed.Plain("Brain’s agent is off.")
+
+// Dry runs have no live Brain. Use its saved executor, or the same explicit
+// override as the daemon. Never silently pick another installed agent.
+func dryRunHost(root string) func() watch.HostChoice {
+	return func() watch.HostChoice {
+		id := brain.HostExecutorOverride()
+		if id == "" {
+			session, err := brain.LoadHostSession(root)
+			if err != nil {
+				return watch.HostChoice{}
+			}
+			id = session.ExecutorID
+		}
+		path, err := work.DefaultExecutorsPath()
+		if err != nil {
+			return watch.HostChoice{}
+		}
+		cfg, err := work.LoadExecutors(path)
+		if err != nil {
+			return watch.HostChoice{}
+		}
+		ex, ok := cfg.WorkerExecutor(id)
+		if !ok {
+			return watch.HostChoice{}
+		}
+		return watch.ExecutorChoice(ex, "")
+	}
+}
 
 const (
 	// feedLook is how often the daemon looks whether a round is due.
@@ -192,7 +199,7 @@ func startFeed(ctx context.Context, stateDir string, names func() *friends.Scrub
 		}
 	}
 	maker := newFeedMaker(store, brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-feed"),
-		func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }, names)
+		watch.BrainChoice(brainService), names)
 	maker.Changed = changed
 	maker.Came = guide
 	maker.LookAround()
@@ -518,7 +525,7 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	store := &feed.Store{Dir: *out}
-	maker := newFeedMaker(store, filepath.Join(local.StateDir, "brain", "workspace", "routing.md"), workdir, func() string { return "claude" }, func() *friends.Scrubber { return local.Scrubber("") })
+	maker := newFeedMaker(store, filepath.Join(local.StateDir, "brain", "workspace", "routing.md"), workdir, dryRunHost(filepath.Join(local.StateDir, "brain")), func() *friends.Scrubber { return local.Scrubber("") })
 	if *linesOnly {
 		maker.Find = nil
 	}

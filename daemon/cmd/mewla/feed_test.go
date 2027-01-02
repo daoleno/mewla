@@ -14,6 +14,7 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/feed"
 	"github.com/daoleno/mewla/daemon/friends"
+	"github.com/daoleno/mewla/daemon/watch"
 )
 
 func TestBrainIsToldOfTheFeedOnlyWhileItIsOn(t *testing.T) {
@@ -86,7 +87,7 @@ func TestWhatTheHolderIsToldOfATopic(t *testing.T) {
 	}
 	project("mewla")
 	local := &friends.Local{StateDir: filepath.Join(home, ".mewla")}
-	maker := newFeedMaker(feed.NewStore(t.TempDir()), "", t.TempDir(), func() string { return "claude" }, func() *friends.Scrubber { return local.Scrubber("") })
+	maker := newFeedMaker(feed.NewStore(t.TempDir()), "", t.TempDir(), func() watch.HostChoice { return watch.HostChoice{Agent: "claude"} }, func() *friends.Scrubber { return local.Scrubber("") })
 	_ = maker.Names()
 	// Made after the daemon started, and after the last round.
 	project("bluefin-shop")
@@ -121,7 +122,7 @@ func TestASearchThatFailedIsNotPaidForAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", bin+":/usr/bin:/bin")
-		maker := newFeedMaker(feed.NewStore(t.TempDir()), "", t.TempDir(), func() string { return "claude" }, func() *friends.Scrubber { return &friends.Scrubber{} })
+		maker := newFeedMaker(feed.NewStore(t.TempDir()), "", t.TempDir(), func() watch.HostChoice { return watch.HostChoice{Agent: "claude"} }, func() *friends.Scrubber { return &friends.Scrubber{} })
 		_, usage, err := maker.Find(t.Context(), "s", "p", "{}")
 		runs, _ := os.ReadFile(log)
 		if got := strings.Join(strings.Fields(string(runs)), " "); err == nil || got != want.models || usage.CostUSD != want.usd {

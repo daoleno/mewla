@@ -614,7 +614,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// row names, asked the way Watch asks its own.
 		progressAsker := watch.NewAsker(watch.AskerOptions{
 			Task: "Work progress", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-progress"),
-			Preferred: func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) },
+			Host: watch.BrainChoice(brainService), Strict: true,
 			BudgetUSD: "0.5", Effort: "low",
 		})
 		brainService.SetProgressAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
@@ -625,7 +625,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// "Work acceptance" row (acceptance.go).
 		acceptanceAsker := watch.NewAsker(watch.AskerOptions{
 			Task: "Work acceptance", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-acceptance"),
-			Preferred: func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) },
+			Host: watch.BrainChoice(brainService), Strict: true,
 			BudgetUSD: "0.5", Effort: "low",
 		})
 		brainService.SetAcceptanceAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
@@ -1755,7 +1755,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 				thread, _ := brainService.ChatThreadID()
 				return thread
 			},
-			Executor:    brainService.HostExecutorID,
+			Host:        watch.BrainChoice(brainService),
 			RoutingPath: brainStore.RoutingGuidePath(),
 			Calendar:    calendarStore,
 		})
