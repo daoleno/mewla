@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.64",
+      "date": "2027-01-02",
+      "highlights": [],
+      "fixes": [
+        "When Brain watches your inbox, new messages can reach it while it’s busy with other work."
+      ]
+    },
+    {
       "version": "0.5.63",
       "date": "2027-01-02",
       "highlights": [],
