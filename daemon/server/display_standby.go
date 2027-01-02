@@ -150,7 +150,7 @@ func (s *Server) handleDisplayStandby(w http.ResponseWriter, r *http.Request) {
 				if live != nil || !s.auth.IsDeviceTrusted(device.ID) {
 					return
 				}
-				if expires != nil && !expires.Stop() {
+				if expires != nil && (msg.Presented != gate.Written() || !expires.Stop()) {
 					return
 				}
 				expires = nil
@@ -187,10 +187,11 @@ func (s *Server) handleDisplayStandby(w http.ResponseWriter, r *http.Request) {
 				release()
 				// Late video must never be the next opening's first picture.
 				// Keep only a drained peer, with a floor for late user input too.
-				if msg.Presented == 0 || gate.Written() != msg.Presented {
+				if msg.Presented == 0 || msg.Presented > gate.Written() {
 					return
 				}
 				through = msg.Through
+				out.sendJSON(map[string]any{"type": "parked", "written": gate.Written()})
 				expires = time.AfterFunc(5*time.Second, func() { cancel(errors.New("reservation expired")) })
 			case "away":
 				if live != nil && live.view.Away != nil {

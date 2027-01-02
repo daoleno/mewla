@@ -30,10 +30,10 @@ async function brainWith(shape: Shape = {}) {
   ];
   const app = await open(APP, {
     platform: shape.platform ?? "android", width: shape.width ?? 390, height: shape.height ?? 844, storage: paired,
-    host: phoneHost({
+    host: ((fixture) => ({ ...fixture, params: { ...fixture.params, recordViewer: shape.standby, mockDrain: shape.standby } }))(phoneHost({
       brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
       conversations: { "brain-host": events, "%1": [] }, worker_sessions: [{ ...worker, status: shape.ended ? "done" : shape.unsure ? "unknown" : worker.status }],
-    }, { ...sockets, params: { recordViewer: shape.standby } }),
+    }, { ...sockets, "app.viewerSent": () => null })),
     network: {
       ...expoTokenService,
       [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", standby: shape.standby, pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
@@ -73,18 +73,36 @@ describe("a visible live card reserves one peer", () => {
       await app.waitFor("id:agent-view-back");
       await app.press("id:agent-view-back");
       await app.waitUntil(() => !app.shows("id:agent-view"));
-      await app.host.send("app.viewer", { type: "parked", attempt: 2, presented: 3, through: 0 });
       await app.waitUntil(() => sent("park") === 1);
+      await app.host.send("app.socketPush", { message: { type: "parked", written: 4 } });
+      await app.host.send("app.viewer", { type: "parked", attempt: 2, presented: 4, through: 0 });
       await app.press("id:agent-screen");
       await app.waitUntil(() => sent("reveal") === 2);
       expect(preparations(app)).toBe(1);
       expect(viewers(app, "app.socketOpened")).toBe(0);
     }, 25_000);
   }
+  test("an early return without a drained view takes a fresh connection", async () => {
+    const app = await brainWith({ standby: true });
+    await app.waitUntil(() => preparations(app) === 1, { timeout: 10_000 });
+    await app.press("id:agent-screen");
+    await app.waitFor("id:agent-view-back");
+    await app.host.send("app.viewer", { type: "connected", width: 390, height: 776 });
+    await app.press("id:agent-view-back");
+    await app.waitUntil(() => !app.shows("id:agent-view"));
+    await app.press("id:agent-screen");
+    await app.waitUntil(() => viewers(app, "app.socketOpened") === 1);
+    expect(preparations(app, "app.socketClosed")).toBe(1);
+  }, 25_000);
   test("a network change and background discard the idle reservation", async () => {
     const app = await brainWith({ standby: true });
     await app.waitUntil(() => preparations(app) === 1, { timeout: 10_000 });
+    await app.host.send("link.network", { online: false });
+    await app.waitUntil(() => preparations(app, "app.socketClosed") === 1);
+    await app.wait(380);
+    expect(preparations(app)).toBe(1);
     await app.host.send("link.network", { online: true });
+    await app.waitUntil(() => preparations(app) === 2);
     await app.waitUntil(() => preparations(app, "app.socketClosed") >= 1);
     await app.setLifecycle("background");
     await app.waitUntil(() => preparations(app, "app.socketClosed") === preparations(app));

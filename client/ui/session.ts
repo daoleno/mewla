@@ -488,7 +488,9 @@ export function resumeConnection(): void {
 
 /** The phone's network changed (App.tsx, the hosts' `link.network`): see core/transport.ts `networkChanged`. */
 export const networkGeneration = signal(0);
+export const networkAvailable = signal(true);
 export function networkChanged(online: boolean): void {
+  networkAvailable.set(online);
   networkGeneration.set(untracked(networkGeneration) + 1);
   transport?.networkChanged(online);
 }

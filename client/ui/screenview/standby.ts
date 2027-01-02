@@ -2,7 +2,7 @@ import { cleanup, effect, platform, untracked, windowSize } from "nsh";
 import type { Box } from "../../core/chat/holdLayout";
 import { inFront } from "../kit/inFront";
 import { agentDisplays, displayOfWorker, standbyGiven } from "../screenfloat/agentDisplays";
-import { current, networkGeneration } from "../session";
+import { current, networkAvailable, networkGeneration } from "../session";
 import { agentView, reserved } from "./open";
 
 // One mounted WebView. Measuring the card matters: virtualized chats also
@@ -25,7 +25,7 @@ export function reserveCard(worker: () => string, place: () => Promise<Box | nul
     const network = networkGeneration();
     const active = agentView();
     const display = displayOfWorker(agentDisplays(), id);
-    if (!inFront() || !server || !standbyGiven() || !display || display.stopped || display.blank || display.front) {
+    if (!inFront() || !networkAvailable() || !server || !standbyGiven() || !display || display.stopped || display.blank || display.front) {
       drop();
       return;
     }

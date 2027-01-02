@@ -258,6 +258,7 @@ export interface ScreenConnectionHandlers {
   open(): void;
   /** The computer is streaming: its picture comes once the viewer has answered. */
   ready(clipboard?: boolean): void;
+  parked?(written: number): void;
   rtt(ms: number): void;
   /** The computer is locked, or not: sent when the viewer opens and on a change. */
   locked?(locked: boolean): void;
@@ -382,6 +383,10 @@ export class ScreenConnection {
       }
       if (message.type === "pong" && typeof message.t === "number") this.handlers.rtt(Date.now() - message.t);
       else if (message.type === "ready") this.handlers.ready((message as { clipboard?: boolean }).clipboard);
+      else if (message.type === "parked") {
+        const written = (message as { written?: number }).written;
+        if (written && Number.isSafeInteger(written) && written > 0) this.handlers.parked?.(written);
+      }
       else if (message.type === "state" && typeof message.locked === "boolean") this.handlers.locked?.(message.locked);
       else if (message.type === "stats") {
         const stats = parseStreamStats(message as Record<string, unknown>);

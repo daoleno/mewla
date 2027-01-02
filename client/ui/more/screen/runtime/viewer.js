@@ -143,6 +143,7 @@ export function mountScreenViewer(container, post) {
 
   let idle = false;
   let presented = 0;
+  let parkedThrough = null;
   let currentAttempt = 0;
   function live() {
     return !!video && !idle;
@@ -758,6 +759,7 @@ export function mountScreenViewer(container, post) {
   function startVideo(attempt) {
     const ticket = opening;
     currentAttempt = attempt;
+    parkedThrough = null;
     presented = 0;
     keys.terminal = false; // until this connection says otherwise
     video = createVideoPicture(doc, {
@@ -782,7 +784,10 @@ export function mountScreenViewer(container, post) {
       frame: (metadata) => {
         if (ticket !== opening) return;
         if (metadata?.presentedFrames) presented = metadata.presentedFrames;
-        if (idle) return;
+        if (idle) {
+          if (parkedThrough !== null) post({ type: "parked", attempt, presented, through: parkedThrough });
+          return;
+        }
         stats.updates++;
         drawn = true;
         onDrawn();
@@ -934,6 +939,7 @@ export function mountScreenViewer(container, post) {
       case "open": open(message.attempt, message.standby); break;
       case "reveal":
         idle = false;
+        parkedThrough = null;
         video?.reveal();
         break;
       case "enableClipboard": video?.enableClipboard(); break;
@@ -948,7 +954,8 @@ export function mountScreenViewer(container, post) {
           tapped = false;
           cover.style.display = "";
           dropStill();
-          post({ type: "parked", attempt: currentAttempt, presented, through: video.park() });
+          parkedThrough = video.park();
+          post({ type: "parked", attempt: currentAttempt, presented, through: parkedThrough });
         }
         break;
       case "close": close(false, !!message.hold); break;

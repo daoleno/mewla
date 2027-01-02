@@ -176,6 +176,8 @@ export class RemoteSession {
   private attempt = 0;
   private standby = false;
   private parking = false;
+  private presented = 0;
+  private written = 0;
   private parkTimeout?: ReturnType<typeof setTimeout>;
   private generation = 0;
   idle = false;
@@ -189,7 +191,9 @@ export class RemoteSession {
   reveal(): void {
     if (!this.idle) return;
     this.idle = false;
-    if (!this.standby || !this.connection) return this.connect();
+    // A late frame is never allowed to open the next view. With a missing
+    // receipt or dropped frames use the usual fresh view, after disposal.
+    if (!this.standby || !this.connection || this.parking || this.presented !== this.written) return this.connect();
     this.openedAt = Date.now();
     this.firstMs = this.socketMs = this.seenAt = 0;
     this.phase.set("connecting");
@@ -203,7 +207,7 @@ export class RemoteSession {
 
   private beginView(): void {
     this.post([{ type: "reveal" }]);
-    if (!this.connection?.control({ type: "reveal" })) return this.connect();
+    if (!this.connection?.control({ type: "reveal", presented: this.presented })) return this.connect();
     this.fitIfNeeded();
   }
 
@@ -221,6 +225,7 @@ export class RemoteSession {
     this.hasKeys = false;
     if (!this.standby || !this.connection?.wasOpen || !this.firstMs) return this.disconnect("left");
     this.parking = true;
+    this.written = -1;
     this.post([{ type: "park" }]);
     this.parkTimeout = setTimeout(() => {
       if (!this.parking) return;
@@ -268,11 +273,12 @@ export class RemoteSession {
     if (this.idle && !["ready", "signal", "parked", "size", "disconnected"].includes(message.type)) return;
     switch (message.type) {
       case "parked":
-        if (message.attempt !== this.attempt || !this.parking) return;
+        if (message.attempt !== this.attempt || !this.idle || !this.standby) return;
+        this.presented = message.presented;
+        if (!this.parking) return;
         clearTimeout(this.parkTimeout);
         this.parking = false;
         this.connection?.control({ type: "park", through: message.through, presented: message.presented });
-        if (!this.idle) this.beginView();
         return;
       case "ready":
         this.viewerReady = true;
@@ -480,6 +486,9 @@ export class RemoteSession {
           } else this.fitIfNeeded();
         },
         signal: (signal) => attempt === this.attempt && this.post([{ type: "signal", signal }]),
+        parked: (written) => {
+          if (prepare && attempt === this.attempt && this.idle) this.written = written;
+        },
         ready: (clipboard) => {
           if (prepare && clipboard && attempt === this.attempt && !this.idle) this.post([{ type: "enableClipboard" }]);
         },
@@ -587,6 +596,7 @@ export class RemoteSession {
   disconnect(cause = "closed", reason: string | null = null, hold = false): void {
     this.generation++;
     this.standby = this.parking = false;
+    this.written = this.presented = 0;
     clearTimeout(this.parkTimeout);
     if (this.connection && !this.idle) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
