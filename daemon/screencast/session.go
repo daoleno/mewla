@@ -789,7 +789,7 @@ func (s *Session) reliable(data []byte) {
 
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
-	if s.cfg.Standby != nil && s.cfg.Standby.active.Load() == nil {
+	if s.cfg.Standby != nil && !s.cfg.Standby.accepts(seq) {
 		return
 	}
 	s.lastSeq = seq
@@ -852,7 +852,7 @@ func (s *Session) move(data []byte) {
 	seq := binary.BigEndian.Uint32(data)
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
-	if s.cfg.Standby != nil && s.cfg.Standby.active.Load() == nil {
+	if s.cfg.Standby != nil && !s.cfg.Standby.accepts(seq) {
 		return
 	}
 	if int32(seq-s.lastSeq) < 0 {
@@ -981,7 +981,9 @@ func (s *Session) runFrames(ctx context.Context, source Source) {
 		}
 	}
 	captureDone := make(chan struct{})
-	defer func() { <-captureDone }()
+	if s.cfg.Standby != nil {
+		defer func() { <-captureDone }()
+	}
 	go func() {
 		defer close(captureDone)
 		var after uint64
@@ -1163,6 +1165,9 @@ func (s *Session) runFrames(ctx context.Context, source Source) {
 		last = p
 		if err := s.track.WriteSample(media.Sample{Data: au, Duration: dur}); err != nil {
 			return
+		}
+		if p := s.cfg.Standby; p != nil {
+			p.written.Add(1)
 		}
 		if seq := tapSeq.Load(); seq != 0 && p.Seq >= seq {
 			tapSeq.Store(0)
