@@ -344,6 +344,10 @@ press **Look now**: the first cards take about a minute and a half.
   afterwards. A short line says when nothing was found. If an update fails,
   the Feed shows which step failed when known. Above the previous cards,
   **Latest cards** gives the time of the newest batch, including cards waiting behind **New**.
+- If a round fails without any cards, the Feed waits at least an hour before
+  another automatic attempt that day. Two consecutive failures in the same
+  Feed day pause automatic updates for the rest of that day. A new Feed day
+  starts at 04:00 where you are.
 - A round uses your agent's plan or key. **Settings → General → Feed** shows
   what the last seven days took at the agent's list prices, day by day (press a
   day for its own), with the steps that failed, and the last 30 days once they
