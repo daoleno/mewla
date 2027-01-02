@@ -7,6 +7,7 @@ import { inFront } from "../kit/inFront";
 import { animateLayout } from "../kit/moves";
 import { agentDisplays, displayOfWorker, keptPictures, noteStill, picturesGiven, seenStill } from "../screenfloat/agentDisplays";
 import { agentViewUp, openAgentView } from "../screenview/open";
+import { reserveCard } from "../screenview/standby";
 import { phoneViewShape } from "../screenview/room";
 import { createTurns, DRAWN_MS, followStills } from "../screenview/stills";
 import { current, workers } from "../session";
@@ -96,6 +97,7 @@ export function ScreenPicture(props: { screen: () => CardScreen | null; title: (
   cleanup(end);
 
   let box: ViewRef | null = null;
+  reserveCard(() => up() && props.thread.shown() && props.screen()?.live ? worker() : "", () => placeOf(box));
   const open = () => void openAgentView({ worker: untracked(worker), title: untracked(props.title), live: true, still: untracked(newest), place: () => placeOf(box) });
   const layer = (n: 1 | 2, still: () => Still | null) => (
     <If when={still()}>

@@ -265,7 +265,7 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		}
 		// front: an agent's window can be brought onto this computer's own screen (a Mac's agent windows).
 		_, front := s.displays.(interface{ Front(worker string) error })
-		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc", "front": front, "pictures": s.stills != nil, "kept": kept})
+		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc", "front": front, "pictures": s.stills != nil, "kept": kept, "standby": supportsStandby(s.displays) && reason == ""})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		var q struct {

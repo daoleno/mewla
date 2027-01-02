@@ -37,7 +37,10 @@ export function parseAgentPoint(message: Record<string, unknown>): AgentPoint | 
 
 export type ScreenHostMessage =
   /** The socket is open: the computer's offer follows. */
-  | { type: "open"; attempt: number }
+  | { type: "open"; attempt: number; standby?: boolean }
+  | { type: "reveal" }
+  | { type: "park" }
+  | { type: "enableClipboard" }
   | { type: "signal"; signal: ScreenSignal }
   /** The view ends; `hold` keeps its last picture still until the next connection's first frame (the app went away and comes back). */
   | { type: "close"; hold?: boolean }
@@ -75,6 +78,7 @@ export type PasteWhy = "button" | "key" | "menu";
 
 export type ScreenViewerMessage =
   | { type: "ready" }
+  | { type: "parked"; attempt: number; through: number; presented: number }
   | { type: "signal"; signal: ScreenSignal }
   | { type: "connected"; width: number; height: number; attempt?: number; decodeMs?: number; receiveMs?: number }
   | { type: "timing"; attempt: number; stage: "ready" | "tap" | "change" | "redraw"; ms: number }
@@ -111,7 +115,7 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "timing", "connected", "disconnected", "zoom", "haptic", "field", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
+const VIEWER_TYPES = new Set(["ready", "parked", "signal", "timing", "connected", "disconnected", "zoom", "haptic", "field", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
 /** A copied picture is the one long message. */
 const LONGEST = 1_000_000;
 const LONGEST_CLIPBOARD = 24_000_000;
@@ -126,6 +130,7 @@ export function parseScreenViewerMessage(raw: string): ScreenViewerMessage | nul
     if (value.type === "clipboard" && typeof (value.text ?? value.image) !== "string") return null;
     if (value.type === "picture" && !(typeof value.image === "string" && value.image.startsWith("data:image/jpeg;base64,"))) return null;
     if (value.type === "signal" && !isSignal(value.signal)) return null;
+    if (value.type === "parked" && ![value.attempt, value.through, value.presented].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
     if (value.type === "size" && ![value.width, value.height, value.dpr].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
     return value as ScreenViewerMessage;
   } catch {

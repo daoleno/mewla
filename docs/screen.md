@@ -3,6 +3,14 @@
 See and control a computer's screen from your phone or a browser, and watch
 agents use it. Tap the cat, then **Screen**.
 
+An iPhone or Android phone can get a connection ready for one visible live
+agent card on Linux. The card still uses its existing small picture. Opening
+the card starts the live view and enables input. Closing stops both. For up
+to five seconds the phone can reuse the connection if every old picture has
+arrived. Switching computers, losing permission or leaving the app clears
+the reservation. Preparing a connection can use relay capacity and data
+even if you never open the card.
+
 ## Which computers
 
 Screen shows the current computer, the one you are connected to. To use

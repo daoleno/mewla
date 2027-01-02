@@ -119,18 +119,19 @@ type workerDisplay struct {
 
 	mu       sync.Mutex
 	apps     []*App
-	windows  int         // browser windows on the monitor
-	viewers  int         // the person's open views of it
-	told     bool        // the agent has heard that its window is the person's to see and use
-	restored time.Time   // taken back from a daemon before this one; its windows have not said so yet
-	seen     time.Time   // when the person last closed a view of it
-	halted   bool        // the person stopped this Worker
-	acting   int         // agent actions or tool calls that are running
-	used     time.Time   // when the agent last began or ended one
-	input    Input       // since the agent last heard
-	during   bool        // some of it landed while the agent was acting
-	last     time.Time   // of the latest input
-	pointer  image.Point // where the agent last had the pointer, on the monitor
+	windows  int           // browser windows on the monitor
+	viewers  int           // the person's open views of it
+	told     bool          // the agent has heard that its window is the person's to see and use
+	restored time.Time     // taken back from a daemon before this one; its windows have not said so yet
+	seen     time.Time     // when the person last closed a view of it
+	standby  chan struct{} // closed on Stop or when this monitor goes away
+	halted   bool          // the person stopped this Worker
+	acting   int           // agent actions or tool calls that are running
+	used     time.Time     // when the agent last began or ended one
+	input    Input         // since the agent last heard
+	during   bool          // some of it landed while the agent was acting
+	last     time.Time     // of the latest input
+	pointer  image.Point   // where the agent last had the pointer, on the monitor
 	// left: the agent left its window for the person (Leave), with what it said
 	// the page is; handoff: its Worker ended and the window is the person's
 	// alone (HandOff); page: the host of the window's page.
@@ -572,6 +573,9 @@ func (s *Service) Windows(worker string, n int) {
 		w.plain = image.Rectangle{}
 	}
 	idle := w.windows == 0 && w.liveApps() == 0
+	if idle {
+		w.invalidateStandbyLocked()
+	}
 	w.mu.Unlock()
 	if first {
 		// A view opened before the window was there asked for a layout nothing could take yet.
@@ -752,7 +756,9 @@ func (s *Service) dropScreen(scr *sharedScreen) {
 	gone := s.displays
 	s.displays = map[string]*workerDisplay{}
 	s.mu.Unlock()
-	_ = gone
+	for _, w := range gone {
+		w.invalidateStandby()
+	}
 	scr.mover.stop()
 	scr.closeQuery()
 	scr.closeClipboard()
@@ -796,6 +802,7 @@ func (s *Service) live(worker string) *workerDisplay {
 	s.mu.Lock()
 	w := s.displays[worker]
 	if w != nil && (!w.screen.display.Alive() || w.screen.client.Err() != nil) {
+		w.invalidateStandby()
 		delete(s.displays, worker)
 		w = nil
 	}
@@ -1030,6 +1037,9 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.viewMonitor(w), nil
+}
+func (s *Service) viewMonitor(w *workerDisplay) *Viewer {
 	go s.findPage(w)
 	rect := func() image.Rectangle {
 		w.mu.Lock()
@@ -1154,7 +1164,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 				}
 			})
 		},
-	}, nil
+	}
 }
 
 // Glance is the pictures of a Worker's display alone (Next and Close): what the
@@ -1302,6 +1312,7 @@ func (s *Service) Halt(worker string) error {
 		return errNoAgent
 	}
 	w.mu.Lock()
+	w.invalidateStandbyLocked()
 	w.halted = true
 	w.mu.Unlock()
 	return nil
@@ -1368,6 +1379,7 @@ func (s *Service) Forget(worker string) {
 	if w == nil {
 		return
 	}
+	w.invalidateStandby()
 	w.settle.Stop()
 	w.hideArrow(false)
 	w.mu.Lock()
@@ -1399,8 +1411,12 @@ func (s *Service) Close() {
 	}
 	scr := s.shared
 	s.shared = nil
+	gone := s.displays
 	s.displays = map[string]*workerDisplay{}
 	s.mu.Unlock()
+	for _, w := range gone {
+		w.invalidateStandby()
+	}
 	if scr != nil {
 		scr.mover.stop()
 		scr.closeQuery()
@@ -1583,6 +1599,9 @@ func (s *Service) Adopt() int {
 func (s *Service) Detach() {
 	s.mu.Lock()
 	s.detached = true
+	for _, w := range s.displays {
+		w.invalidateStandby()
+	}
 	if s.idleStop != nil {
 		close(s.idleStop)
 		s.idleStop = nil

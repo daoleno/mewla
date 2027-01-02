@@ -65,7 +65,7 @@ export interface Stage {
  * The stage's state, for the page that shows it: `active` while the page shows agents' displays. `focus` is the
  * Worker asked for (a Work card, the float's Open).
  */
-export function createStage(opts: { server: () => StoredServer | null; active: () => boolean; focus?: string; /** Shows and leaves again and again (the full view over a chat): it begins with what is known, and the page keeps the view's shape a while after. */ over?: boolean }): Stage {
+export function createStage(opts: { server: () => StoredServer | null; active: () => boolean; focus?: string; standby?: () => boolean; /** Shows and leaves again and again (the full view over a chat): it begins with what is known, and the page keeps the view's shape a while after. */ over?: boolean }): Stage {
   const displays = signal<AgentDisplay[] | null>(opts.over ? untracked(agentDisplays) : null);
   const reason = signal("");
   const issue = signal<DisplayIssue | null>(null);
@@ -151,7 +151,8 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
     const id = currentId();
     const server = opts.server();
     const front = inFront();
-    const on = opts.active();
+    const idle = opts.standby?.() === true;
+    const on = opts.active() || (idle && id === opts.focus);
     untracked(() => {
       const back = front && !wasFront;
       wasFront = front;
@@ -168,11 +169,16 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
         // screen out for a phone (12-07: a desktop showed a Mac agent's 800x500 window as a short strip between black bands).
         const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: true });
         session.set(next);
-        if (front) next.connect();
+        if (front) {
+          if (idle) next.prepare();
+          else next.connect();
+        }
         return;
       }
       const current = session();
       if (!current) return;
+      if (idle) return current.park();
+      if (front && current.idle) return current.reveal();
       if (!front) {
         typing.set(false);
         current.pause();
@@ -193,10 +199,10 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
         retriedFor = s;
         retries = 0;
       }
-      if (phase !== "lost" || s.wentLive || s.reason() !== null || retries >= UNOPENED_RETRIES || !inFront()) return;
+      if (s.idle || phase !== "lost" || s.wentLive || s.reason() !== null || retries >= UNOPENED_RETRIES || !inFront()) return;
       retries += 1;
       setTimeout(() => {
-        if (!gone && untracked(session) === s && untracked(s.phase) === "lost" && inFront()) s.connect();
+        if (!gone && !s.idle && untracked(session) === s && untracked(s.phase) === "lost" && inFront()) s.connect();
       }, UNOPENED_RETRY_MS * retries);
     });
   });

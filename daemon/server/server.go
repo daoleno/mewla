@@ -152,6 +152,7 @@ type Server struct {
 	// viewers counts the open Screen and display views (a person watching or
 	// holding a screen): an update waits for them (Viewers).
 	viewers            atomic.Int64
+	standbyDevices     sync.Map // one prepared display per paired device
 	screenLoopbackOnly bool
 	// videoReady says whether this computer can encode agents' displays as
 	// video (screencast.EncoderReady); tests replace it.
@@ -699,6 +700,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/screen/viewer", s.handleScreenViewer)
 	mux.HandleFunc("/display", s.handleDisplay)
 	mux.HandleFunc("/display/viewer", s.handleDisplayViewer)
+	mux.HandleFunc("/display/standby", s.handleDisplayStandby)
 	mux.HandleFunc("/display/picture", s.handleDisplayPicture)
 	mux.HandleFunc("/plugins/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
 		if s.connections == nil {

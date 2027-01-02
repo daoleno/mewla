@@ -3,4 +3,4 @@
 import "../../FakeDaemonApp";
 import { installViewerSockets } from "../../more/screen/testing/fakeViewerSockets";
 
-installViewerSockets((url) => /\/(display|screen)\/viewer\b/.test(url));
+installViewerSockets((url) => /\/(display|screen)\/(viewer|standby)\b/.test(url));

@@ -15,7 +15,7 @@ import { RemoteSession } from "../RemoteView";
  * after it is made, or `host.params.socketOpenMs` (a slow network, where the page says its size first).
  * With `host.params.recordViewer`, what the app tells the page is posted as `app.viewerSent` ({messages}).
  */
-const params = host.params as { rttMs?: number; viewerSilent?: boolean; socketOpenMs?: number; recordViewer?: boolean };
+const params = host.params as { rttMs?: number; viewerSilent?: boolean; socketOpenMs?: number; mockDrain?: boolean; recordViewer?: boolean };
 const open = new Set<FakeSocket>();
 
 class FakeSocket implements SocketLike {
@@ -78,14 +78,22 @@ host.on("app.socketEnd", (data) => {
 const sessions = new Set<RemoteSession>();
 const connect = RemoteSession.prototype.connect;
 const attach = RemoteSession.prototype.attach;
-RemoteSession.prototype.connect = function (this: RemoteSession) {
+RemoteSession.prototype.connect = function (this: RemoteSession, prepare?: boolean) {
   sessions.add(this);
-  connect.call(this);
+  connect.call(this, prepare);
   if (!params.viewerSilent) this.onViewer(JSON.stringify({ type: "ready" }));
 };
 if (params.recordViewer) {
   RemoteSession.prototype.attach = function (this: RemoteSession) {
-    attach.call(this, { postMessage: (data: string) => host.post("app.viewerSent", { messages: JSON.parse(data) }) } as WebViewRef);
+    let attempt = 0;
+    attach.call(this, { postMessage: (data: string) => {
+      const messages = JSON.parse(data);
+      host.post("app.viewerSent", { messages });
+      if (params.mockDrain) for (const message of messages) {
+        if (message.type === "open") attempt = message.attempt;
+        if (message.type === "park") queueMicrotask(() => this.onViewer(JSON.stringify({ type: "parked", attempt, presented: 3, through: 0 })));
+      }
+    } } as WebViewRef);
   };
 }
 host.on("app.viewer", (message) => {

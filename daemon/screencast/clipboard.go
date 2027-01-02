@@ -95,10 +95,18 @@ func (s *Session) clipboardPiece(msg []byte) {
 	case kind == clipPNG:
 		clip.PNG = whole
 	}
-	if clip.Empty() || s.cfg.Clipboard == nil {
+	dst := s.cfg.Clipboard
+	if g := s.cfg.Standby; g != nil {
+		a := g.active.Load()
+		if a == nil || a.ctx.Err() != nil {
+			return
+		}
+		dst = a.clipboard
+	}
+	if clip.Empty() || dst == nil {
 		return
 	}
-	if err := s.cfg.Clipboard.Set(clip); err != nil {
+	if err := dst.Set(clip); err != nil {
 		logger.Warn("couldn't set the clipboard for a Screen paste", "error", err.Error())
 	}
 }
@@ -131,6 +139,13 @@ func (s *Session) clipboardActs(msg []byte) {
 // copied hears this computer's clipboard change and sends it to the viewer
 // when the person just copied it.
 func (s *Session) copied(read func() (Clip, bool)) {
+	s.copiedWhile(context.Background(), read)
+}
+
+func (s *Session) copiedWhile(ctx context.Context, read func() (Clip, bool)) {
+	if ctx.Err() != nil {
+		return
+	}
 	s.inMu.Lock()
 	theirs := s.clip.wanted && !s.clip.acted.IsZero() && time.Since(s.clip.acted) <= copyWithin
 	s.inMu.Unlock()
@@ -142,7 +157,7 @@ func (s *Session) copied(read func() (Clip, bool)) {
 		return
 	}
 	for _, piece := range clipPieces(clip) {
-		if s.input.Send(piece) != nil {
+		if ctx.Err() != nil || s.input.Send(piece) != nil {
 			return
 		}
 	}

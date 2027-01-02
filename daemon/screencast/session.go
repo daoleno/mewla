@@ -41,7 +41,9 @@ import (
 
 // Config is what a session needs from its caller.
 type Config struct {
-	Source Source
+	// Standby negotiates the transport without an attached view.
+	Standby *Standby
+	Source  Source
 	// NewEncoder makes this computer's encoder (VideoToolbox on a Mac); nil
 	// uses ffmpeg.
 	NewEncoder func(kbps int) (Encoder, error)
@@ -249,6 +251,13 @@ type Session struct {
 // Start makes the peer, its video track and data channels, and sends the
 // offer through cfg.Signal. The session ends with ctx, Close, or a lost link.
 func Start(ctx context.Context, cfg Config) (*Session, error) {
+	if cfg.Standby != nil {
+		cfg.Input = cfg.Standby.deliver
+		cfg.Source = nil
+		cfg.Clipboard = nil
+		cfg.Terminal = nil
+		cfg.Scroll = nil
+	}
 	var enc Encoder
 	var err error
 	if cfg.NewEncoder != nil {
@@ -780,6 +789,9 @@ func (s *Session) reliable(data []byte) {
 
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
+	if s.cfg.Standby != nil && !s.cfg.Standby.accepts(seq) {
+		return
+	}
 	s.lastSeq = seq
 	for len(msgs) > 0 {
 		n := rfbLength(msgs)
@@ -840,6 +852,9 @@ func (s *Session) move(data []byte) {
 	seq := binary.BigEndian.Uint32(data)
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
+	if s.cfg.Standby != nil && !s.cfg.Standby.accepts(seq) {
+		return
+	}
 	if int32(seq-s.lastSeq) < 0 {
 		return
 	}
@@ -948,8 +963,7 @@ func rfbLength(msg []byte) int {
 
 // ---- pictures -------------------------------------------------------------
 
-func (s *Session) run() {
-	defer s.enc.Close()
+func (s *Session) runFrames(ctx context.Context, source Source) {
 	// The newest picture, pulled from the source as it changes; an older one
 	// not yet sent is replaced, never queued.
 	pictures := make(chan Picture, 1)
@@ -966,12 +980,17 @@ func (s *Session) run() {
 		default:
 		}
 	}
+	captureDone := make(chan struct{})
+	if s.cfg.Standby != nil {
+		defer func() { <-captureDone }()
+	}
 	go func() {
+		defer close(captureDone)
 		var after uint64
 		for {
-			p, err := s.cfg.Source.Next(s.ctx, after)
+			p, err := source.Next(ctx, after)
 			if err != nil {
-				if s.ctx.Err() == nil {
+				if ctx.Err() == nil {
 					s.cancel(err)
 				}
 				return
@@ -1054,11 +1073,22 @@ func (s *Session) run() {
 		}
 		return time.Duration(-budget / (float64(held()) * 125) * float64(time.Second))
 	}
+	defer func() {
+		if s.cfg.Standby != nil && estimator != nil {
+			select {
+			case s.bwe <- estimator:
+			default:
+			}
+		}
+	}()
 	tick := time.NewTicker(stillEvery)
 	defer tick.Stop()
 	statsTick := time.NewTicker(time.Second)
 	defer statsTick.Stop()
 	send := func(p *Picture) {
+		if ctx.Err() != nil {
+			return
+		}
 		now := time.Now()
 		s.mu.Lock()
 		// A lost picture is answered with a key frame at most once a second:
@@ -1118,6 +1148,9 @@ func (s *Session) run() {
 			s.cancel(fmt.Errorf("%w: %v", ErrEncoder, err))
 			return
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		if len(au) == 0 {
 			return // the encoder skipped it; the stream is as it was
 		}
@@ -1132,6 +1165,9 @@ func (s *Session) run() {
 		last = p
 		if err := s.track.WriteSample(media.Sample{Data: au, Duration: dur}); err != nil {
 			return
+		}
+		if p := s.cfg.Standby; p != nil {
+			p.written.Add(1)
 		}
 		if seq := tapSeq.Load(); seq != 0 && p.Seq >= seq {
 			tapSeq.Store(0)
@@ -1154,7 +1190,7 @@ func (s *Session) run() {
 	var wait <-chan time.Time
 	for {
 		select {
-		case <-s.ctx.Done():
+		case <-ctx.Done():
 			return
 		case e := <-s.bwe:
 			estimator = e

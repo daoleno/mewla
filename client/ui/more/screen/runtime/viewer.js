@@ -141,8 +141,12 @@ export function mountScreenViewer(container, post) {
   let pendingInput = 0;
   const latencies = [];
 
+  let idle = false;
+  let presented = 0;
+  let parkedThrough = null;
+  let currentAttempt = 0;
   function live() {
-    return !!video;
+    return !!video && !idle;
   }
 
   function sendPointer(x, y, mask) {
@@ -754,9 +758,12 @@ export function mountScreenViewer(container, post) {
   // Pushed video: the computer offers, this page answers through the host.
   function startVideo(attempt) {
     const ticket = opening;
-    let connected = false;
+    currentAttempt = attempt;
+    parkedThrough = null;
+    presented = 0;
     keys.terminal = false; // until this connection says otherwise
     video = createVideoPicture(doc, {
+      standby: idle,
       signal: (signal) => post({ type: "signal", signal }),
       // What the computer's offer says it can do: scroll by pixels, and whether its video carries its cursor.
       offered: (features) => {
@@ -776,11 +783,15 @@ export function mountScreenViewer(container, post) {
       // Only a presented picture can uncover the view. loadeddata can be earlier.
       frame: (metadata) => {
         if (ticket !== opening) return;
+        if (metadata?.presentedFrames) presented = metadata.presentedFrames;
+        if (idle) {
+          if (parkedThrough !== null) post({ type: "parked", attempt, presented, through: parkedThrough });
+          return;
+        }
         stats.updates++;
         drawn = true;
         onDrawn();
-        if (!connected && fbW) {
-          connected = true;
+        if (!shown && fbW) {
           shown = true;
           cover.style.display = "none";
           dropStill();
@@ -793,7 +804,7 @@ export function mountScreenViewer(container, post) {
         }
       },
       copied: (content) => {
-        if (ticket === opening) copied(content);
+        if (ticket === opening && !idle) copied(content);
       },
       terminal: (front) => {
         if (ticket === opening) keys.terminal = front;
@@ -888,10 +899,11 @@ export function mountScreenViewer(container, post) {
   }
 
   let opening = 0;
-  function open(attempt) {
+  function open(attempt, standby) {
     // A connection again: the picture there is stays until the new one shows.
     close(false, true);
     ++opening;
+    idle = !!standby;
     startVideo(attempt);
   }
 
@@ -924,7 +936,28 @@ export function mountScreenViewer(container, post) {
 
   function handle(message) {
     switch (message.type) {
-      case "open": open(message.attempt); break;
+      case "open": open(message.attempt, message.standby); break;
+      case "reveal":
+        idle = false;
+        parkedThrough = null;
+        video?.reveal();
+        break;
+      case "enableClipboard": video?.enableClipboard(); break;
+      case "park":
+        if (video && !idle) {
+          releaseKeys();
+          keysEl.blur();
+          clearTimeout(timer);
+          buttons = 0;
+          idle = true;
+          shown = false;
+          tapped = false;
+          cover.style.display = "";
+          dropStill();
+          parkedThrough = video.park();
+          post({ type: "parked", attempt: currentAttempt, presented, through: parkedThrough });
+        }
+        break;
       case "close": close(false, !!message.hold); break;
       case "text": if (live()) typeText(message.text, message.mods); break;
       case "key": if (live()) withModifiers(message.mods, () => sendKey(keysymNamed(message.key), null)); break;
