@@ -350,8 +350,26 @@ func (r *WorkRunner) RunScheduledAction(_ context.Context, item Item, run Run) (
 	// The choice is resolved before the Work file exists: one that cannot
 	// launch fails the run with its cause and leaves nothing behind.
 	executor, model, reasoning := r.actionChoice(item)
-	if _, err := r.Launcher.ScheduledCommand(executor, model, reasoning); err != nil {
+	command, err := r.Launcher.ScheduledCommand(executor, model, reasoning)
+	if err != nil {
 		return ActionResult{}, fmt.Errorf("scheduled action cannot launch (%s): %w", describeActionChoice(executor, model, reasoning), err)
+	}
+	provider := watcher.ProviderFamily(command)
+	if run.Held != nil {
+		// The old agent must not have written anything while its Session
+		// was being reclaimed. Never overwrite a changed Work file.
+		if !r.untouchedScheduledWork(item, run) {
+			return ActionResult{}, fmt.Errorf("the scheduled Work changed during a provider outage, so it was not started again")
+		}
+		if provider != run.Held.Provider && !run.Held.CanSwitch {
+			return ActionResult{}, fmt.Errorf("cannot switch providers after this refusal")
+		}
+	} else if availability, ok := r.Watcher.(providerAvailability); ok && provider != "" {
+		if outage, down := availability.ProviderOutage(provider); down && outage.CanSwitch {
+			if route, ok := r.replacementRoute(provider); ok {
+				executor, model, reasoning = route.Executor, route.Model, route.Reasoning
+			}
+		}
 	}
 	path := filepath.Join(r.Store.Root, "calendar", item.ID+"-"+run.ID+".md")
 	body := scheduledWorkBody(item, run)
@@ -385,9 +403,51 @@ func (r *WorkRunner) actionChoice(item Item) (executor, model, reasoning string)
 	}
 	executor, model, reasoning = strings.TrimSpace(executor), strings.TrimSpace(model), strings.TrimSpace(reasoning)
 	if executor == "" {
+		if model == "" && reasoning == "" {
+			return r.brainChoice()
+		}
 		executor = strings.TrimSpace(r.Brain.HostExecutorID())
 	}
 	return executor, model, reasoning
+}
+
+func (r *WorkRunner) brainChoice() (executor, model, reasoning string) {
+	executor = strings.TrimSpace(r.Brain.HostExecutorID())
+	if choices, ok := r.Brain.(interface{ HostModelAndEffort(string) (string, string) }); ok {
+		model, reasoning = choices.HostModelAndEffort(executor)
+	}
+	return executor, model, reasoning
+}
+
+// replacementRoute uses the current Brain selection, without carrying the
+// failed executor's flags across clients. Never pick a third executor or send
+// a fresh agent to the same unavailable provider through a different alias.
+func (r *WorkRunner) replacementRoute(provider string) (ActionRoute, bool) {
+	if provider == "" || r.Brain == nil || r.Launcher == nil {
+		return ActionRoute{}, false
+	}
+	executor, model, reasoning := r.brainChoice()
+	command, err := r.Launcher.ScheduledCommand(executor, model, reasoning)
+	family := watcher.ProviderFamily(command)
+	if err != nil || family == "" || family == provider {
+		return ActionRoute{}, false
+	}
+	if availability, ok := r.Watcher.(providerAvailability); ok {
+		if _, down := availability.ProviderOutage(family); down {
+			return ActionRoute{}, false
+		}
+		if outage, down := availability.ProviderOutage(provider); down && !outage.CanSwitch {
+			return ActionRoute{}, false
+		}
+	}
+	return ActionRoute{Executor: executor, Model: model, Reasoning: reasoning}, true
+}
+
+func (r *WorkRunner) untouchedScheduledWork(item Item, run Run) bool {
+	linked, err := r.readCurrentScheduledWork(item, run)
+	return err == nil && linked.Frontmatter.WorkerSession == run.WorkerSession &&
+		linked.Frontmatter.Done == nil && linked.Frontmatter.Status == "" &&
+		len(linked.Frontmatter.Extra) == 2 && linked.Body == scheduledWorkBody(item, run)
 }
 
 // CheckActionChoice refuses an item whose own executor, model or reasoning

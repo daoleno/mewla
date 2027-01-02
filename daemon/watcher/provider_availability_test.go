@@ -169,3 +169,58 @@ func TestAnAnswerAfterItsTurnSettledEndsTheOutage(t *testing.T) {
 		t.Fatal("settled Turns were read outside an outage")
 	}
 }
+
+func TestOnlyCapacityOrTransportOutagesAllowSwitchingExecutors(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		http int
+		want bool
+	}{
+		{"usage_limit_exceeded", 0, true}, {"quota_exceeded", 429, true},
+		{"rate_limit", 429, true}, {"", 503, true}, {"overloaded_error", 529, true},
+		{"response_stream_disconnected", 0, true}, {"http_connection_failed", 0, true},
+		{"", 408, true}, {"", 0, false}, {"", 403, false}, {"quota_exceeded", 403, false},
+		{"rate_limit", 401, false}, {"billing_error", 429, false}, {"invalid_grant", 503, false},
+		{"permission_error", 503, false}, {"policy_denied", 503, false}, {"", 409, false},
+	} {
+		if got := ProviderCanSwitch(ProviderActivityError{Code: tc.code, HTTPStatus: tc.http, Message: "rate limit HTTP 503"}); got != tc.want {
+			t.Errorf("switch on %q HTTP %d = %v", tc.code, tc.http, got)
+		}
+	}
+	a := &providerAvailability{}
+	base := time.Now()
+	for i, status := range []int{403, 429, 429, 200, 429, 429, 401} {
+		at := base.Add(time.Duration(i) * time.Minute)
+		o := refused(at)
+		o.Error.HTTPStatus = status
+		if status == 200 {
+			o = answered(at)
+		}
+		a.observe("claude", o, at)
+		outage, down := a.outage("claude")
+		if outage.CanSwitch != (i == 5) || down != (i == 1 || i == 2 || i >= 5) {
+			t.Fatalf("step %d HTTP %d: outage %+v down %v", i, status, outage, down)
+		}
+	}
+}
+
+func TestARefusedTurnCanHaveActedBeforeTheRefusal(t *testing.T) {
+	w := New(0)
+	worker := classifier.Worker{ID: "job", Command: "claude"}
+	at := time.Now()
+	observation := refused(at)
+	probe := &answerReplay{now: at, records: []answerRecord{{at: at, session: "job", kind: "refused"}}}
+	w.SetProviderActivityProbe(probe)
+	if w.SessionMayHaveActed(worker, observation) {
+		t.Fatal("refusal alone counted as work")
+	}
+	observation.AgentReported = true
+	if !w.SessionMayHaveActed(worker, observation) {
+		t.Fatal("replay allowed after a hook without a readable transcript")
+	}
+	observation.AgentReported = false
+	probe.records = append(probe.records, answerRecord{at: at.Add(-time.Second), session: "job", kind: "answer"})
+	if !w.SessionMayHaveActed(worker, observation) {
+		t.Fatal("a partial turn was taken for an unanswered request")
+	}
+}
