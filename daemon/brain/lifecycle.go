@@ -11,6 +11,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
+	"github.com/daoleno/mewla/daemon/trigger"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
@@ -2917,25 +2918,39 @@ func (s *Store) WorkEventsAfter(sequence uint64) ([]WorkEvent, error) {
 	return out, nil
 }
 
-// ClaimNextReviewAction claims the next review-required Work for the Host:
-// the oldest event birth (RequiredAt) with no in-flight lease and no
-// quarantine. Claiming mints a disposable lease carrying the exact capability
+// A message can join a running Host turn. Deadlines and failures go first
+// at the next free turn. Routine results and retry_due stay in birth order.
+func messageReview(reason string) bool {
+	return reason == trigger.KindMessage || reason == personMessageKind
+}
+
+func priorityReview(reason string) bool {
+	switch reason {
+	case "calendar.due", "calendar.failure", trigger.KindFailing, "turn_failed", "turn_lost", "submission_failed", "session.failed":
+		return true
+	}
+	return messageReview(reason)
+}
+
+// ClaimNextReviewAction claims the oldest eligible review within the first
+// ready class. Claiming mints a disposable lease carrying the exact capability
 // and the frozen Work revision fence. The same unresolved action is
 // re-claimable after an undelivered claim expires or explicit actor recovery,
 // never merely because a delivered handling ended.
 func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, bool, error) {
+	return s.claimNextReviewAction(hostSessionID, false)
+}
+
+func (s *Store) claimNextReviewAction(hostSessionID string, busy bool) (WorkReviewAction, bool, error) {
 	hostSessionID = strings.TrimSpace(hostSessionID)
 	if hostSessionID == "" {
 		return WorkReviewAction{}, false, fmt.Errorf("delivery host Session is required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Canonical claim: the engine owns handler leases. Oldest open event
-	// without a handler wins; fairness is a property of Work.
-	handlingID := "handling:" + uuid.NewString()
-	handlerToken := hostSessionID + ":turn:" + uuid.NewString()
 	type candidate struct {
 		id       string
+		priority bool
 		openedAt time.Time
 	}
 	candidates := []candidate{}
@@ -2946,20 +2961,28 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 		if st.Review == nil || st.Review.Handler != nil || !st.Review.DeliveryReady(now) || st.Status.Terminal() || st.ActiveAdmission() != nil {
 			return
 		}
+		if busy && !messageReview(st.Review.Reason) {
+			return
+		}
 		if heldReviewReasons[st.Review.Reason] && held() {
 			return
 		}
-		candidates = append(candidates, candidate{id: string(st.ID), openedAt: st.Review.OpenedAt})
+		candidates = append(candidates, candidate{id: string(st.ID), priority: priorityReview(st.Review.Reason), openedAt: st.Review.OpenedAt})
 	})
 	if len(candidates) == 0 {
 		return WorkReviewAction{}, false, nil
 	}
 	sort.Slice(candidates, func(left, right int) bool {
+		if candidates[left].priority != candidates[right].priority {
+			return candidates[left].priority
+		}
 		if candidates[left].openedAt.Equal(candidates[right].openedAt) {
 			return candidates[left].id < candidates[right].id
 		}
 		return candidates[left].openedAt.Before(candidates[right].openedAt)
 	})
+	handlingID := "handling:" + uuid.NewString()
+	handlerToken := hostSessionID + ":turn:" + uuid.NewString()
 	var claimed *lifecycle.State
 	for _, c := range candidates {
 		st, err := s.fsm.ClaimReview(

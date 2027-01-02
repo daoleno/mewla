@@ -1309,6 +1309,15 @@ review, claim, notification, delivery, card, and resolution identity. Claimant
 session/turn and expiry are lease metadata on the Event, not another action
 identity.
 
+The Host claims incoming messages, due calendar events and failures before
+routine results and `retry_due`, oldest first within each group. While the
+agent is running, only an incoming message can join it. A pending chat send
+from the person still goes first. Calendar's passive phone alerts keep their
+own schedule. Each Work has one open Review and each delivery has its own
+receipt. Two Codex messages can share a turn, so their admissions use the
+turn and item IDs together. An agent that queues input without naming its
+turn retains the existing queue boundary.
+
 An open Review is the durable delivery obligation. A handler atomically claims
 it by `Review.EventID`. If it disappears before confirmed delivery,
 `claim_expires_at` releases the claim only if no live admission owns its exact
@@ -1326,7 +1335,7 @@ Definitely unsent review input records `review.delivery_failed` atomically with
 release of the exact claim. The original Event stays open. Retry delays are 5
 seconds, 30 seconds, 2 minutes and 10 minutes; the fifth failure stops automatic
 delivery for that Event. Every attempt stores its cause. Backoff and exhausted
-reviews are skipped when choosing the oldest eligible review, so they cannot
+reviews are skipped when choosing the next eligible review, so they cannot
 starve later Work. This state survives restart and does not depend on watcher
 poll frequency. Successful delivery clears the failure; a new review starts with
 its own retry budget. No automatic resolution, cancellation or discard occurs.

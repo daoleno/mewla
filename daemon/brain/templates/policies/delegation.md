@@ -2,6 +2,8 @@
 
 Mewla Workers are visible execution Sessions started with mewla worker spawn; they are not provider-native or Codex-internal subagents.
 
+After a spawn or follow-up, finish independent decisions and end this turn. Mewla delivers the result in a new turn. Leave CI monitoring to the Worker. Do not keep a tool call, shell loop, sleep or status poll open for the result.
+
 ## Brief
 
 - Give one Worker one coherent concern: the outcome, cwd, context it cannot cheaply discover (findings with sources, prior decisions, the open unknown), acceptance criteria, constraints, the proof you need and the report shape. Link paths instead of pasting transcripts or this policy; skip empty sections and rules the Worker protocol already carries. playbooks/delegate-brief.md covers what proof to ask for; playbooks/size-proof.md covers how much, its budget in the brief and which review findings block.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/daoleno/mewla/daemon/lifecycle"
+	"github.com/daoleno/mewla/daemon/trigger"
 )
 
 // ErrWorkEventNotDelivered says an actionable event was recorded on its Work
@@ -99,6 +100,20 @@ func (s *Service) raiseWorkEvent(event WorkEvent, producer bool) (recorded WorkE
 		_, err = s.ReconcileHostLane()
 	}
 	return recorded, created, opened, err
+}
+
+// AdvanceTriggerMessage makes room for the next message on a standing
+// Work. Only supersede this Trigger's exact, confirmed input. Its receipt
+// stays consumed. The provider turn continues and can take the new message.
+func (s *Service) AdvanceTriggerMessage(workID, eventID string) error {
+	s.dispatchMu.Lock()
+	defer s.dispatchMu.Unlock()
+	action, live, err := s.store.LiveReviewHandling(workID)
+	if err != nil || !live || action.EventID != eventID || action.Kind != trigger.KindMessage {
+		return err
+	}
+	_, err = s.endHostHandling(workID, action.HandlingID, action.ProviderTurnID, action.DeliveryHostSessionID)
+	return err
 }
 
 // WorkEventHandled says whether Brain is done with an event RaiseWorkEvent

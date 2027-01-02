@@ -50,6 +50,7 @@ type ProviderActivityObservation struct {
 	AsleepUntil          time.Time
 	AdmissionStream      string
 	AdmissionID          string
+	AdmissionTurnID      string
 	AdmissionCursor      uint64
 	AdmissionAt          time.Time
 	InputSHA256          string

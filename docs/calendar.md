@@ -147,6 +147,18 @@ to 24 hours):
   is kept and goes with whatever Brain hears next, or on its own when the 30
   minutes end, so Brain hears late but always.
 
+For a check that only reports messages from people, use `mewla trigger create
+-messages` with a short interval such as `-every 2m`. Include a stable message
+ID in each result so two people sending the same words count separately.
+Use `mewla trigger messages -id <trigger-id>` to mark an existing inbox, or
+add `-enabled=false` to switch it back. This preserves the check and its
+history. The setting applies to future firings.
+
+Brain receives these messages ahead of routine results, even during a long
+turn. The agent controls when it reads incoming input. A second change on
+the same watch travels in a follow-up once the first delivery is confirmed.
+The check interval still determines when Mewla first notices a message.
+
 Triggers survive restarts and reboots; missed checks are not replayed.
 
 - **Failing**: 3 failed checks in a row over at least 30 minutes tell Brain

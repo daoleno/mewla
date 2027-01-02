@@ -197,3 +197,64 @@ func TestTriggerFiringEndsATypedWaitButNotAWorkersTurn(t *testing.T) {
 		t.Fatalf("the lifecycle kept the wake: %+v", st.Wake)
 	}
 }
+
+func TestBusyHostReceivesInboxAheadOfThirtyResults(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession("host", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{turnStore: store, sessions: map[string]*classifier.Worker{
+		"host": {ID: "host", Hidden: true, State: classifier.StateRunning},
+	}, providerEvidence: map[string]watcher.ProviderActivityObservation{
+		"host": {ID: "busy", Status: "running", StartedAt: time.Now().Add(-time.Minute)},
+	}}
+	service := newTestService(t, store, fw, nil)
+	raise := func(id, kind, key string) WorkEvent {
+		t.Helper()
+		if id == "" {
+			item, err := store.CreateWork(Work{Title: kind, Objective: "delivery order"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id = item.ID
+		}
+		event, opened, err := service.RaiseWorkEvent(WorkEvent{
+			WorkID: id, Kind: kind, DedupeKey: key, Actionable: true,
+		})
+		if err != nil || !opened {
+			t.Fatalf("%s opened=%v err=%v", kind, opened, err)
+		}
+		return event
+	}
+	first := raise("", "retry_due", "retry")
+	for range 29 {
+		raise("", "trigger.fired", "routine")
+	}
+	failure := raise("", "turn_failed", "failure")
+	due := raise("", "calendar.due", "due")
+	if len(fw.sentCalls) != 0 {
+		t.Fatal("a background result interrupted the Host")
+	}
+	inbox := raise("", "trigger.message", "message-1")
+	requireReviewDelivered(t, store, inbox.WorkID)
+	if err := service.AdvanceTriggerMessage(inbox.WorkID, "other"); err != nil || handlingEnded(t, store, inbox.WorkID) {
+		t.Fatalf("a different firing ended the handling: %v", err)
+	}
+	if err := service.AdvanceTriggerMessage(inbox.WorkID, inbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	second := raise(inbox.WorkID, "trigger.message", "message-2")
+	requireReviewDelivered(t, store, inbox.WorkID)
+	if len(fw.sentCalls) != 2 || !strings.Contains(fw.sentCalls[0].text, inbox.ID) || !strings.Contains(fw.sentCalls[1].text, second.ID) {
+		t.Fatalf("unexpected Host inputs: %+v", fw.sentCalls)
+	}
+	delete(fw.providerEvidence, "host")
+	for _, next := range []WorkEvent{failure, due, first} {
+		if sent, err := service.ReconcileHostLane(); err != nil || !sent || !strings.Contains(fw.sentCalls[len(fw.sentCalls)-1].text, next.ID) {
+			t.Fatalf("expected %s after the Host became free, sent=%v err=%v", next.Kind, sent, err)
+		}
+	}
+}

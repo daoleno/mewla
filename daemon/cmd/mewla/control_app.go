@@ -441,7 +441,7 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		defer cancel()
 		capability := a.screen.Capability(ctx)
 		return control.Response{OK: true, ScreenCapability: &capability}
-	case "trigger_list", "trigger_get", "trigger_create", "trigger_pause", "trigger_resume", "trigger_check", "trigger_delete":
+	case "trigger_list", "trigger_get", "trigger_create", "trigger_messages", "trigger_pause", "trigger_resume", "trigger_check", "trigger_delete":
 		return a.handleTrigger(req)
 	case "calendar_list":
 		if a == nil || a.calendarStore == nil {

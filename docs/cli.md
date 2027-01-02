@@ -100,7 +100,7 @@ its Workers call.
 | Command | What it does |
 | --- | --- |
 | `mewla calendar list / get / create / update / cancel / run / snooze / done` | Calendar items |
-| `mewla trigger list / get / create / check / pause / resume / delete` | Triggers |
+| `mewla trigger list / get / create / messages / check / pause / resume / delete` | Triggers |
 | `mewla watch status / projects / signals / problems` | What Watch collects |
 | `mewla watch enable / disable` | Judgment on or off; costs tokens |
 | `mewla watch problem label <id> real / not / later [--note "why"]` | Tell Watch whether a problem was real |

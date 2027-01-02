@@ -33,6 +33,10 @@ func (s brainTriggerSink) Append(event trigger.Event) (trigger.Recorded, error) 
 	return trigger.Recorded{ID: recorded.ID, Actionable: opened}, nil
 }
 
+func (s brainTriggerSink) AdvanceMessage(workID, eventID string) error {
+	return s.service.AdvanceTriggerMessage(workID, eventID)
+}
+
 func (s brainTriggerSink) EventHandled(workID, eventID string) (bool, bool, error) {
 	return s.service.WorkEventHandled(workID, eventID)
 }
@@ -109,6 +113,16 @@ func (a *controlApp) handleTrigger(req control.Request) control.Response {
 		}
 		return respond(item, nil, fmt.Sprintf("Watching %q every %s: %s. When it prints something new, Brain gets it on Work %s.",
 			item.Title, trigger.Words(item.Interval()), item.Check, item.WorkID))
+	case "trigger_messages":
+		if req.Trigger == nil {
+			return control.ErrorResponse("invalid_trigger", "A message setting is required.")
+		}
+		item, err := engine.Store().Update(id, func(t *trigger.Trigger) (bool, bool, error) {
+			changed := t.Messages != req.Trigger.Messages
+			t.Messages = req.Trigger.Messages
+			return changed, changed, nil
+		})
+		return respond(item, err, "")
 	case "trigger_pause":
 		item, err := engine.Pause(id)
 		return respond(item, err, "Paused. It checks again after resume.")
@@ -184,11 +198,11 @@ func (a *controlApp) createTrigger(item trigger.Trigger) (trigger.Trigger, error
 	}
 	created, err := a.brainStore.CreateWork(brain.Work{
 		Title:            "Trigger: " + item.Title,
-		Objective:        fmt.Sprintf("Standing Trigger %q: every %s Mewla runs `%s` and appends a trigger.fired event here when its output changes (payload_ref is the output). When it fires: %s", item.Title, trigger.Words(item.Interval()), item.Check, item.Instruction),
+		Objective:        fmt.Sprintf("Standing Trigger %q: every %s Mewla runs `%s` and posts the result here when its output changes (payload_ref is the output). When it fires: %s", item.Title, trigger.Words(item.Interval()), item.Check, item.Instruction),
 		SourceThreadID:   item.SourceThreadID,
 		CompletionPolicy: brain.CompletionBounded,
-		NextAction:       "On a trigger.fired event: " + item.Instruction,
-		WaitFor:          "trigger.fired / trigger.failing events",
+		NextAction:       "When the Trigger fires: " + item.Instruction,
+		WaitFor:          "Trigger events",
 	})
 	if err != nil {
 		return trigger.Trigger{}, err
@@ -219,13 +233,13 @@ func (a *controlApp) closeTriggerWork(workID, reason string) error {
 
 func runTriggerCommand(args []string, stderr io.Writer) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
-		fmt.Fprintln(stderr, "Usage: mewla trigger <list|get|create|pause|resume|check|delete> [flags]")
+		fmt.Fprintln(stderr, "Usage: mewla trigger <list|get|create|messages|pause|resume|check|delete> [flags]")
 		return flag.ErrHelp
 	}
 	switch args[0] {
 	case "list":
 		return runCalendarSimple("trigger_list", args[1:], stderr)
-	case "get", "pause", "resume", "check", "delete":
+	case "get", "messages", "pause", "resume", "check", "delete":
 		return runTriggerID("trigger_"+args[0], args[1:], stderr)
 	case "create":
 		return runTriggerCreate(args[1:], stderr)
@@ -242,6 +256,10 @@ func runTriggerID(requestType string, args []string, stderr io.Writer) error {
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
 	fs.StringVar(&req.ID, "id", "", "Trigger id")
+	if requestType == "trigger_messages" {
+		req.Trigger = &trigger.Trigger{}
+		fs.BoolVar(&req.Trigger.Messages, "enabled", true, "prioritize messages from people (-enabled=false for routine checks)")
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -264,6 +282,7 @@ func runTriggerCreate(args []string, stderr io.Writer) error {
 	var timeout time.Duration
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
+	fs.BoolVar(&item.Messages, "messages", false, "this check reports incoming messages from people")
 	fs.StringVar(&item.Title, "title", "", "what it watches, one line")
 	fs.StringVar(&item.Check, "check", "", "check command: silent when nothing happened, prints the evidence when something did")
 	fs.StringVar(&item.Cwd, "cwd", "", "absolute directory the check runs in (default: home)")

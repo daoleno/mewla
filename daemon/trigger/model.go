@@ -72,6 +72,7 @@ const (
 // Event kinds a Trigger appends to its Work.
 const (
 	KindFired     = "trigger.fired"
+	KindMessage   = "trigger.message"
 	KindFailing   = "trigger.failing"
 	KindRecovered = "trigger.recovered"
 	KindNoisy     = "trigger.noisy"
@@ -91,6 +92,8 @@ type Trigger struct {
 	Cwd             string `json:"cwd,omitempty"`
 	IntervalSeconds int    `json:"interval_seconds"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
+	// Messages marks a check dedicated to incoming messages from people.
+	Messages bool `json:"messages,omitempty"`
 	// Instruction is what Brain does when the Trigger fires.
 	Instruction    string `json:"instruction,omitempty"`
 	SourceThreadID string `json:"source_thread_id,omitempty"`

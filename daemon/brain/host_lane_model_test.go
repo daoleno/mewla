@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -49,10 +50,11 @@ type hostLaneState struct {
 	// provider mutation (user steering in flight).
 	PendingUserAdmission bool
 	// PendingWork is at least one fair pending Work Event head.
-	PendingWork bool
+	PendingWork     bool
+	IncomingMessage bool
 	// AmbientProviderActivityLive is a provider-native Activity (for example a
 	// user turn that crossed daemon restart) without a current non-immutable
-	// canonical Turn. It is a conservative stop fence only.
+	// canonical Turn. Only an incoming message may join it.
 	AmbientProviderActivityLive bool
 }
 
@@ -72,7 +74,7 @@ type hostLaneResult struct {
 //
 //  1. reconcile the existing delivery receipt
 //  2. reconcile exact foreground terminal evidence
-//  3. current provider execution or pending user admission: defer
+//  3. pending user input defers everything, provider execution defers ordinary work
 //  4. delivered history never owns execution
 //  5. claim one fair pending Work key at the serialization boundary
 //  6. submit once; mark delivered only from the accepted receipt
@@ -89,7 +91,7 @@ func reconcileHostLaneModel(s hostLaneState) hostLaneResult {
 	if s.ForegroundTurn {
 		out.ClosedForegroundTurn = s.ForegroundTerminalEvidence
 	}
-	if s.AmbientProviderActivityLive || s.ForegroundTurn && !s.ForegroundTerminalEvidence {
+	if !s.IncomingMessage && (s.AmbientProviderActivityLive || s.ForegroundTurn && !s.ForegroundTerminalEvidence) {
 		out.Stop = true
 		return out
 	}
@@ -223,6 +225,7 @@ func TestHostLaneReducerFrozenOrder(t *testing.T) {
 	}{
 		{hostLaneState{DeliveredAwaitingDisposition: true, PendingUserAdmission: true, ForegroundTurn: true, PendingWork: true}},
 		{hostLaneState{PendingUserAdmission: true, ForegroundTurn: true, PendingWork: true}},
+		{hostLaneState{PendingUserAdmission: true, ForegroundTurn: true, PendingWork: true, IncomingMessage: true}},
 	} {
 		result := reconcileHostLaneModel(row.state)
 		if !result.Stop || result.ClaimedEvent || result.SubmittedEvent {
@@ -316,7 +319,23 @@ func TestHostLaneReducerModelBindsProduction(t *testing.T) {
 			},
 		},
 		{
-			name:  "current provider Activity defers internal delivery",
+			name:  "a running provider takes an inbox message",
+			state: hostLaneState{AmbientProviderActivityLive: true, PendingWork: true, IncomingMessage: true},
+			setup: func(t *testing.T, store *Store, fw *fakeWatcher, service *Service) {
+				fw.providerEvidence[hostID] = watcher.ProviderActivityObservation{
+					ID: "ambient-provider-activity", Status: "running", StartedAt: time.Now().Add(-time.Minute),
+				}
+				item, err := store.CreateWork(Work{Title: "Inbox", Objective: "messages"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.FSM().OpenReview(lifecycle.WorkID(item.ID), "trigger.message", "inbox"); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name:  "current provider Activity defers ordinary delivery",
 			state: hostLaneState{AmbientProviderActivityLive: true, PendingWork: true},
 			setup: func(t *testing.T, store *Store, fw *fakeWatcher, service *Service) {
 				fw.providerEvidence[hostID] = watcher.ProviderActivityObservation{
