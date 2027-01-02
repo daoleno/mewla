@@ -231,7 +231,7 @@ func (s *Server) liveInputOf(snapshot brain.Snapshot, hostID string, host *class
 				approvals = append(approvals, approval)
 			}
 		}
-		if s.asksPerson(worker, len(approvals)) {
+		if s.asksPerson(worker, len(approvals)) && (worker.State != classifier.StateFailed || len(approvals) > 0 || worker.Prompt != nil) {
 			session.AskSince = worker.UpdatedAt
 			session.Requests = len(approvals)
 			switch {

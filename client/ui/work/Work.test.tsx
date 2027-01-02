@@ -627,7 +627,7 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-back", action: "close" });
   }, 20_000);
 
-  test("a closed Work reads from its outcomes: Closed when one is unmet, not done first, each proof at its right (owner 12-09, V3)", async () => {
+  test("a closed Work reads from its outcomes: Closed when one is unmet, in checklist order, each proof at its right (owner 12-09, V3)", async () => {
     const at = now();
     const pr = { key: "https://github.com/o/pay/pull/101", kind: "pull_request", url: "https://github.com/o/pay/pull/101", name: "#101", repo: "o/pay", number: 101, state: "merged", at };
     const doc = { key: "/home/me/worklog/RESULT.md", kind: "document", path: "/home/me/worklog/RESULT.md", name: "RESULT.md", at };
@@ -646,9 +646,9 @@ describe("Brain's Work", () => {
     await app.waitFor("id:work-outcomes");
     expect(app.texts()).toContain("Closed");
     expect(app.count("id:work-sentence")).toBe(0);
-    expect(app.texts().filter((t) => t === "Done")).toHaveLength(1);
+    expect(app.texts("id:work-steps")).toContain("2/3");
     const texts = app.texts();
-    expect(texts.indexOf("S8 相关用例在 main 上转为通过")).toBeLessThan(texts.indexOf("每条付款链的全链路证明通过"));
+    expect(texts.indexOf("S8 相关用例在 main 上转为通过")).toBeGreaterThan(texts.indexOf("每条付款链的全链路证明通过"));
     expect(app.count("id:work-outcome")).toBe(1);
     expect(app.count("id:work-outcome-done")).toBe(2);
     // Each outcome's proof at its right; under the checklist (round 3): the latest report, and the one file no
@@ -903,6 +903,7 @@ describe("Ask Brain (owner 12-09: the Work page has no composer)", () => {
   /** Work detail from the tray's row, pushed over home, which stays as it was under it. */
   async function askFromTray(app: Awaited<ReturnType<typeof workApp>>) {
     await app.press("id:state-control");
+    await app.press("id:tray-waiting-toggle");
     await app.waitFor("text:fix sync");
     await app.press("text:fix sync");
     await app.waitFor("id:work-detail");

@@ -10,6 +10,7 @@ import { color, type ColorName } from "./colors";
 const TONE = { moving: "meter", back: "warning", last: "ok" } as const satisfies Record<string, ColorName>;
 
 function toneOf(mark: ProgressMark): ColorName {
+  if (mark.kind === "steps") return "ink";
   return mark.kind === "last" ? TONE.last : TONE[mark.tone];
 }
 
@@ -33,7 +34,7 @@ export function ProgressHalo(props: { mark: () => ProgressMark; size?: number; t
           cx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
           cx.stroke();
           // The last stretch closes the ring but for a small gap at its head: never a full "100".
-          const sweep = mark.kind === "last" ? Math.PI * 2 - (stroke * 1.6) / r : (Math.PI * 2 * mark.percent) / 100;
+          const sweep = mark.kind === "steps" ? Math.PI * 2 * mark.done / mark.total : mark.kind === "last" ? Math.PI * 2 - (stroke * 1.6) / r : (Math.PI * 2 * mark.percent) / 100;
           if (sweep <= 0) return;
           cx.strokeStyle = color(toneOf(mark));
           cx.lineCap = "round";

@@ -80,7 +80,7 @@ describe("the Mac fixture", () => {
     await app.waitFor("id:tray-needs >> text:Needs you", { timeout: 10_000 });
     expect(app.shows("id:tray-needs >> text:3")).toBe(true);
     expect(app.texts()).toContain("workbench");
-    expect(app.texts().join("\n")).toContain("Cache layer for the catalogue API");
+    expect(app.shows("id:left-pane >> text:Cache layer for the catalogue API")).toBe(false);
     expect(app.shows("id:composer")).toBe(true);
     // The pane (owner 12-16, option 1): In progress lists every row, never "N more"; what is stuck and a long
     // Waiting are rows that open in place, Done too (owner 12-24); no All Sessions row (the dock has it); Today under them.
@@ -88,7 +88,7 @@ describe("the Mac fixture", () => {
     expect(app.shows("id:tray-done")).toBe(true);
     expect(app.shows("id:tray-all-sessions")).toBe(false);
     expect(app.shows("id:pane-brain")).toBe(false);
-    expect(app.shows("id:tray-today")).toBe(true);
+    expect(app.shows("id:tray-today-link")).toBe(true);
     for (const place of ["brain", "all", "calendar", "screen", "settings"]) expect(app.shows(`id:mac-dock >> id:mac-place-${place}`)).toBe(true);
     expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
     // The page shown is plain to see in the dock (owner 12-17: in light its well could not be seen): its well is at least
@@ -110,7 +110,8 @@ describe("the Mac fixture", () => {
   test("the Calendar scene's pane: Today is one time-first list, its running item too, ending with the ring", async () => {
     const base = phoneHost({});
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host: { ...base, params: { ...(base.params ?? {}), devScript: { calendarScene: "busy" } } } });
-    await app.waitFor("id:tray-today", { timeout: 15_000 });
+    await app.waitFor("id:tray-today-link", { timeout: 15_000 });
+    await app.press("id:tray-today-link");
     await app.waitFor("id:tray-today >> label:Running", { timeout: 10_000 });
     expect(app.count("id:tray-today >> id:row-title")).toBe(0);
     expect(app.count("id:tray-today >> id:tray-today-time")).toBe(app.count("id:tray-today >> id:tray-row"));
@@ -122,8 +123,8 @@ describe("the Mac fixture", () => {
     await app.waitFor("id:left-pane", { timeout: 15_000 });
     await app.waitFor("id:composer", { timeout: 10_000 });
     expect(app.shows("id:beside-pane")).toBe(false);
-    await app.waitFor("id:left-pane >> text:Cache layer for the catalogue API", { timeout: 10_000 });
-    await app.press("id:left-pane >> text:Cache layer for the catalogue API");
+    await app.waitFor("id:tray-progress", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/cache" });
     // Beside the thread: the composer stays, the Session's page stands at the right.
     await app.waitFor("id:beside-pane >> id:session-title", { timeout: 5_000 });
     // Two composers now: Brain's, still in the middle, and the Session's in the inspector (the thread keeps its 480).
@@ -201,8 +202,8 @@ describe("the Mac fixture", () => {
 
   test("the strip (CHROME-SPEC 12-17): one 52 bar, its controls on the grid and the middle line, each title over its content, at 1280 and 1024 and with either pane hidden", async () => {
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW }, modules: TITLE_BAR });
-    await app.waitFor("id:left-pane >> text:Cache layer for the catalogue API", { timeout: 15_000 });
-    await app.press("id:left-pane >> text:Cache layer for the catalogue API");
+    await app.waitFor("id:tray-progress", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/cache" });
     await app.waitFor("id:beside-pane >> id:session-title", { timeout: 5_000 });
     const content = () => app.layout("id:mac-thread-column")!.x + 24;
     // Three columns: the sidebar's strip holds the lights, the toggle and the mark; "Brain" stands on the thread's cards.

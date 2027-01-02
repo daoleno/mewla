@@ -32,7 +32,7 @@ test("one goal, many agents, and the pages around it", async () => {
   const app = await brain("./GoalApp.tsx", "Monday's sales meeting");
   await shoot(app, "goal");
   await app.host.send("links.open", { url: "mewla://sessions" });
-  await app.waitFor("text:German translation", { timeout: 20_000 });
+  await app.waitFor("id:tray-progress >> text:Monday's sales meeting", { timeout: 20_000 });
   await shoot(app, "work");
   await app.host.send("links.open", { url: "mewla://brain" });
   await app.waitFor("id:home-cat", { timeout: 20_000 });

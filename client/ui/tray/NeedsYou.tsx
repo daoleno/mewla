@@ -5,7 +5,7 @@ import { asksQuestion, workName } from "../../core/work/surface";
 import type { BrainCurrentWork } from "../../core/work/types";
 import { answerAsk, dismissAsk } from "../../core/timeline/asks";
 import type { SealedRequest } from "../../core/timeline/requestCards";
-import { requestNamed, type TrayRequest, type TrayTile } from "../../core/tray/model";
+import { needCount, requestNamed, type TrayRequest, type TrayTile } from "../../core/tray/model";
 import { stillAsked, stillLeaving, withHeld, type LeavingRequest } from "../../core/tray/leaving";
 import { requestPaneKey } from "../../core/tray/pane";
 import { AskLine, askQuestion, QuestionBody, QuestionSource, type Question } from "../chat/AskCard";
@@ -41,6 +41,15 @@ const WANTED_MS = 3000;
 export function answersInRow(request: TrayRequest): boolean {
   if (request.opens) return false;
   return Boolean(request.askId || request.kind === "work" || cardOfRequest(request));
+}
+
+// Only plain questions whose complete text fits on the page. A command,
+// approval, sign-in, plan or permission always keeps its own confirmation UI.
+function quickChoices(request: TrayRequest): boolean {
+  const item = request.askId ? asks().find((a) => a.id === request.askId && a.state === "open" && !a.todo && !a.connect)
+    : request.kind === "work" ? workOf(request.workId) : undefined;
+  return Boolean(item?.question && item.question.length <= 100 && !item.question.includes("\n")
+    && item.choices?.length === 2 && item.choices[0] !== item.choices[1] && item.choices.every((choice) => choice.trim() && choice.length <= 24));
 }
 
 const workOf = (id: string | undefined) => (brain()?.current_work as BrainCurrentWork[] | undefined)?.find((work) => work.work_id === id);
@@ -131,6 +140,7 @@ export function NeedsYou(props: {
     server = current()?.id;
     untracked(() => {
       openKey.set("");
+      answering.set("");
       leaving.set([]);
       opened = undefined;
     });
@@ -203,14 +213,20 @@ export function NeedsYou(props: {
       {(request, index) => {
         const gone = () => leaving().find((item) => item.request.key === request().key);
         const isOpen = () => openKey() === request().key;
+        const quick = () => !isOpen() && !mac && quickChoices(request());
         const last = () => index() === rows().length - 1;
         const key = untracked(request).key;
         cleanup(() => places.delete(key));
         return (<View ref={(ref) => (ref ? places.set(key, ref) : places.delete(key))}>
-          <If when={gone()} else={<If when={isOpen()} else={<RequestRow request={request} selected={props.selected(requestPaneKey(request()) ?? "")} last={last()} busy={props.busy() === request().key}
+          <If when={gone()} else={<If when={isOpen() || quick()} else={<RequestRow request={request} selected={props.selected(requestPaneKey(request()) ?? "")} last={last()} busy={props.busy() === request().key}
               onApprove={() => void approve(untracked(request))} onOpen={() => press(untracked(request))} />}>
-              <OpenRow last={last}><OpenRequest request={request} links={props.links} open={props.open} say={props.say} onClose={() => press(untracked(request))} sending={(run) => sending(key, run)}
-                onLeave={(mark, answer) => leave(untracked(request), mark, answer)} onShowAsk={props.onShowAsk} onShowCard={props.onShowCard} /></OpenRow>
+              <Each of={[quick() ? "quick" : "open"]} key={(kind) => kind}>{(kind) => {
+                const compact = untracked(kind) === "quick";
+                const content = <OpenRequest request={request} links={props.links} open={props.open} say={props.say} onClose={() => press(untracked(request))} sending={(run) => sending(key, run)}
+                  quick={compact} onLeave={(mark, answer) => leave(untracked(request), mark, answer)} onShowAsk={props.onShowAsk} onShowCard={props.onShowCard} />;
+                if (compact) return <View>{content}<If when={!last()}><RowHair left={() => 16} /></If></View>;
+                return <OpenRow last={last}>{content}</OpenRow>;
+              }}</Each>
             </If>}>
             {(item) => <View testID="tray-answered" class={mac ? "px-2 py-1" : "min-h-[56px] justify-center px-4 py-2"}>
               <AskLine line={() => ({ mark: item().mark, question: request().question ?? request().title, answer: item().answer })} />
@@ -223,7 +239,7 @@ export function NeedsYou(props: {
   );
   return (
     <If when={rows().length}><View testID="tray-needs">
-        {props.label(waiting().length)}
+        {props.label(needCount(waiting()))}
         {body()}
       </View></If>
   );
@@ -281,7 +297,7 @@ function CloseRow(props: { onPress: () => void }) {
 
 /** What the opened row holds: Brain's ask and a Work's question as the ask's card in Chat, the others as their request card. */
 function OpenRequest(props: {
-  request: () => TrayRequest; links: TextLinks; open: TrayOpeners; say: (text: string) => void; onClose: () => void;
+  quick?: boolean; request: () => TrayRequest; links: TextLinks; open: TrayOpeners; say: (text: string) => void; onClose: () => void;
   /** An answer on its way: the row waits for its own reply. */
   sending: (run: Promise<void>) => Promise<void>;
   onLeave: (mark: LeavingRequest["mark"], answer: string) => void; onShowAsk: (askId: string) => void; onShowCard: (key: string) => void;
@@ -289,6 +305,7 @@ function OpenRequest(props: {
   const S = requestCardSize();
   // Kept per key by its row: what kind it is does not change under it.
   const first = untracked(props.request);
+  const quick = props.quick ? { source: () => props.request().source, expand: props.onClose } : undefined;
   const said = (answer: string) => props.onLeave(answer ? "done" : "passed", answer || "Not needed");
   const close = () => <CloseRow onPress={props.onClose} />;
   if (first.askId) {
@@ -299,8 +316,8 @@ function OpenRequest(props: {
     };
     const workId = () => asks().find((item) => item.id === first.askId)?.work_id;
     return (
-      <View class={S.inRow}>
-        <QuestionBody question={question} links={props.links} answer={(transport, id, text) => props.sending(answerAsk(transport, id, text))} dismiss={(transport, id) => props.sending(dismissAsk(transport, id))} onSaid={said} onShow={() => props.onShowAsk(first.askId!)}
+      <View class={quick ? "" : S.inRow}>
+        <QuestionBody quick={quick} question={question} links={props.links} answer={(transport, id, text) => props.sending(answerAsk(transport, id, text))} dismiss={(transport, id) => props.sending(dismissAsk(transport, id))} onSaid={said} onShow={() => props.onShowAsk(first.askId!)}
           head={() => <RowHead source={() => props.request().source} onOpen={workOf(workId()) ? () => props.open.work(untracked(workId)!) : undefined} end={close} />} />
       </View>
     );
@@ -313,8 +330,8 @@ function OpenRequest(props: {
     };
     const worker = () => workOf(first.workId)?.attempt_session_id;
     return (
-      <View class={S.inRow}>
-        <QuestionBody question={question} links={props.links} onSaid={said}
+      <View class={quick ? "" : S.inRow}>
+        <QuestionBody quick={quick} question={question} links={props.links} onSaid={said}
           answer={(transport, _id, text) => props.sending(workAction(transport, first.workId!, "reply", { text }).then((result) => {
             if (result.admission === "uncertain") props.say("Sent, but Brain may not have it. Check the chat before you send it again.");
           }))}

@@ -55,19 +55,17 @@ One projection, `live.State`, from the Brain snapshot:
   words only until the judge has written them.
 - `running` and `waiting` are the In progress and Waiting counts of the Work
   page, from the same list (`brain.NewWorkList`, `brain/work_list.go`): a Work
-  with several Workers is one row, and a Session the person started counts too.
+  with several Workers counts once. A Session on its own contributes only requests.
   `needs_count` is the open-request count other computers show ("1 needs you"):
-  Work questions, a Session's approvals or prompt (a delegated Worker's own
-  report is Brain's, not the person's) and Brain's own prompt.
+  Work questions, a Session’s approvals or prompt and Brain’s own prompt. Requests linked to the same thing count once.
 
 - `kind` is `idle`, `running` or `needs_you`. A question outranks running work.
-- **Running** is every visible, delegated Worker the watcher classifies as
-  running. One Worker shows its Work's title and phase; several collapse to
+- **Running** uses the executing Worker for each active thing on the Work page. One Worker shows its Work's title and phase; several collapse to
   "N workers". `started_at` is the earliest start (the elapsed clock).
 - **Needs you** comes from a Work's own question (structured, with choices) or,
   failing that, the Brain chat chips. `question` is
   `{"id", "kind": "work"|"chat", "work_id", "text", "choices"}`, at most three
-  choices, shortened for a notification. `needs_count` counts every open ask.
+  choices, shortened for a notification. A thing with several open requests contributes one to `needs_count`.
 - `run_key` names the run: a new Worker starting, or a new question, is a new
   key. The phone uses it for "dismissed stays away until a new Work starts".
 - The payload stays well under 2 KB.

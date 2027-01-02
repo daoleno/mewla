@@ -1,4 +1,4 @@
-import { Text, untracked, View, type Signal } from "nsh";
+import { Text, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
 import type { JudgedOutcome } from "../../core/work/judgedProgress";
 import { outcomeProofs, outcomeSections } from "../../core/work/outcomes";
@@ -8,19 +8,21 @@ import { Icon } from "../kit/Icon";
 import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { deliverablePicture, FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
 
-/**
- * An outcome's mark (owner 12-16, one family with the Mac's icons): a faint ring not started, a short arc turning slowly
- * inside the ring under way (P2 of the icon sheet; the half-filled disc read as a theme switch), a ring with its tick done. A tick that
- * comes true while the page is open draws itself in; one that was already there does not.
- */
-function Mark(props: { state: JudgedOutcome["state"] }) {
-  const was = untracked(() => props.state);
+/** The line connects real outcomes in the order Brain supplied them. */
+function Mark(props: { state: JudgedOutcome["state"]; first: boolean; last: boolean }) {
+  const done = props.state === "done";
   return (
-    <View testID={`outcome-mark-${props.state}`} class="h-6 w-5 items-center justify-center">
-      <If when={props.state === "done"} else={
-        <If when={props.state === "doing"} else={<Icon name="circle" size={16} tone="faint" />}><View class="size-4"><Icon name="circle" size={16} tone="faint" /><View class="absolute inset-0"><Icon name="inner-arc" size={16} tone="ink" motion="spin-slow" /></View></View></If>}>
-        <Icon name="check-circle" size={16} tone="soft" motion={was === "done" ? undefined : "draw"} />
-      </If>
+    <View testID={`outcome-mark-${props.state}`} class="w-6 items-center self-stretch justify-center" accessible
+      accessibilityLabel={done ? "Completed" : props.state === "doing" ? "In progress" : "Pending"}>
+      <View class={`w-[2px] flex-1 ${props.first ? "" : props.state === "todo" ? "bg-border" : "bg-foreground"}`} />
+      <View class="my-1">
+        <If when={done} else={<If when={props.state === "doing"} else={<Icon name="circle" size={21} tone="faint" />}>
+          <View class="size-5 items-center justify-center rounded-full border-2 border-foreground"><View class="size-2 rounded-full bg-foreground" /></View>
+        </If>}>
+          <View class="size-5 items-center justify-center rounded-full bg-foreground"><Icon name="check" size={16} tone="canvas" /></View>
+        </If>
+      </View>
+      <View class={`w-[2px] flex-1 ${props.last ? "" : done ? "bg-foreground" : "bg-border"}`} />
     </View>
   );
 }
@@ -45,14 +47,14 @@ function Proof(props: { d: WorkDeliverable; load: PictureLoader; open: Deliverab
   );
 }
 
-function OutcomeRow(props: { outcome: JudgedOutcome; deliverables: () => WorkDeliverable[]; load: PictureLoader; open: DeliverableOpen; links: TextLinks }) {
+function OutcomeRow(props: { outcome: JudgedOutcome; first: boolean; last: boolean; deliverables: () => WorkDeliverable[]; load: PictureLoader; open: DeliverableOpen; links: TextLinks }) {
   const proofs = () => outcomeProofs(props.outcome, props.deliverables());
   const done = props.outcome.state === "done";
   return (
-    <View testID={done ? "work-outcome-done" : "work-outcome"} class="flex-row items-start gap-3 px-1 py-2.5">
-      <Mark state={props.outcome.state} />
-      <View selectable class="min-w-0 flex-1">
-        <LinkedText text={props.outcome.text} links={props.links} class={`text-body ${done ? "text-muted-foreground" : ""}`} />
+    <View testID={done ? "work-outcome-done" : "work-outcome"} class="min-h-[62px] flex-row items-center gap-3 px-3.5">
+      <Mark state={props.outcome.state} first={props.first} last={props.last} />
+      <View selectable class="min-w-0 flex-1 py-3">
+        <LinkedText text={props.outcome.text} links={props.links} class={`text-body ${props.outcome.state === "doing" ? "font-semibold" : "text-muted-foreground"}`} />
       </View>
       <If when={proofs().length}><View testID="work-proofs" class="max-w-[45%] flex-row flex-wrap justify-end gap-1.5 pt-px">
           {proofs().map((d) => <Proof d={d} load={props.load} open={props.open} />)}
@@ -61,37 +63,23 @@ function OutcomeRow(props: { outcome: JudgedOutcome; deliverables: () => WorkDel
   );
 }
 
-function SectionLabel(props: { text: string }) {
-  return <Text class="mx-1 mb-1 mt-7 text-caption font-semibold text-muted-foreground">{props.text}</Text>;
-}
-
-/**
- * What the Work is for, as the judge keeps it: what is not done first, then what is done, which folds behind one
- * "Done N" row when it is many and something is still open. Each outcome's proofs at its right. `doneOpen` is the
- * page's, so a snapshot that draws the list again keeps it open.
- */
+/** A long completed stretch can still be folded without hiding its evidence. */
 export function OutcomeList(props: { outcomes: () => JudgedOutcome[]; deliverables: () => WorkDeliverable[]; doneOpen: Signal<boolean>; load: PictureLoader; open: DeliverableOpen; links: TextLinks }) {
   const sections = () => outcomeSections(props.outcomes());
-  const row = (outcome: JudgedOutcome) => <OutcomeRow outcome={outcome} deliverables={props.deliverables} load={props.load} open={props.open} links={props.links} />;
+  const visible = () => sections().fold && !props.doneOpen() ? props.outcomes().filter((row) => row.state !== "done") : props.outcomes();
   return (
-    <View testID="work-outcomes">
-      <If when={sections().open.length}>
-        <SectionLabel text="Not done" />
-        {sections().open.map(row)}
-      </If>
-      <If when={sections().done.length}>
-        <If when={sections().fold} else={<SectionLabel text="Done" />}>
-          <Button testID="work-done-fold" accessibilityLabel={props.doneOpen() ? "Hide what is done" : `Show what is done, ${sections().done.length}`} onPress={() => props.doneOpen.set(!props.doneOpen())}
-            class="mt-2 min-h-[44px] flex-row items-center justify-between px-1 active:opacity-60">
-            <Text class="text-body">Done</Text>
-            <View class="flex-row items-center gap-1">
-              <Text class="text-body text-muted-foreground">{`${sections().done.length}`}</Text>
-              <Icon name={props.doneOpen() ? "chevron-up" : "chevron-down"} size={14} tone="soft" />
-            </View>
+    <If when={props.outcomes().length}>
+      <View testID="work-outcomes" class="mt-5 overflow-hidden rounded-(--radius-group) bg-card">
+        {visible().map((outcome, index, list) => <OutcomeRow outcome={outcome} first={index === 0} last={index === list.length - 1}
+          deliverables={props.deliverables} load={props.load} open={props.open} links={props.links} />)}
+        <If when={sections().fold}>
+          <Button testID="work-done-fold" accessibilityLabel={props.doneOpen() ? "Hide completed steps" : `Show completed steps, ${sections().done.length}`} accessibilityState={{ expanded: props.doneOpen() }} onPress={() => props.doneOpen.set(!props.doneOpen())}
+            class="min-h-[48px] flex-row items-center justify-between border-t border-border px-4 active:opacity-60">
+            <Text class="text-body">{`Done · ${sections().done.length}`}</Text>
+            <Icon name={props.doneOpen() ? "chevron-up" : "chevron-down"} size={16} tone="soft" />
           </Button>
         </If>
-        <If when={!sections().fold || props.doneOpen()}>{sections().done.map(row)}</If>
-      </If>
-    </View>
+      </View>
+    </If>
   );
 }

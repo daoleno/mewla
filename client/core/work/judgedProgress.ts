@@ -43,6 +43,7 @@ export type BrainWorkProgress = {
 
 /** What a row draws: a fraction with its tone, or the last stretch. */
 export type ProgressMark =
+  | { kind: "steps"; done: number; total: number }
   | { kind: "percent"; percent: number; tone: "moving" | "back" }
   | { kind: "last" };
 
@@ -54,6 +55,7 @@ export function progressMark(progress: BrainWorkProgress | undefined | null, opt
   if (!progress || !options.running || options.waiting) return undefined;
   if (progress.stage === "last") return { kind: "last" };
   if (progress.stage !== "moving" && progress.stage !== "back") return undefined;
+  if (!Number.isFinite(progress.percent)) return undefined;
   const percent = Math.max(0, Math.min(95, Math.round(progress.percent / 5) * 5));
   return { kind: "percent", percent, tone: progress.stage === "back" ? "back" : "moving" };
 }
@@ -67,6 +69,7 @@ export function workProgressMark(work: Pick<BrainCurrentWork, "status" | "progre
 
 /** The words a screen reader says for a mark ("42 percent", "Last stretch"). */
 export function progressMarkLabel(mark: ProgressMark): string {
+  if (mark.kind === "steps") return `${mark.done} of ${mark.total} steps complete`;
   return mark.kind === "last" ? "Last stretch" : `${mark.percent} percent${mark.tone === "back" ? ", sent back" : ""}`;
 }
 
@@ -77,7 +80,7 @@ export function progressBackLine(progress: BrainWorkProgress | undefined | null)
 
 /** The outcomes Work detail lists, in the judge's order. */
 export function progressOutcomes(progress: BrainWorkProgress | undefined | null): JudgedOutcome[] {
-  return (progress?.outcomes ?? []).filter((outcome) => outcome.text.trim() !== "");
+  return Array.isArray(progress?.outcomes) ? progress.outcomes.filter((outcome) => typeof outcome?.text === "string" && outcome.text.trim() !== "") : [];
 }
 
 /** Two progress values draw the same (the timeline keeps its item when nothing visible changed). */
@@ -89,4 +92,19 @@ export function sameProgress(left: BrainWorkProgress | undefined, right: BrainWo
   const b = right.outcomes ?? [];
   const proof = (outcome: JudgedOutcome) => (outcome.proof ?? []).join("\n");
   return a.length === b.length && a.every((outcome, index) => outcome.id === b[index].id && outcome.state === b[index].state && outcome.text === b[index].text && proof(outcome) === proof(b[index]));
+}
+
+/** Completed checklist outcomes. Percent is weighted, and reports and
+ * Sessions are an open-ended history, so none can supply a denominator. */
+export function outcomeCount(progress: BrainWorkProgress | undefined): Extract<ProgressMark, { kind: "steps" }> | undefined {
+  const rows = progress?.outcomes;
+  if (!rows?.length || progress?.stage === "unmeasured" || !Array.isArray(rows)) return;
+  const ids = new Set<string>();
+  let done = 0;
+  for (const row of rows) {
+    if (typeof row?.id !== "string" || !row.id.trim() || ids.has(row.id) || typeof row.text !== "string" || !row.text.trim() || !["todo", "doing", "done"].includes(row.state)) return;
+    ids.add(row.id);
+    if (row.state === "done") done++;
+  }
+  return { kind: "steps", done, total: rows.length };
 }

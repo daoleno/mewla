@@ -62,54 +62,55 @@ pages and files, failures, what it asks you, cards, and anything you asked to
 hear. A message in which Brain only says where a Worker stands (started, sent
 back, being checked) is not in it: on the phone the state control
 says how many run, on a computer the Work list beside the chat shows it, and the Work's
-page lists those words with their times under **Process**. Such a message stays
+page lists those words with their times under **Activity**. Such a message stays
 in the chat when you wrote while Brain was on it, when the Work ended, failed or
 was left with no Worker, when the Work's page does not list it, and when it
 shows, asks, links or names a file (the link to its Work does not count). Workers'
 result cards always stay, and Find still finds and shows the messages left out.
 Brain itself works on every result as before.
 
-**The tray** lists everything you asked for, by what it asks of you:
+**Work** shows each thing once on the current computer. The number in the
+header covers all projects. Project tabs, Search and Filter narrow the list,
+and the numbers beside the section names count the matching rows. Tap the
+filter with the × to clear it.
 
-| Section | Holds |
+| Section | What you can see |
 | --- | --- |
-| **Needs you** | Requests only you can answer ([below](#requests)) |
-| **New** | What Brain told you in its chat and you have not seen yet, the newest first |
-| **In progress** | A Worker is on it, or Brain is about to read what came back. What you spoke of last is on top |
-| **Waiting** | It waits for someone, a date, or to be started; the earliest date first |
-| **Today** | Today's [Calendar](calendar.md) items |
-| **Stuck** | Nobody has taken it up for a day; the longest first |
-| **Done** | What ended in the last seven days, and ended Sessions |
+| **Needs you** | Questions, approvals and other [requests](#requests) you can act on |
+| **Blocked** | Failures without an automatic retry, stopped checks and work that has stalled for a day |
+| **In progress** | A Worker is executing at least one part of this thing |
+| **Waiting** | Tap to see the condition and next check when known. Filtering to Waiting opens the list directly |
+| **Today** | Checks and completions today in the selected project, with Calendar available here |
+| **Done** | Up to 100 recent completions from the last seven days, filtered by project |
+| **All Sessions** | All the computer’s Sessions, including those you started separately |
 
-A reply is seen once it was on screen in Brain's chat, all of its row under New
-was, or you opened its Work, on any of your devices; what was below the screen or
-under another page stays New. Once every reply about a Work is seen, its row goes
-to where the Work stands. While you look at the list nothing leaves New; it goes
-when you leave the list. What you have seen never comes back as new.
+A question takes precedence even if a Worker is busy. A thing with one part
+running and another blocked counts once under In progress. Open the thing
+to see its parts. A result waiting for Brain, a scheduled check and an open
+terminal by themselves add nothing to the running count. You can open the
+one active Session directly from the icon on a Work row.
 
-A row In progress is one line: its name, and where it stands in a word or two,
-in your language. More than three things waiting fold into one row, as Stuck
-and Done do; tap it to open the list in place. Several Works for one thing you
-asked for (the fix, its review, the release) are one row with how many are
-open; tap it for the list of them. Brain says which thing a Work belongs to
-when it hands it out, and names it. To change that, **⋯ › Move to…** puts a
-Work with another, **⋯ › Show on its own** takes it out; Brain leaves what you
-set. A thing of several Works stays, under Waiting, until Brain calls it done,
-or ends with its last Work when you close that one yourself.
-Tabs filter by project. Tap a row of one Work for [Work detail](#work-detail),
-or the Worker's logo for its Session.
-The phone, the Mac, the web and the [widgets](notifications.md) show the same
-rows and counts: your computer decides where each thing stands.
+**Changes** opens from the history button beside Work. Its blue dot follows
+the current project and status filter. The page lists dated changes from
+the last seven days, with unread groups first. **New** uses the creation
+time. **Resumed** requires a confirmed answer followed by an observed run.
+Marks stay through a trip to detail. Leaving the page records only the
+changes you actually saw, on this device for this computer. You can return
+to read them again. Looking at Changes leaves requests, blocked work and
+unseen chat messages alone.
+
+To group related Work, use **⋯ › Move to…** or **Show on its own** in
+[Work detail](#work-detail). A thing of several Works waits for its next
+part until Brain calls it done, or ends with its last Work when you close
+that one yourself.
 
 **Work cards.** In Brain's chat each Work has one live card with its title and
 up to three Workers; older cards of the same Work shrink to one line. Tap the
 title for Work detail, a Worker for its Session.
 
-**Progress ring.** A running Work's Worker logo has a ring, filled as far as a
-model judges the Work's outcomes are met. It only moves forward, stepping back
-once in amber if Brain sends the Work back, and closes in green when every
-outcome is done. No ring means Brain is asking you something, is reviewing the
-result, or the Work has no finish line.
+**Progress ring.** When there’s a checklist, the fraction and ring both
+count completed steps. Without a checklist, a ring can show Brain’s estimate
+when it has one. A Work without a finish line has no fraction.
 
 **Results.** A Work that comes back posts a result card: the summary and its
 next steps as buttons (the pull request, **Review changes**, the files it
@@ -127,15 +128,14 @@ Brain's chat too), a **Needs you** row in the tray, and a
 [notification](notifications.md). Answer in any of them and all three close
 at once; the card shrinks to one line with your answer.
 
-**Answer in the row.** A Needs you row says what is asked; a hand marks
+**Answer in the row.** Short two-choice questions offer both answers immediately. A Needs you row says what is asked and a hand marks
 something only you can do. Tap it and the question opens there, whole:
 its lines and links, its answers with the recommended one first, **Done** for
 something you have to do, and **Other…** for your own words. One is open at a
 time. Once answered, the row says so for a moment and leaves, and the next one
 is right under it. A send that failed stays open with your words. A plain
 yes/no has **Approve** on the row itself. A row that ends in **Open** has
-nothing to answer there: a failed Session, a Trigger, a Calendar alert, a
-permission. **Show in chat** in an opened question goes to its card in Brain's
+a Calendar alert or a permission to open. A failed Session or check opens from **Blocked**. **Show in chat** in an opened question goes to its card in Brain's
 chat, however far back it is.
 
 A request that passed unanswered reads **Not answered**; an answer you typed too late reads
@@ -149,8 +149,7 @@ has no **Approve**: open the card. Brain answers a Worker's prompts before they
 [reach your phone](notifications.md#a-workers-prompt-goes-to-brain-first).
 
 **What reaches you.** Needs you holds only what you can act on: a question
-Brain asks you, a sign-in or approval only you can give, and a Trigger whose
-check keeps failing or that paused itself. A Worker's own decisions go to
+Brain asks you, a sign-in or approval only you can give, or a Calendar alert. A Worker's own decisions go to
 Brain (its Work reads **Reviewing**), unless Brain cannot answer them (a
 sign-in, an approval outside the brief). A Session you started yourself asks
 you directly. A Work waiting on something with nothing asked is under
@@ -190,16 +189,17 @@ its Work**. Its head is the title, the state (**Needs you**, **Running**,
 | Part | Does |
 | --- | --- |
 | **Question** | What Brain asks, its answers as buttons, Brain's pick marked. Answering here answers it everywhere. |
-| **Outcomes** | What the Work is for, not done first. Beside each, what proves it: a pull request, document, picture or page, one tap to open. |
+| **Outcomes** | The steps in checklist order. Tap the proof beside a step to open a pull request, document, picture or page. |
 | **Task and reports** | Until outcomes are judged, in their place: the task as you would read it (without the instructions Mewla adds for Workers), the latest report in its Worker's words (marked **Reported** or **Failed**; **More** opens the whole text in place), **Earlier reports (N)** opening the ones before it in place (another Worker's, or why an attempt failed), the Workers that ended without one, and the files it produced. While nothing came back, what its running Workers say they are doing. **Accept** comes after them. |
 | **Latest report** | Once outcomes are judged, under them: the same latest report and earlier ones, and the files no outcome shown names (a report file, what a Worker produced that no proof claims, and the proofs of done outcomes while they are folded; opened, each sits beside its outcome instead). A report the page holds only in part says so: only its first line was kept, or it is shown up to 3,000 characters. A file a Worker wrote on another computer opens from that computer. |
-| **Process** | Opens in place: one row per round of a Worker (when, what it came back with, why Brain sent it back, the pull requests and files it made). The newest two show, **Earlier (N)** opens the rest. Every row has one text column and its time at the right edge. A row of a Worker opens its report, with its **Open Session**; the running Worker's row, last, has the list's one **Session** button. |
+| **Details** | The brief, Worker Sessions and a shortcut to the full log. |
+| **Activity** | Opens in place with one row per round of a Worker (when, what it came back with, why Brain sent it back, the pull requests and files it made). The newest two show, **Earlier (N)** opens the rest. Every row has one text column and its time at the right edge. A row of a Worker opens its report, with its **Open Session**; the running Worker's row, last, has the list's one **Session** button. |
 | **⋯** | **Rename**, **Move to project** (your text sticks; clear it to hand it back: the name Brain gave returns), **Kind**, **Move to…** (the thing it belongs to; **Show on its own** takes it out), **Full log** (the whole thread), and the actions its state allows, such as **Snooze 1 hour**, **Accept**, **Not needed anymore** and **Stop** (closes its Workers and cancels the Work, after you confirm). |
 | **Ask Brain** | Opens Brain's chat with this Work attached; nothing is sent until you send. |
 
 There is one conversation, with Brain: a message with a Work attached reaches
 Brain about that Work, and on a closed Work it reopens the Work, whoever closed
-it, so a redo lands in the same Process. A Work started by a Calendar item
+it, so a redo lands in the same Activity list. A Work started by a Calendar item
 links that item.
 
 ## Who decides that Work is done

@@ -172,50 +172,29 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   page is painted in the system's theme. Screen keeps its black system header,
   wide keeps its own header. With the side rail up (see The side rail) Back and
   the page's controls are the rail's, and the capsule keeps what is left.
-- **Home's tray** (SPEC §1.2, §3.2, §11; `ui/tray/Tray.tsx`, `core/tray/model.ts`)
-  rises from the bottom, its top hanging just under home's header and filling
-  to the screen's bottom whatever it lists; the header and the page dim under
-  it. Its title row is "Work", then the options glyph (Services) and +,
-  on the phone, the wide pane and the Mac's pane alike. The counts are on the
-  section labels, a quiet number at the right ("Needs you 1", "New 1",
-  "In progress 22"); the state control above keeps "1 needs you". Owner
-  2026-12-11: the title used to be the sentence "22 running, 1 needs you",
-  which wrapped at large text and only repeated the sections and the state
-  control, and before that a measured form of it (`core/tray/counts.ts`,
-  gone). A count is not a filter; the project chips are the tray's one
-  filter: names only, no numbers.
-- **The sections** (owner 2026-12-24, layout B with the project tabs). Where a
-  Work stands is the computer's to say: `daemon/brain/work_list.go` puts every
-  open thing in one section, in order (several Works for one thing are one row that opens their list,
-  `ui/work/ThingPage.tsx`; each Work's page names the thing above its title and leads there), and sends it as
-  `brain_snapshot.work_list`; the app (`core/work/list.ts`) only draws and
-  counts it, and the widget counts the same list. The rules are cases in
-  `core/tray/testdata/work-list.json`, which the daemon's and the app's tests
-  both read. In order: Needs you, New, In progress, Waiting while it is three
-  or fewer, Today, then one group of folded rows: Stuck, a longer Waiting,
-  Done, All Sessions. "N in progress" is that section's rows: the state
-  control and the cat read it, so what waits or is stuck leaves the cat
-  napping, and the control says "N waiting", soft. An In progress row is one
-  line, its end where it stands in a word or two ("Drafting", "等审核"), which
-  the progress judge writes (`WorkShown.State`); no clock and no live dot, as
-  its section says it runs. Several Works in one are a row with how many after
-  the name. New is what Brain told the person in Chat and they have not seen
-  (`daemon/brain/told.go`): five rows, then "N more"; a row holds its place
-  while the list is in front and leaves New when the person leaves it
-  (`core/tray/news.ts`, `ui/tray/news.ts`); a thing's page does the same with
-  its own New. When unsure whether the person saw something, it stays New: only
-  a row wholly on screen, at rest, with nothing over the list, counts
-  (`ui/tray/rowsSeen.tsx`), a Work's page only while it is on top, and a reply
-  in Chat only once it was on screen (`ui/chat/toldSeen.ts`). Session rows elsewhere say what the Session does: never the
-  terminal's footer (`isTerminalFooter`), never its "(mh-…)" id; with nothing
-  reported, the agent and project ("Claude Code · mewla"), and end in "● 12m"
-  while live. Work detail's Workers are the same rows (`workerRow`).
+- **Work** opens under the header, which stays usable. Changes, Search,
+  Filter and New Session sit beside the title, above the project tabs.
+  The header counts the whole current computer. Each section counts the
+  matching rows. Waiting opens in place or directly under its filter.
+  Today and Done keep the project. All Sessions keeps every Session.
+- **Placement.** `daemon/brain/work_list.go` projects each thing into one
+  section of `brain_snapshot.work_list`. A question takes priority, then
+  execution on any part, a failure or stall, a wait and finally completion.
+  The list shows Blocked ahead of In progress so that failures stay visible.
+  The header, cat and widget count the same executing rows. The shared cases
+  live in `core/tray/testdata/work-list.json`. An open pane or a result
+  returned to Brain does not establish execution.
+- **Changes** uses creation, completion, block and decision times. A new
+  execution following a confirmed reply can show Resumed. Unread groups
+  lead. `ui/tray/rowsSeen.tsx` measures whole rows at rest on the visible
+  page. Leaving commits individual receipts for this device and server.
+  Chat replies keep their own read path (`ui/chat/toldSeen.ts`).
 - **A question is answered in its Needs you row** (owner 2026-12-24;
   `ui/tray/NeedsYou.tsx`, `core/tray/leaving.ts`). A row's title is the
   question, two lines at most, with a hand for something only the person can
   do; whose it is is on the opened question. A tap or Answer opens it in
   place, one at a time, with the card Chat has: Brain's ask and a Work's
-  question are `QuestionBody` (`ui/chat/AskCard.tsx`), a Worker's question,
+  question offer two short choices directly when possible and use `QuestionBody` (`ui/chat/AskCard.tsx`), a Worker's question,
   approval, plan or sign-in its request card (`OpenCard`). Answered, the row
   says so for a moment and leaves; the count goes down at once. Settled
   elsewhere while open, it says how, and words typed for it go to Brain's
@@ -805,9 +784,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       the lights' strip above it is the Mac window's alone: a browser's cat row is the pane's top,
       the toggle at its end) has the cat and the state line, Search or run, then the
       tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
-      New as on the phone, In progress with every row (never "N more"), Today,
-      then Stuck, Waiting and Done folded as on the phone (what opens is not
-      kept open). All Sessions leaves the pane: it is the dock's. A row
+      Blocked, In progress, Waiting, Today and Done as on the phone. All Sessions leaves the pane: it is the dock's. A row
       has one target: it opens its Work or Session in the inspector; a Work's
       Sessions are its Workers there. The dock (44 tall) is at its foot.
     - **The rail** (`MacRail`, 52 wide, the sidebar material) stands where the

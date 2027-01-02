@@ -160,7 +160,7 @@ export function startMac(): void {
     if (connection() === "connected" && isThisMac(current())) untracked(() => localProblem.set(""));
   });
 
-  const cat = computed(() => menuBarItem({ cat: catNow(), needs: trayState().needs.length }));
+  const cat = computed(() => menuBarItem({ cat: catNow(), needs: trayState().needsCount }));
   // The menu bar cat moves only to react, once (P3): the arrival when something starts to need the person, the nod
   // when a Work comes back done; and the arc turns while Brain's turn runs. Under reduced motion nothing moves.
   let last: { item: MenuBarItem; cat: PetState } | null = null;

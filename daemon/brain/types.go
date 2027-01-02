@@ -21,15 +21,18 @@ const (
 )
 
 type WorkerRef struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Summary string `json:"summary,omitempty"`
-	Note    string `json:"-"` // what Mewla says of the turn, for Brain (classifier.Worker.Note)
-	Phase   string `json:"phase,omitempty"`
-	Handed  string `json:"handed,omitempty"` // classifier.Worker.Handed
-	Cwd     string `json:"cwd,omitempty"`
-	Command string `json:"command,omitempty"`
+	// Observation-only facts for placing Work, never lifecycle inputs.
+	asleepUntil *time.Time
+	relaunch    string
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Summary     string `json:"summary,omitempty"`
+	Note        string `json:"-"` // what Mewla says of the turn, for Brain (classifier.Worker.Note)
+	Phase       string `json:"phase,omitempty"`
+	Handed      string `json:"handed,omitempty"` // classifier.Worker.Handed
+	Cwd         string `json:"cwd,omitempty"`
+	Command     string `json:"command,omitempty"`
 	// ExecutorID and Provider name the executor the Session runs, when Mewla
 	// launched it from one.
 	ExecutorID string     `json:"executor_id,omitempty"`

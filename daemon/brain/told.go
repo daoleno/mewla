@@ -321,11 +321,12 @@ func (s *Service) SeenTold(seen map[string][]string) (bool, error) {
 
 // endedWork is a Work that ended, as New and Done need it.
 type endedWork struct {
-	ID    string     `json:"id"`
-	Title string     `json:"title"`
-	Shown *WorkShown `json:"shown,omitempty"`
-	At    time.Time  `json:"at"`
-	Done  bool       `json:"done"`
+	CreatedAt time.Time  `json:"created_at,omitzero"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Shown     *WorkShown `json:"shown,omitempty"`
+	At        time.Time  `json:"at"`
+	Done      bool       `json:"done"`
 	// Own: Mewla made it itself (programWork), so it is nothing the person asked for.
 	Own bool `json:"own,omitempty"`
 }
@@ -345,7 +346,7 @@ func (s *Store) endedWorks(since time.Time, ids map[string][]Told) []endedWork {
 			continue
 		}
 		if _, told := ids[item.ID]; told || item.Status == WorkDone && item.UpdatedAt.After(since) {
-			work := Work{ID: item.ID, Title: item.Title, Status: item.Status, ContextRef: item.ContextRef, UpdatedAt: item.UpdatedAt}
+			work := Work{ID: item.ID, Title: item.Title, Status: item.Status, ContextRef: item.ContextRef, UpdatedAt: item.UpdatedAt, CreatedAt: item.CreatedAt}
 			if shown := item.Shown; shown != nil {
 				// Hundreds end in a week: only what a row says is copied.
 				work.Shown = &WorkShown{Title: shown.Title, State: shown.State, Line: shown.Line, Project: shown.Project}
@@ -356,7 +357,7 @@ func (s *Store) endedWorks(since time.Time, ids map[string][]Told) []endedWork {
 	s.mu.Unlock()
 	out := make([]endedWork, 0, len(found))
 	for _, item := range found {
-		out = append(out, endedWork{ID: item.ID, Title: item.Title, Shown: item.Shown, At: item.UpdatedAt.UTC(), Done: item.Status == WorkDone, Own: s.programWork(item)})
+		out = append(out, endedWork{ID: item.ID, CreatedAt: item.CreatedAt.UTC(), Title: item.Title, Shown: item.Shown, At: item.UpdatedAt.UTC(), Done: item.Status == WorkDone, Own: s.programWork(item)})
 	}
 	return out
 }

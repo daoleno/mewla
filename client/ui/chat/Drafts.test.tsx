@@ -87,9 +87,12 @@ describe("a draft survives a page pushed over its chat (SPEC §3.8)", () => {
     await a.type("id:composer", "half a thought");
     await a.waitUntil(() => a.value("id:composer") === "half a thought");
     await a.press("id:state-control");
-    await a.waitFor("id:tray-row");
-    await a.press("id:tray-row");
+    await a.waitFor("id:tray-all-sessions");
+    await a.press("id:tray-all-sessions");
+    await a.press("id:session-row");
     await a.waitFor("text:Write the plan", { timeout: 10_000 });
+    await a.back();
+    await a.waitFor("id:sessions");
     await a.back();
     await a.waitFor("id:home-header");
     await a.waitUntil(() => a.value("id:composer") === "half a thought", { timeout: 3_000 });

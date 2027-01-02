@@ -48,7 +48,8 @@ describe("the tray's title and the counts on its sections", () => {
     await wide.waitUntil(() => wide.shows("id:tray-progress >> text:22"), { timeout: 10_000 });
     expect(wide.texts()).toContain("Work");
     expect(wide.shows("id:tray-needs >> text:1")).toBe(true);
-    expect(wide.texts()).toContain("New");
+    expect(wide.texts()).not.toContain("New");
+    expect(wide.shows("id:tray-done >> text:1")).toBe(true);
   }, 60_000);
 
   test("the Mac's pane at its least (240) too", async () => {

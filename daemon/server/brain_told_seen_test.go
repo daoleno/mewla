@@ -27,8 +27,12 @@ func TestBrainToldSeenOnEveryApp(t *testing.T) {
 	fresh := func(message map[string]any) int {
 		payload, _ := message["brain"].(map[string]any)
 		list, _ := payload["work_list"].(map[string]any)
-		rows, _ := list["fresh"].([]any)
-		return len(rows)
+		rows, _ := list["waiting"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("read receipts moved the Work: %v", list)
+		}
+		told, _ := list["told"].(map[string]any)
+		return len(told)
 	}
 	other := f.dial(t)
 	f.request(t, map[string]any{"type": "brain_snapshot", "request_id": "warm"})
@@ -52,7 +56,7 @@ func TestBrainToldSeenOnEveryApp(t *testing.T) {
 		t.Fatalf("reply = %v", reply)
 	}
 	if pushed := readWSUntil(t, other, func(m map[string]any) bool { return m["type"] == "brain_snapshot" && m["request_id"] == nil }); fresh(pushed) != 0 {
-		t.Fatalf("the other app still has it under New: %v", pushed["brain"])
+		t.Fatalf("the other app still sees the unread reply: %v", pushed["brain"])
 	}
 	f.request(t, map[string]any{"type": "brain_told_seen", "request_id": "again", "told": seen})
 	_ = other.SetReadDeadline(time.Now().Add(500 * time.Millisecond))

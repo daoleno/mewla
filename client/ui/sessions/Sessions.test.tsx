@@ -76,10 +76,8 @@ describe("Sessions", () => {
   test("New session (the tray's +): a tile chooses the agent, the last folder is chosen, Start starts it and opens it", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [session("a", { name: "first" })] }), storage: paired, platform: "android" });
     await app.host.send("links.open", { url: "mewla://sessions" });
-    // An ended Session sits in Done, one row that opens in place.
-    await app.waitFor("id:tray-done-toggle");
-    await app.press("id:tray-done-toggle");
-    await app.waitFor("text:first");
+    await app.waitFor("id:tray-all-sessions");
+    expect(app.shows("id:tray-done >> text:0")).toBe(true);
     await app.press("id:tray-new");
     await app.waitFor("id:preset-codex");
     // SPEC §11 New session sheet: Agent, Folder (recent projects by name, the path under it), Start; no raw path field.
@@ -99,10 +97,8 @@ describe("Sessions", () => {
   test("the held first message shows as sending in the Session; a second message queues behind it and goes once the first went (SPEC §16.4 Sending)", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [session("a", { name: "first" })] }), storage: paired, platform: "android" });
     await app.host.send("links.open", { url: "mewla://sessions" });
-    // An ended Session sits in Done, one row that opens in place.
-    await app.waitFor("id:tray-done-toggle");
-    await app.press("id:tray-done-toggle");
-    await app.waitFor("text:first");
+    await app.waitFor("id:tray-all-sessions");
+    expect(app.shows("id:tray-done >> text:0")).toBe(true);
     await app.press("id:tray-new");
     await app.waitFor("id:preset-claude");
     await app.press("id:preset-claude");
@@ -139,10 +135,8 @@ describe("Sessions", () => {
   test("a held first message that did not go leaves the thread and is the draft again; what queued behind it goes", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [session("a", { name: "first" })] }), storage: paired, platform: "android" });
     await app.host.send("links.open", { url: "mewla://sessions" });
-    // An ended Session sits in Done, one row that opens in place.
-    await app.waitFor("id:tray-done-toggle");
-    await app.press("id:tray-done-toggle");
-    await app.waitFor("text:first");
+    await app.waitFor("id:tray-all-sessions");
+    expect(app.shows("id:tray-done >> text:0")).toBe(true);
     await app.press("id:tray-new");
     await app.waitFor("id:preset-claude");
     await app.press("id:preset-claude");
@@ -170,10 +164,8 @@ describe("Sessions", () => {
   test("New session's custom command: a Soft group, no uppercase labels; Start launches the typed command", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [session("a", { name: "first" })] }), storage: paired, platform: "android" });
     await app.host.send("links.open", { url: "mewla://sessions" });
-    // An ended Session sits in Done, one row that opens in place.
-    await app.waitFor("id:tray-done-toggle");
-    await app.press("id:tray-done-toggle");
-    await app.waitFor("text:first");
+    await app.waitFor("id:tray-all-sessions");
+    expect(app.shows("id:tray-done >> text:0")).toBe(true);
     await app.press("id:tray-new");
     await app.waitFor("id:preset-codex");
     expect(app.texts()).toContain("Folder");
@@ -222,10 +214,8 @@ describe("Sessions", () => {
     const storage = { ...paired, "mewla:v3:servers": JSON.stringify([...servers, { ...servers[0], id: "s2", name: "Lab", daemonId: "c".repeat(64) }]) };
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [session("a", { name: "dev server" })] }), storage, platform: "android" });
     await app.host.send("links.open", { url: "mewla://sessions" });
-    // An ended Session sits in Done, one row that opens in place.
-    await app.waitFor("id:tray-done-toggle");
-    await app.press("id:tray-done-toggle");
-    await app.waitFor("text:dev server");
+    await app.waitFor("id:tray-all-sessions");
+    expect(app.shows("id:tray-done >> text:0")).toBe(true);
     app.onDialog((dialog) => (dialog.buttons.includes("Services") ? "Services" : dialog.buttons.includes("Cancel") ? "Cancel" : null));
     // The menu offers Services once the computer is connected; a slow runner may get there after the list shows.
     for (let tries = 0; !app.shows("id:services-sheet") && tries < 5; tries += 1) {

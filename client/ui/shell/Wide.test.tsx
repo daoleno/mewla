@@ -35,6 +35,9 @@ const routes = (app: Parameters<typeof locations>[0]) => ((last(app)?.state.snap
 
 const running = (id: string, name: string) => ({ id, name, status: "running", cwd: `/home/me/${name}`, command: "claude", provider: "claude", started_at: 1, updated_at: Date.now() });
 
+const apiWork = { work_id: "api", title: "api", status: "running", attempt_session_id: "w1" };
+const docsWork = { work_id: "docs", title: "docs", status: "running", attempt_session_id: "w2" };
+
 describe("the wide layout (SPEC §14)", () => {
   test("a Plugins sign-in that came back opens Extensions", async () => {
     const app = await open(APP, { ...desk, host: webHost({ brain: {} }, { "web.initialPath": { path: "/plugins", state: null }, "links.pluginReturn": { connected: "n1", service: "notion" } }) });
@@ -50,7 +53,7 @@ describe("the wide layout (SPEC §14)", () => {
 
   test("the left pane is the tray, always open: the computer and its state, Search or run, Brain, then the tray, Work, with its counts on its sections", async () => {
     const sessions = [running("w1", "api"), running("w2", "docs"), { ...running("w3", "release"), status: "blocked", needs_attention: true, summary: "Approve the deploy" }];
-    const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }) });
+    const app = await open(APP, { ...desk, host: webHost({ brain: { current_work: [apiWork, docsWork] }, worker_sessions: sessions }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
     // The title is one word; the counts are on the section labels (owner 12-11), which no width wraps or measures.
     await app.waitUntil(() => app.texts().includes("Work") && app.shows("id:tray-progress >> text:In progress") && app.shows("id:tray-progress >> text:2"), { timeout: 10_000 });
@@ -72,15 +75,16 @@ describe("the wide layout (SPEC §14)", () => {
   }, 20_000);
 
   test("a left-pane row replaces the page above Brain, so Back always leads to Brain", async () => {
-    const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: [running("w1", "api"), running("w2", "docs")], conversations: { w1: [], w2: [] } }) });
+    const app = await open(APP, { ...desk, host: webHost({ brain: { current_work: [apiWork, docsWork] }, worker_sessions: [running("w1", "api"), running("w2", "docs")], conversations: { w1: [], w2: [] } }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
     await app.waitUntil(() => app.count("id:tray-progress >> id:tray-row") === 2, { timeout: 10_000 });
     await settle(app);
     await app.press("id:tray-progress >> text:api");
-    await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
+    await app.waitUntil(() => routes(app).join(" ") === "home workDetail");
     expect(app.count("id:tray-progress >> id:selected-well")).toBe(1);
     await app.press("id:tray-progress >> text:docs");
-    await app.waitUntil(() => routes(app).join(" ") === "home session:w2");
+    await app.waitFor("id:work-detail >> text:docs");
+    await app.waitUntil(() => routes(app).join(" ") === "home workDetail");
     await app.press("id:mac-place-all");
     await app.waitUntil(() => routes(app).join(" ") === "home allSessions");
     expect(app.shows(`id:mac-place-all >> id:selected-well`)).toBe(true);
@@ -94,14 +98,14 @@ describe("the wide layout (SPEC §14)", () => {
   test("a request opens in its row and the page stays; its Show in chat returns the right pane to Brain", async () => {
     const prompt = { id: "p1", kind: "permission", provider: "claude", title: "Run this command?", request: "rm -rf build", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }, { number: 3, label: "Tell Claude" }] };
     const brain = { host_worker: { id: "host", name: "brain", status: "blocked", prompt }, chat_thread_id: "t1" };
-    const app = await open(APP, { ...desk, host: webHost({ brain, worker_sessions: [running("w1", "api")], conversations: { w1: [] } }) });
+    const app = await open(APP, { ...desk, host: webHost({ brain: { ...brain, current_work: [apiWork] }, worker_sessions: [running("w1", "api")], conversations: { w1: [] } }) });
     await app.waitFor("id:tray-request", { timeout: 10_000 });
     await settle(app);
     await app.press("id:tray-progress >> text:api");
-    await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
+    await app.waitUntil(() => routes(app).join(" ") === "home workDetail");
     await app.press("id:tray-needs >> id:tray-request");
     await app.waitFor("id:tray-open-request >> text:rm -rf build");
-    expect(routes(app).join(" ")).toBe("home session:w1");
+    expect(routes(app).join(" ")).toBe("home workDetail");
     await app.press("id:tray-open-request >> id:ask-show");
     await app.waitUntil(() => routes(app).join(" ") === "home");
     expect(app.shows("id:left-pane")).toBe(true);
@@ -189,7 +193,7 @@ describe("the wide layout (SPEC §14)", () => {
   }, 20_000);
 
   test("a Work's detail has a URL: opened at it, the page is that Work over Brain, and the app's own link path reads the same", async () => {
-    const brain = { current_work: [{ work_id: "docsref", revision: 1, title: "docs-refresh", status: "running", progress_mode: "owned", unread_result: false, updated_at: new Date().toISOString() }] };
+    const brain = { current_work: [{ work_id: "docsref", revision: 1, title: "docs-refresh", attempt_session_id: "w1", status: "running", progress_mode: "owned", unread_result: false, updated_at: new Date().toISOString() }] };
     for (const path of ["/work-detail/docsref", "/brain/work/docsref"]) {
       const app = await open(APP, { ...desk, host: webHost({ brain }, { "web.initialPath": { path, state: null } }) });
       await app.waitFor("id:work-detail", { timeout: 10_000 });
@@ -438,7 +442,7 @@ describe("Phone use's link", () => {
 describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", () => {
   const big = { platform: "web" as const, width: 1920, height: 1080, storage: paired };
   const work = [
-    { work_id: "docsref", revision: 1, title: "docs-refresh", status: "running", progress_mode: "owned", unread_result: false, updated_at: new Date().toISOString() },
+    { work_id: "docsref", revision: 1, title: "docs-refresh", attempt_session_id: "w1", status: "running", progress_mode: "owned", unread_result: false, updated_at: new Date().toISOString() },
     { work_id: "naming", revision: 1, title: "pick-a-name", status: "needs_input", progress_mode: "waiting", unread_result: false, question: "Which name?", attention_since: new Date().toISOString() },
   ];
 
@@ -449,9 +453,11 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     await settle(app);
     expect(app.shows("id:beside-pane")).toBe(false);
     expect(app.shows("id:work-board")).toBe(false);
-    // A Session opens over Brain, one page with its view switch, as on a laptop.
-    await app.press("id:tray-progress >> text:api");
-    await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
+    // A standalone Session opens from All Sessions.
+    await app.press("id:mac-place-all");
+    await app.waitFor("id:session-row");
+    await app.press("id:session-row");
+    await app.waitUntil(() => routes(app).at(-1) === "session:w1");
     await app.waitFor("id:session-status");
     expect(app.shows("id:home-header")).toBe(false);
     expect(app.shows("id:session-mode")).toBe(true);

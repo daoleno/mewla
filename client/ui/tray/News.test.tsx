@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { expoTokenService, framesOf, paired, phoneHost } from "../testing/fixtures";
+import { expoTokenService, framesOf, paired, pairedTwo, phoneHost } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
 const link = (id: string, title: string) => `[${title}](mewla://brain/work/${id})`;
@@ -21,55 +21,124 @@ async function app(work_list: Record<string, unknown>, more: Record<string, unkn
 }
 const push = (out: Awaited<ReturnType<typeof app>>, work_list: Record<string, unknown>) => out.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain(work_list) });
 
-describe("New", () => {
-  test("stays while the person looks, a row opened from it too; leaving the page says it was seen", async () => {
-    const list = { fresh: [fresh("w1", "Fix the lamp"), fresh("w2", "Paint the door", { section: undefined })], progress: [{ id: "w3", title: "Oil the hinge", state: "Oiling" }], told: { w1: ["m0", "m1"], w2: ["m2"] } };
+const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const list = {
+  progress: [{ id: "w1", title: "Fix the lamp", project: "Lights", running_session: "s", created_at: at(35) }],
+  waiting: [{ id: "w2", title: "Paint the door", project: "Doors", condition: "Primer", until: at(-120), created_at: at(31) }],
+  stuck: [{ id: "w3", title: "Replace the lock", project: "Doors", condition: "Worker failed", at: at(5) }],
+  done: [{ id: "d1", title: "Buy hinges", project: "Doors", at: at(15) }, { id: "d2", title: "Test bulbs", project: "Lights", at: at(45) }],
+  told: { w1: ["m1"], w2: ["m2"], w3: ["m3"] },
+};
+
+describe("Work and Changes", () => {
+  test("a filter and a project scope the visit, unread groups stay marked until Back, and no chat message is cleared", async () => {
     const out = await app(list);
     await out.press("id:state-control");
-    await out.waitFor("id:tray-new");
-    expect(out.count("id:tray-new >> id:tray-unread")).toBe(2);
+    await out.waitFor("label:Changes · 5 unread");
+    await out.press("label:Doors");
+    await out.waitFor("label:Changes · 3 unread");
+    out.onDialog((dialog) => dialog.buttons.includes("Blocked") ? "Blocked" : null);
+    await out.press("id:tray-menu");
+    await out.waitFor("label:Clear filter · Blocked");
+    await out.press("id:tray-history");
+    await out.waitFor("id:work-changes");
+    await out.wait(LOOK);
+    expect(out.shows("id:changes-unread")).toBe(true);
+    expect(out.shows("text:Buy hinges")).toBe(false);
+    await out.back();
+    await out.waitFor("label:Changes · 0 unread");
+    expect(out.shows("id:tray-stuck >> text:Replace the lock")).toBe(true);
+    await out.press("id:tray-menu");
+    await out.waitFor("label:Changes · 2 unread");
+    await out.press("label:All");
+    await out.waitFor("label:Changes · 4 unread");
+    expect(seen(out)).toEqual([]);
+    await out.press("id:tray-history");
+    await out.waitFor("text:Earlier");
+    expect(out.texts().indexOf("Earlier")).toBeLessThan(out.texts().indexOf("Replace the lock"));
+    await out.press("id:changes-New");
+    expect(out.shows("text:Replace the lock")).toBe(false);
+    expect(out.shows("text:Paint the door")).toBe(true);
+    expect(out.shows("text:Primer")).toBe(false);
+    const when = new Date(list.waiting[0]!.created_at);
+    const minute = String(when.getMinutes()).padStart(2, "0");
+    expect(out.texts("id:work-changes >> id:work-action").some((value) => value.includes(`:${minute}`))).toBe(true);
+    expect(seen(out)).toEqual([]);
     await out.press("text:Fix the lamp");
     await out.waitFor("id:work-detail");
-    await out.waitUntil(() => seen(out).length === 1);
-    expect(seen(out)).toEqual([{ w1: ["m0", "m1"] }]);
-    // The computer moves it on; the page the person comes back to has not moved.
-    await push(out, { ...list, fresh: [list.fresh[1]], progress: [...list.progress, { id: "w1", title: "Fix the lamp", state: "Fixing" }], told: { w2: ["m2"] } });
-    await out.wait(300);
     await out.back();
-    await out.waitFor("id:tray-new >> text:Fix the lamp");
-    expect(out.count("id:tray-new >> id:tray-row")).toBe(2);
-    expect(out.count("id:tray-new >> id:tray-unread")).toBe(1);
-    expect(out.count("id:tray-progress >> id:tray-row")).toBe(1);
-    // The page closes: what it showed is seen, and next time each row is where it belongs.
-    await out.wait(LOOK);
-    await out.back();
-    await out.waitUntil(() => seen(out).length === 2);
-    expect(seen(out)[1]).toEqual({ w2: ["m2"] });
-    await push(out, { progress: [...list.progress, { id: "w1", title: "Fix the lamp", state: "Fixing" }], done: [{ id: "w2", title: "Paint the door", at: "2026-12-04T07:00:00Z" }] });
-    await out.waitUntil(() => out.count("id:tray") === 0);
-    await out.press("id:state-control");
-    await out.waitFor("id:tray-progress");
-    expect(out.count("id:tray-new >> id:tray-row")).toBe(0);
-    expect(out.count("id:tray-progress >> id:tray-row")).toBe(2);
-    await out.press("id:tray-done-toggle");
-    await out.waitFor("id:tray-done >> text:Paint the door");
+    await out.waitFor("id:work-changes");
+    expect(out.shows("id:changes-unread")).toBe(true);
+    expect(out.shows("text:Replace the lock")).toBe(false);
+    expect(seen(out).every((entry) => !entry.w2 && !entry.w3)).toBe(true);
   }, 30_000);
 
-  test("lists five; the rest is one row that opens in place, and only what was shown is seen", async () => {
-    const seven = Array.from({ length: 7 }, (_, i) => fresh(`w${i}`, `Thing ${i}`));
-    const out = await app({ fresh: seven, told: Object.fromEntries(seven.map((row) => [row.id, [`m-${row.id}`]])) });
+  test("on iOS a Waiting filter is direct, Done always opens the project count, search and Today go back", async () => {
+    const out = await open(APP, { host: phoneHost({ brain: brain(list) }), storage: paired, platform: "ios", width: 390, height: 844, network: expoTokenService });
+    await out.waitFor("text:1 in progress");
     await out.press("id:state-control");
-    await out.waitFor("id:tray-new-more");
-    expect(out.count("id:tray-new >> id:tray-row")).toBe(5);
-    expect(out.texts()).toContain("2 more");
+    await out.waitFor("id:tray-waiting-toggle");
+    await out.press("label:Doors");
+    out.onDialog((dialog) => dialog.buttons.includes("Waiting") ? "Waiting" : null);
+    await out.press("id:tray-menu");
+    await out.waitFor("label:Clear filter · Waiting");
+    expect(out.shows("id:tray-waiting-toggle")).toBe(false);
+    expect(out.shows("id:tray-waiting >> text:Primer")).toBe(true);
+    expect(out.shows("id:tray-done >> text:1")).toBe(true);
+    await out.press("id:tray-done-toggle");
+    await out.waitFor("text:Buy hinges");
+    expect(out.count("id:tray-done-list >> id:tray-row")).toBe(1);
+    await out.press("label:All");
+    await out.waitUntil(() => out.count("id:tray-done-list >> id:tray-row") === 2);
+    await out.press("id:tray-back");
+    await out.waitFor("label:Clear filter · Waiting");
+    await out.press("id:tray-menu");
+    await out.waitFor("id:tray-stuck");
+    await out.press("id:tray-search");
+    await out.type("id:work-search", "Primer");
+    await out.waitUntil(() => out.count("id:tray-row") === 1);
+    expect(out.shows("text:Paint the door")).toBe(true);
+    await out.press("id:tray-back");
+    await out.press("id:tray-today-link");
+    await out.waitFor("id:tray-calendar");
+    await out.press("id:tray-back");
+    expect(out.shows("id:tray-all-sessions")).toBe(true);
+  }, 30_000);
+
+  test("changing server drops the open history and filter, even when both computers use the same row IDs", async () => {
+    const out = await open(APP, { host: phoneHost({ brain: brain(list) }), storage: pairedTwo, platform: "android", width: 390, height: 844, network: expoTokenService });
+    await out.waitFor("text:1 in progress");
+    await out.press("id:state-control");
+    await out.press("label:Doors");
+    await out.press("id:tray-history");
+    await out.waitFor("id:work-changes");
+    await out.wait(LOOK);
+    await out.host.send("links.open", { url: "mewla://sessions?serverId=s2" });
+    await out.waitUntil(() => out.storage()["mewla:v1:current_server_id"] === "s2");
+    await out.waitFor("label:Changes · 5 unread");
+    expect(out.shows("id:work-changes")).toBe(false);
+    expect(seen(out)).toEqual([]);
+  }, 30_000);
+
+  test("a row below the fold or arriving under detail is unread on the next visit", async () => {
+    const many = { ...list, done: Array.from({ length: 30 }, (_, i) => ({ id: "d" + i, title: "D" + i, at: at(i + 1) })) };
+    const out = await app(many);
+    await out.press("id:state-control");
+    await out.press("id:tray-history");
+    await out.waitFor("id:work-changes");
+    await out.wait(LOOK);
+    await out.press("text:Fix the lamp");
+    await out.waitFor("id:work-detail");
+    await push(out, { ...many, stuck: [...many.stuck, { id: "after", title: "Another job", at: at(1) }] });
     await out.wait(LOOK);
     await out.back();
-    await out.waitUntil(() => seen(out).length === 1);
-    expect(Object.keys(seen(out)[0]!).sort()).toEqual(["w0", "w1", "w2", "w3", "w4"]);
-    await out.waitUntil(() => out.count("id:tray") === 0);
-    await out.press("id:state-control");
-    await out.press("id:tray-new-more");
-    await out.waitUntil(() => out.count("id:tray-new >> id:tray-row") === 7);
+    await out.waitFor("id:tray-back");
+    await out.press("id:tray-back");
+    await out.waitFor("id:changes-dot");
+    await out.press("id:tray-history");
+    await out.waitFor("id:work-changes");
+    expect(out.shows("text:Earlier")).toBe(true);
+    expect(out.texts().indexOf("Another job")).toBeLessThan(out.texts().indexOf("Earlier"));
   }, 30_000);
 
   test("the reply that told it, on screen in Chat, is seen there: only the Works it told of", async () => {
@@ -83,16 +152,6 @@ describe("New", () => {
     expect(seen(out)).toHaveLength(1);
   }, 30_000);
 
-  test("beside Chat on a wide window, what is new is there from the first frame; what comes later waits for Chat to show it", async () => {
-    const out = await open(APP, { host: phoneHost({ brain: brain({ fresh: [fresh("w1", "Fix the lamp")], told: { w1: ["a0"] } }) }), storage: paired, platform: "web", width: 1280, height: 800, network: expoTokenService });
-    await out.waitFor("text:Fix the lamp");
-    expect(out.shows("id:tray-new >> text:Fix the lamp")).toBe(true);
-    await push(out, { fresh: [fresh("w2", "Paint the door"), fresh("w1", "Fix the lamp")], told: { w1: ["a0"], w2: ["a1"] } });
-    await out.wait(300);
-    expect(out.count("id:tray-new >> id:tray-row")).toBe(1);
-    await out.waitUntil(() => out.count("id:tray-new >> id:tray-row") === 2, { timeout: 5_000 });
-  }, 30_000);
-
   test("a reply behind the open tray is not seen", async () => {
     const out = await app({ fresh: [], told: {} }, { conversations: { "brain-host": [reply("a1", 1, `${link("w1", "Fix the lamp")}\nIt shines.`)] } });
     await out.press("id:state-control");
@@ -103,54 +162,4 @@ describe("New", () => {
     expect(seen(out)).toEqual([]);
   }, 30_000);
 
-  test("what the project tab hides is not seen; what it shows is, wherever it stands in New", async () => {
-    const projects = [{ id: "p1", title: "Alpha now", project: "Alpha" }, { id: "p2", title: "Beta now", project: "Beta" }];
-    const out = await app({ progress: projects });
-    await out.press("id:state-control");
-    await out.press("id:tray-project >> text:Beta");
-    const alpha = Array.from({ length: 5 }, (_, i) => fresh(`a${i}`, `Alpha ${i}`, { project: "Alpha" }));
-    const rows = [...alpha, fresh("b0", "Beta 0", { project: "Beta" })];
-    await push(out, { progress: projects, fresh: rows, told: Object.fromEntries(rows.map((row) => [row.id, [`m-${row.id}`]])) });
-    await out.waitFor("id:tray-new >> text:Beta 0");
-    expect(out.count("id:tray-new >> id:tray-row")).toBe(1);
-    await out.wait(LOOK);
-    await out.back();
-    await out.waitUntil(() => seen(out).length === 1);
-    expect(seen(out)).toEqual([{ b0: ["m-b0"] }]);
-  }, 30_000);
-
-  test("what stands below the screen is not seen until it is scrolled to", async () => {
-    const waiting = Array.from({ length: 14 }, (_, i) => ({ ...work(`q${i}`, `Question ${i}`), question: `Which one, ${i}?` }));
-    const list = { fresh: [fresh("w1", "Fix the lamp")], needs: waiting.map((item) => ({ id: item.work_id, title: item.title })), told: { w1: ["m1"] } };
-    const out = await open(APP, { host: phoneHost({ brain: brain(list, { current_work: [...WORKS, ...waiting] }) }), storage: paired, platform: "android", width: 390, height: 844, network: expoTokenService });
-    await out.waitFor("id:composer");
-    await out.press("id:state-control");
-    await out.waitFor("id:tray-new >> text:Fix the lamp");
-    await out.wait(LOOK);
-    await out.back();
-    await out.waitUntil(() => out.count("id:tray") === 0);
-    await out.wait(300);
-    expect(seen(out)).toEqual([]);
-    await out.press("id:state-control");
-    await out.waitFor("id:tray-new >> text:Fix the lamp");
-    await out.scroll("id:tray-scroll", 700);
-    await out.wait(LOOK);
-    await out.back();
-    await out.waitUntil(() => seen(out).length === 1);
-    expect(seen(out)).toEqual([{ w1: ["m1"] }]);
-  }, 30_000);
-
-  test("what comes while a page opened from the list lies over it is not seen when the phone is put away", async () => {
-    const list = { fresh: [fresh("w1", "Fix the lamp")], told: { w1: ["m1"] } };
-    const out = await app(list);
-    await out.press("id:state-control");
-    await out.press("id:tray-new >> text:Fix the lamp");
-    await out.waitFor("id:work-detail");
-    await out.waitUntil(() => seen(out).length === 1);
-    await push(out, { fresh: [fresh("w2", "Paint the door")], told: { w2: ["m2"] } });
-    await out.wait(LOOK);
-    await out.setLifecycle("background");
-    await out.wait(300);
-    expect(seen(out)).toEqual([{ w1: ["m1"] }]);
-  }, 30_000);
 });

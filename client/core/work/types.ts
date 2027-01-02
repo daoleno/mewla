@@ -15,7 +15,9 @@ export type BrainWorkStatus =
   | "cancelled";
 
 export type BrainWorkWake = {
-  kind: "session_terminal" | "calendar_result" | "user_input" | "named";
+  kind: "session_terminal" | "calendar_result" | "user_input" | "named" | "due_retry";
+  until?: string;
+  next_attempt_at?: string;
   ref: string;
 };
 
@@ -134,6 +136,7 @@ export type BrainCurrentWork = {
   wait_for?: string;
   wake?: BrainWorkWake;
   attention_state?: BrainWorkAttentionState;
+  review_delivery?: { exhausted: boolean; last_failed_at: string; retry_at?: string };
   session_finalizations?: BrainSessionFinalization[];
   unread_result: boolean;
   /** One line about the newest outcome; daemons before 0.2.1 omit it. */

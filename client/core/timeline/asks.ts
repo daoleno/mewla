@@ -28,6 +28,7 @@ export interface BrainAsk {
   places: { message_id: string; block: number }[];
   settles?: { message_id: string; block: number }[];
   asked_at: string;
+  closed_at?: string;
   state: "open" | "answered" | "settled" | "dismissed";
   answer?: string;
 }

@@ -108,7 +108,10 @@ func Project(snapshot brain.Snapshot, now time.Time) State {
 func ProjectInput(in Input, now time.Time) State {
 	snapshot := in.Snapshot
 	state := State{Kind: KindIdle, Workers: []Worker{}, Items: []Item{}}
-	running := runningWorkers(snapshot.Workers, now)
+	// Native views infer a running row from KindRunning even when Items
+	// is empty. Derive that signal from the same things as the count.
+	surface := project(in, now)
+	running := runningWorkers(snapshot.Workers, surface.executing, now)
 	if len(running) > 0 {
 		state.Kind = KindRunning
 		state.WorkerCount = len(running)
@@ -139,7 +142,6 @@ func ProjectInput(in Input, now time.Time) State {
 		}
 	}
 
-	surface := project(in, now)
 	state.Items = surface.items()
 	state.Running = len(surface.running)
 	state.Waiting = surface.waiting
@@ -181,10 +183,10 @@ type runningWorker struct {
 
 // runningWorkers are the delegated, visible Workers the watcher classifies as
 // running, earliest start first.
-func runningWorkers(workers []brain.WorkerRef, now time.Time) []runningWorker {
+func runningWorkers(workers []brain.WorkerRef, executing map[string]bool, now time.Time) []runningWorker {
 	var out []runningWorker
 	for _, ref := range workers {
-		if ref.Hidden || !ref.Delegated || ref.Status != string(classifier.StateRunning) {
+		if !executing[ref.ID] || ref.Hidden || !ref.Delegated || ref.Status != string(classifier.StateRunning) {
 			continue
 		}
 		started := ref.Updated

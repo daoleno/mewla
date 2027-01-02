@@ -106,8 +106,8 @@ func TestLiveStateGetReportsCurrentState(t *testing.T) {
 	f := newLiveFixture(t)
 	started := time.Now().Add(-20 * time.Second)
 	f.set(brain.Snapshot{
-		Workers:     []brain.WorkerRef{{ID: "w1", Name: "main:7", Status: "running", Phase: "releasing", Delegated: true, StartedAt: &started}},
-		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1"}},
+		Workers:     []brain.WorkerRef{{ID: "w1", Name: "main:7", Status: "running", Phase: "releasing", Delegated: true, StartedAt: &started, Updated: started}},
+		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "w1", Live: true}}}},
 	})
 	f.send(t, map[string]any{"type": "live_state_get", "request_id": "r1"})
 	message := readWebSocketType(t, f.conn, "live_state")
@@ -339,7 +339,7 @@ func TestLiveStateIsPushedOnlyToADeviceThatAskedForIt(t *testing.T) {
 	hub := f.server.liveRuntime()
 	running := func() brain.Snapshot {
 		started := time.Now().Add(-time.Second)
-		return brain.Snapshot{Workers: []brain.WorkerRef{{ID: "w", Name: "w", Status: "running", Phase: "working", Delegated: true, StartedAt: &started}}}
+		return brain.Snapshot{CurrentWork: []brain.CurrentWork{{ID: "job", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "w", Live: true}}}}, Workers: []brain.WorkerRef{{ID: "w", Name: "w", Status: "running", Phase: "working", Delegated: true, StartedAt: &started, Updated: started}}}
 	}
 
 	// Registered without the flag: nothing is pushed, and the flag is false.

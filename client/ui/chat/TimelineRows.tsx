@@ -549,7 +549,7 @@ export function WorkHeader(props: { id: string; label: string; screens?: ThreadS
   cleanup(() => node && props.place?.gone(node));
   const row = computed(() => {
     const t = tray();
-    return workHeaderRow([...t.fresh, ...t.progress, ...t.stuck, ...t.waiting, ...t.parts, ...t.today, ...t.done], t.needs, props.id, props.label);
+    return workHeaderRow([...t.progress, ...t.stuck, ...t.waiting, ...t.parts, ...t.today, ...t.done], t.needs, props.id, props.label);
   });
   const { screen, words } = createCardScreen(() => (props.screens?.placeOf(props.message?.() ?? "", props.id) ? { work: props.id } : null), () => row().title);
   // While its agent uses a screen, the line says what it does there; asking for the person comes first.
