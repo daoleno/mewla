@@ -696,7 +696,94 @@ describe("the Feed", () => {
     await app.waitFor("label:Feed, something new", { timeout: 5_000 });
   });
 
-  test("a look that found nothing, or failed, says so once in a line that goes away", async () => {
+  test("a failed background update leaves one notice above the old cards", async () => {
+    const app = await scene();
+    const trouble = "Web search failed.";
+    await app.host.send("feed.now", { trouble });
+    await app.wait(400);
+    await openFeed(app);
+    await app.waitFor("id:feed-issue", { timeout: 3000 });
+    expect([app.shows(trouble), app.shows("id:feed-toast"), app.shows("id:feed-card-fc-1")]).toEqual([true, false, true]);
+    expect(app.texts("id:feed-batch")[0]).toMatch(/^Latest cards · [A-Z][a-z]{2} \d+, \d{4}, \d+:\d{2} [AP]M$/);
+    const at = app.layout("id:feed-issue")!;
+    expect(at.y + at.height <= app.layout("id:feed-stream")!.y + 1).toBe(true);
+    await app.host.send("feed.now", { trouble });
+    await app.wait(400);
+    expect(app.layout("id:feed-issue")!.height).toBe(at.height);
+    expect(app.texts().filter((line) => line === trouble).length).toBe(1);
+    await app.scroll("id:feed-list", 180);
+    await app.wait(400);
+    expect(app.layout("id:feed-issue")!.y).toBe(at.y);
+    await app.press("id:feed-saved");
+    await app.wait(400);
+    expect(app.shows("id:feed-issue")).toBe(false);
+    await app.press("id:feed-saved");
+    await app.wait(400);
+    expect([app.shows("id:feed-issue"), app.shows("id:feed-toast")]).toEqual([true, false]);
+    await app.press("id:page-back");
+    await app.wait(400);
+    await openFeed(app);
+    expect([app.shows("id:feed-issue"), app.shows("id:feed-toast")]).toEqual([true, false]);
+    expect(asked(app).some((one) => one.action === "again")).toBe(false);
+    await app.host.send("feed.now", { trouble: "", making: false });
+    await app.wait(400);
+    expect([app.shows("id:feed-issue"), app.shows("id:feed-card-fc-1")]).toEqual([false, true]);
+  });
+
+  test("the latest batch includes waiting cards without marking them seen", async () => {
+    const app = await scene();
+    const batch = (id: string, day: number) => ({
+      id, made_at: new Date(2030, 2, day, 8, 15).toISOString(),
+      cards: [{ id, headline: id, url: `https://example.org/${id}` }],
+    });
+    const previous = batch("previous", 5);
+    const latest = batch("latest", 6);
+    const trouble = "Web search failed.";
+    await app.host.send("feed.now", { rounds: [previous], trouble });
+    await app.wait(400);
+    await openFeed(app);
+    expect(app.texts("id:feed-batch")).toEqual(["Latest cards · Mar 5, 2030, 8:15 AM"]);
+    await app.host.send("feed.now", { making: true, rounds: [latest, previous] });
+    await app.waitFor("id:feed-new", { timeout: 3000 });
+    expect(app.shows("id:feed-issue")).toBe(false);
+    await app.host.send("feed.now", { making: false, trouble });
+    await app.waitFor("id:feed-issue", { timeout: 3000 });
+    expect(app.texts("id:feed-batch")).toEqual(["Latest cards · Mar 6, 2030, 8:15 AM"]);
+    expect(asked(app).some((one) => one.round === latest.id)).toBe(false);
+    await app.press("id:feed-new");
+    await app.waitFor("id:feed-card-latest", { timeout: 3000 });
+    expect(app.texts("id:feed-batch")).toEqual(["Latest cards · Mar 6, 2030, 8:15 AM"]);
+    await app.host.send("feed.now", { making: true, trouble: "" });
+    await app.wait(400);
+    expect(app.shows("id:feed-issue")).toBe(false);
+    await app.host.send("feed.now", { making: false, trouble: "" });
+    await app.wait(400);
+    expect([app.shows("id:feed-issue"), app.shows("id:feed-toast")]).toEqual([false, false]);
+  });
+
+  test("no cards keep the existing failure action without a batch time", async () => {
+    const app = await scene({ rounds: "none" });
+    await app.host.send("feed.now", { trouble: "Web search failed." });
+    await app.wait(400);
+    await openFeed(app);
+    expect([app.shows("id:feed-trouble-action"), app.shows("id:feed-issue"), app.shows("id:feed-batch")]).toEqual([true, false, false]);
+  });
+
+  test("a legacy failure keeps its generic reason and never guesses a stage", async () => {
+    const app = await scene();
+    const trouble = "The last round could not be finished.";
+    const batch = { id: "old", seen: true, cards: [{ id: "one", headline: "Old card", url: "https://example.org/old" }] };
+    await app.host.send("feed.now", { trouble, rounds: [{ ...batch, made_at: "2026-12-31T19:25:00" }] });
+    await app.wait(400);
+    await openFeed(app);
+    expect(app.texts("id:feed-batch")).toEqual(["Latest cards · Dec 31, 2026, 7:25 PM"]);
+    await app.host.send("feed.now", { trouble, rounds: [batch] });
+    await app.wait(400);
+    expect(app.shows("id:feed-batch")).toBe(false);
+    expect([app.shows(trouble), app.shows("Web search failed."), app.shows("id:feed-toast")]).toEqual([true, false, false]);
+  });
+
+  test("an empty look fades, and a failed look leaves the refresh action available", async () => {
     const none = await scene({ finds: "nothing" });
     await openFeed(none);
     await pull(none);

@@ -98,6 +98,15 @@ func (u *unfinished) stopped() {
 	u.Out = 0
 }
 
+// stepFailure retains the cause for callers. Use the local stage to describe
+// a failure without showing diagnostic text from the provider.
+type stepFailure struct {
+	step string
+	error
+}
+
+func (e stepFailure) Unwrap() error { return e.error }
+
 // ask puts a question, counts what it took, also when it failed, and reads its
 // answer. That it is out is kept first: a daemon that is killed counts nothing.
 func ask[T any](ctx context.Context, u *unfinished, step string, which AskFunc, system, prompt, schema string) (T, error) {
@@ -119,10 +128,10 @@ func ask[T any](ctx context.Context, u *unfinished, step string, which AskFunc, 
 		u.Cost.add(step, usage)
 	})
 	if err != nil {
-		return out, err
+		return out, stepFailure{step, err}
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, errors.New("the answer cannot be read")
+		return out, stepFailure{step, errors.New("the answer cannot be read")}
 	}
 	return out, nil
 }

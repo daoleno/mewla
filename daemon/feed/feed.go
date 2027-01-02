@@ -343,8 +343,7 @@ func (s *Store) SetEnabled(on bool) error {
 	})
 }
 
-// Plain is an error in words for the person; any other is shown to them as
-// troubleElse, and its own words go to the log.
+// Plain is an error in words for the person, such as a missing prerequisite.
 type Plain string
 
 func (p Plain) Error() string { return string(p) }
@@ -353,6 +352,23 @@ func (p Plain) Error() string { return string(p) }
 func inWords(err error) string {
 	if said := Plain(""); errors.As(err, &said) {
 		return said.Error()
+	}
+	var failure stepFailure
+	if errors.As(err, &failure) {
+		switch failure.step {
+		case "reading":
+			return "Feed reading failed."
+		case "privacy":
+			return "Privacy check failed."
+		case "finding":
+			return "Web search failed."
+		case "sourcing":
+			return "Source search failed."
+		case "checking":
+			return "Source check failed."
+		case "writing":
+			return "Card writing failed."
+		}
 	}
 	return troubleElse.Error()
 }

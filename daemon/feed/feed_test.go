@@ -605,7 +605,7 @@ func TestAFailedRoundSaysSoAndIsTriedLater(t *testing.T) {
 	for range 2 {
 		r.look(t.Context(), func() []time.Time { return nil }, time.UTC)
 	}
-	if view, _ := r.View(); r.find.calls != 1 || view.Trouble != troubleElse.Error() {
+	if view, _ := r.View(); r.find.calls != 1 || view.Trouble != "Web search failed." {
 		t.Errorf("%d looks, %q", r.find.calls, view.Trouble)
 	}
 	// What is meant for the person is told as it is.
