@@ -10,6 +10,7 @@ import { checkComputer } from "../../core/settings/computer";
 import { addPairedServer, current, servers, switchTo } from "../session";
 import { isMacApp } from "./app";
 import { lightsInset, STRIP } from "../../core/mac/strip";
+import { windowZoom } from "./zoom";
 
 export { isMacApp };
 
@@ -18,7 +19,10 @@ export { isMacApp };
  * traffic lights in the strip's top left, as far from the window's top as from its side (core/mac/strip.ts); the panes'
  * headers share the strip's height.
  */
-export const MAC_TITLE_BAR: TitleBarOptions = { style: "hidden", height: STRIP.height, controlsOffset: { x: lightsInset(), y: lightsInset() } };
+export function macTitleBar(): TitleBarOptions {
+  const inset = lightsInset(windowZoom());
+  return { style: "hidden", height: STRIP.height, controlsOffset: { x: inset, y: inset } };
+}
 
 /** The window, shown again after ⌘W hid it, in front. */
 export function showMainWindow(): void {

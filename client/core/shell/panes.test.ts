@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { headerEdge, leftToggleX, paneToggleY, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden, INSPECTOR_KEY } from "./panes";
+import { headerEdge, leftToggleX, paneToggleY, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, paneToggleLabel, panes, rightColumn, storedHidden, INSPECTOR_KEY } from "./panes";
+import { afterLights } from "../mac/strip";
 import { buildPaletteItems } from "../web/palette";
 import { desktopShortcutRows } from "../web/shortcuts";
 
@@ -105,14 +106,14 @@ describe("the toggles' words and keys", () => {
 
 describe("headerEdge", () => {
   test("a Mac window's hidden pane: the toggle stands after the traffic lights and the header starts after it", () => {
-    expect(leftToggleX(true, 12)).toBe(PANE_TOGGLE_AFTER_LIGHTS);
-    expect(headerEdge({ left: true, right: false, lights: true, size: 28, margin: 12 })).toBe(PANE_TOGGLE_AFTER_LIGHTS + 28 + 8);
+    expect(leftToggleX(true, 12)).toBe(afterLights());
+    expect(headerEdge({ left: true, right: false, lights: true, size: 28, margin: 12 })).toBe(afterLights() + 28 + 8);
   });
 
   test("a browser: the toggle at the margin; the larger end wins so a centred row stays over its content", () => {
     expect(headerEdge({ left: true, right: false, lights: false, size: 36, margin: 12 })).toBe(56);
     expect(headerEdge({ left: false, right: true, lights: false, size: 36, margin: 12 })).toBe(56);
-    expect(headerEdge({ left: true, right: true, lights: true, size: 28, margin: 12 })).toBe(PANE_TOGGLE_AFTER_LIGHTS + 36);
+    expect(headerEdge({ left: true, right: true, lights: true, size: 28, margin: 12 })).toBe(afterLights() + 36);
     expect(headerEdge({ left: false, right: false, lights: true, size: 28, margin: 12 })).toBe(0);
   });
 });

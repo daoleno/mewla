@@ -355,15 +355,6 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:sessions-empty", { timeout: 10_000 });
   }, 30_000);
 
-  test("the View menu's ⌘+ and ⌘− step the terminal's text size from 13, and the size is kept", async () => {
-    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}) });
-    await app.waitFor("id:composer", { timeout: 15_000 });
-    await app.keyboard.press("mod+plus");
-    await app.keyboard.press("mod+plus");
-    await app.keyboard.press("mod+minus");
-    await app.waitUntil(() => app.storage()["mewla:terminal_font_size"] === "14");
-  }, 30_000);
-
   test("a fresh Mac enables trusted LAN only after consent, under This Wi‑Fi", async () => {
     let enabled = false;
     const host = macHost({ pairPhone: true });
@@ -1239,7 +1230,7 @@ describe("Mewla for Mac", () => {
   }, 40_000);
 
   test("a Mac window: the left toggle after the traffic lights (92, in the 52 strip) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
-    // The window's hidden title bar, as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given.
+    // The window's hidden title bar, as mac.ts asks for it (macTitleBar): headless draws none, so its area is given.
     const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }),
       modules: { "nsh/desktop": { titleBar: { height: 52, left: 79, right: 0 } } } });
     await app.waitFor("id:left-pane", { timeout: 15_000 });

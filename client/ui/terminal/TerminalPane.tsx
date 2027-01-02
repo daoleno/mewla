@@ -16,6 +16,7 @@ import { keyboardLift } from "../../core/shell/belowStack";
 import { TerminalSurface, type TerminalTheme } from "./contract";
 import { TerminalJumpControls, TerminalRendererFailure, TerminalSearchBar } from "./TerminalOverlays";
 import { keyboardOnlyWeb, WebTerminalSurface } from "./web/WebTerminalSurface";
+import { windowZoom } from "../mac/zoom";
 import { loadTerminalTextSize, setTerminalTextSize, TERMINAL_TEXT, terminalTextSize } from "./fontSize";
 import { motion } from "../../core/motion/tokens";
 import { SlowLine, StateView, states, useWait } from "../kit/wait";
@@ -332,7 +333,7 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
       {/* The terminal group (a surface, radius 20) and what floats over it, above the key bar (and so above the keyboard). */}
       <View testID="terminal-group" class={GROUP}
         style={NATIVE_PADDING ? undefined : { paddingTop: padding().top, paddingRight: padding().right, paddingBottom: padding().bottom, paddingLeft: padding().left }}>
-        <Surface testID="terminal-surface" class="flex-1" fontSize={terminalTextSize() ?? TERMINAL_TEXT.default} theme={theme()} padding={NATIVE_PADDING ? padding() : undefined}
+        <Surface testID="terminal-surface" class="flex-1" fontSize={(terminalTextSize() ?? TERMINAL_TEXT.default) * windowZoom()} theme={theme()} padding={NATIVE_PADDING ? padding() : undefined}
           ref={(node) => {
             surface = node;
             for (const [name, args] of pending.splice(0)) node.command(name, args);

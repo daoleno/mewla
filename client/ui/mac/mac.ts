@@ -19,7 +19,7 @@ import { appUpdateMenuItem } from "./appUpdateMenu";
 import { grantRequestAction } from "../../core/screen/grantRequest";
 import { getAgentUse } from "../../core/settings/computer";
 import { guidePermission } from "./permissionGuide";
-import { isMacApp, isThisMac, joinLocalDaemon, localProblem, MAC_TITLE_BAR, showMainWindow } from "./local";
+import { isMacApp, isThisMac, joinLocalDaemon, localProblem, macTitleBar, showMainWindow } from "./local";
 import { MENU_BAR_CLIPS, MENU_BAR_IMAGES } from "./menubarImages";
 import { startMacMenus } from "./menus";
 import { atLogin, readStartAtLogin, setStartAtLogin, toggleStartAtLogin } from "./login";
@@ -106,7 +106,7 @@ export function startMac(): void {
       if (main !== wired) {
         const first = wired === null;
         wired = main;
-        main.set({ titleBar: MAC_TITLE_BAR, transparent: true, closeOnPress: false });
+        main.set({ titleBar: macTitleBar(), transparent: true, closeOnPress: false });
         // Started again in place of a window that was closed (an update's hand-over, ui/update/update.ts): it stays
         // closed, only the menu bar cat, as before.
         if (first && params.startHidden) {
@@ -126,6 +126,11 @@ export function startMac(): void {
         offerShortcutOnce();
       });
     });
+  });
+  // The traffic lights stay centred in the strip at every zoom (core/mac/strip.ts `lightsInset`).
+  effect(() => {
+    const titleBar = macTitleBar();
+    untracked(() => wired?.set({ titleBar }));
   });
   // The window's shown/hidden state in the log (the lifecycle checks read it).
   let wasVisible: boolean | undefined;
@@ -239,7 +244,7 @@ export function startMac(): void {
       title: peek() ? [{ text: peek()! }] : counting ? [{ text: String(now.needs) }] : undefined,
       // The cat's menu as the design draws it (DESIGN-MAC.md §2.1, `m-menu`).
       menu: withRunStop([
-        { label: "Open Mewla", shortcut: "mod+0", onSelect: showMainWindow },
+        { label: "Open Mewla", onSelect: showMainWindow },
         { label: "Quick chat", shortcut: perchShortcut() ?? undefined, onSelect: () => openPerch() },
         { type: "separator" as const },
         { label: "Pair a phone…", onSelect: () => void openPairPhone() },

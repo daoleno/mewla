@@ -51,14 +51,15 @@ export const PERCH = { width: 380, height: 560, minWidth: 340, minHeight: 420, r
 /**
  * Where the perch's window opens: the panel's top 23 pt under the menu bar (the display's visible area starts under
  * it), its left edge 30 pt left of the item's centre (the perched pet's centre under the item's), kept 8 pt inside
- * the screen.
+ * the screen. `zoom` is the windows' (./zoom.ts): the window starts where it does, and the pet's centre moves with its size.
  */
 export function perchOrigin(
   item: { x: number; y: number; width: number; height: number },
   area: { x: number; y: number; width: number; height: number },
   width: number = PERCH.width,
+  zoom = 1,
 ): { x: number; y: number } {
-  const left = Math.round(item.x + item.width / 2 - 30);
+  const left = Math.round(item.x + item.width / 2 - 30 * zoom);
   return {
     x: Math.min(Math.max(left, area.x + 8), Math.max(area.x + 8, area.x + area.width - 8 - width)),
     y: area.y + 23 - PERCH.overhang,

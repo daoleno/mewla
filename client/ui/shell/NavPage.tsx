@@ -19,6 +19,7 @@ import { bottomBarInset } from "./below";
 import { joinRail, type RailAction } from "./railPages";
 import { density, headerSize } from "../kit/density";
 import { macLightsRow } from "../mac/local";
+import { windowZoom } from "../mac/zoom";
 import { UpdateButton } from "../update/UpdateButton";
 import { HoldToSwitch } from "../computer/Switcher";
 import { lightsLead } from "../../core/mac/frame";
@@ -269,7 +270,7 @@ export function PageHeader(props: {
   const update = () => !wide() || (props.edge === "main" && !leftShown());
   // Mewla for Mac in one column (under 1024, the first-run window): the traffic lights sit in this row, so it starts
   // after them at 84, as Home's column header does (w-small). Two panes keep them in the left pane.
-  const lights = () => lightsLead(wide(), macLightsRow()) > 0;
+  const lights = () => lightsLead(wide(), macLightsRow(), windowZoom()) > 0;
   return (
     // No hairline under the bar on a phone, a tablet or the web (the mock; in dark the border showed where light's did
     // not, craft V11); on the Mac the strip's one hairline, at the same height under every pane (client/DESIGN.md "The
@@ -278,7 +279,7 @@ export function PageHeader(props: {
       style={macBar ? { height: STRIP.height, paddingLeft: PANE_INSET, paddingRight: stripCorner() } : undefined}
       onContextMenu={mac && props.menu ? () => props.menu?.() : undefined}>
       <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined, ...pad() }}>
-        <If when={lights()}><View testID="page-header-lights" style={{ width: afterLights() - PANE_INSET }} /></If>
+        <If when={lights()}><View testID="page-header-lights" style={{ width: afterLights(windowZoom()) - PANE_INSET }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="chevron-left" size={size.backIcon} tone="ink" />
             <If when={props.mark()}><MarkDot tone={props.mark()!.tone} /></If>

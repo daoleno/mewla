@@ -3,6 +3,7 @@ import { focusedWindow, Menu } from "nsh/desktop";
 import type { PlaceKey } from "../../core/web/places";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
 import { stepTerminalTextSize } from "../terminal/fontSize";
+import { stepWindowZoom } from "./zoom";
 import { ENLARGE_KEY, paneKey, paneToggleLabel } from "../../core/shell/panes";
 import { leftShown } from "../shell/layout";
 import { paneState, togglePane } from "../shell/panes";
@@ -65,8 +66,13 @@ export function startMacMenus(perchShortcut: () => string | null): void {
           { type: "separator" },
           { label: "Brain's Terminal", shortcut: "mod+shift+t", onSelect: () => runDesktopCommand({ kind: "brain-terminal" }) },
           { type: "separator" },
-          { label: "Bigger Terminal Text", shortcut: "mod+plus", onSelect: () => stepTerminalTextSize(1) },
-          { label: "Smaller Terminal Text", shortcut: "mod+minus", onSelect: () => stepTerminalTextSize(-1) },
+          // Every window as a whole, the terminal included; the terminal's own text size beside it, without keys.
+          { label: "Zoom In", shortcut: "mod+plus", onSelect: () => stepWindowZoom(1) },
+          { label: "Zoom Out", shortcut: "mod+minus", onSelect: () => stepWindowZoom(-1) },
+          { label: "Actual Size", shortcut: "mod+0", onSelect: () => stepWindowZoom(0) },
+          { type: "separator" },
+          { label: "Bigger Terminal Text", onSelect: () => stepTerminalTextSize(1) },
+          { label: "Smaller Terminal Text", onSelect: () => stepTerminalTextSize(-1) },
           { label: "Default Terminal Text Size", onSelect: () => stepTerminalTextSize(0) },
           { type: "separator" },
           { role: "toggleFullScreen" },

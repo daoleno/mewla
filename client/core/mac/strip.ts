@@ -10,7 +10,8 @@
  *
  * Derived, never chosen: a control in a corner sits `(height - well) / 2` from the top and from the side (`stripCorner`);
  * the lights, the system's 14 pt circles 23 apart, sit `(height - 14) / 2` from both (`lightsInset`); the first thing
- * after them starts a corner past the zoom button, rounded up to the grid (`afterLights`).
+ * after them starts a corner past the zoom button, rounded up to the grid (`afterLights`). The system draws the lights at
+ * their own size at every zoom (./zoom.ts), so in the zoomed window's points they are `zoom` times smaller.
  */
 export const STRIP = { height: 52, well: 28, gap: 4, group: 16 } as const;
 
@@ -23,8 +24,8 @@ export const LIGHTS = { size: 14, pitch: 23 } as const;
 /** A control in a corner: as far from the window's top as from its side (12). */
 export const stripCorner = (): number => (STRIP.height - STRIP.well) / 2;
 /** The lights' inset from the window's top and from its left, the title bar's `controlsOffset` (19). */
-export const lightsInset = (): number => (STRIP.height - LIGHTS.size) / 2;
+export const lightsInset = (zoom = 1): number => (STRIP.height - LIGHTS.size / zoom) / 2;
 /** Where the zoom button ends (79). */
-export const lightsEnd = (): number => lightsInset() + 2 * LIGHTS.pitch + LIGHTS.size;
+export const lightsEnd = (zoom = 1): number => lightsInset(zoom) + (2 * LIGHTS.pitch + LIGHTS.size) / zoom;
 /** Where the first control (or a row) after the lights starts (92). */
-export const afterLights = (): number => onGrid(lightsEnd() + stripCorner());
+export const afterLights = (zoom = 1): number => onGrid(lightsEnd(zoom) + stripCorner());

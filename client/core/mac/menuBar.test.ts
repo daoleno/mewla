@@ -39,6 +39,10 @@ describe("the perch under the item", () => {
     expect(perchOrigin({ x: 1490, y: 0, width: 22, height: 24 }, area)).toEqual({ x: 1124, y: 28 });
     expect(perchOrigin({ x: 0, y: 0, width: 22, height: 24 }, area)).toEqual({ x: 8, y: 28 });
   });
+  test("zoomed, the pet stays under the item and the wider window inside the screen", () => {
+    expect(perchOrigin({ x: 900, y: 0, width: 30, height: 24 }, area, 570, 1.5)).toEqual({ x: 870, y: 28 });
+    expect(perchOrigin({ x: 1490, y: 0, width: 22, height: 24 }, area, 570, 1.5)).toEqual({ x: 934, y: 28 });
+  });
 });
 
 describe("Stop Mewla on this Mac", () => {

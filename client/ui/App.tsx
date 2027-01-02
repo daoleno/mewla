@@ -21,6 +21,7 @@ import { wantTyping } from "./shell/desktop/keys";
 import { tray } from "./tray/state";
 import { startAppUpdate } from "./update/update";
 import { startMac } from "./mac/mac";
+import { loadWindowZoom } from "./mac/zoom";
 import { followAppDaily } from "./more/settings/usage";
 import { followComicsSwitch } from "./chat/comic/state";
 import { followFeed } from "./feed/state";
@@ -33,8 +34,9 @@ import "./kit/monoFont";
 
 async function start(): Promise<void> {
   // Where chats were read to before this start (a reload while reading), before any chat opens. And which build this is,
-  // for the first connection to say; a host that is slow to answer holds nothing up.
-  await Promise.all([loadReadingPlaces(), Promise.race([readAppBuild(), new Promise((resolve) => setTimeout(resolve, 300))])]);
+  // for the first connection to say; a host that is slow to answer holds nothing up. And the Mac window's zoom, so its
+  // first page is drawn at it.
+  await Promise.all([loadReadingPlaces(), loadWindowZoom(), Promise.race([readAppBuild(), new Promise((resolve) => setTimeout(resolve, 300))])]);
   await loadSession();
   await reopenKeptPlace();
   void loadCrashReports();

@@ -6,6 +6,8 @@ import { PERCH as FRAME, perchOrigin } from "../../core/mac/menuBar";
 import { PERCH_EDGE, PERCH_RIM } from "../../core/mac/materials";
 import { HomeCat } from "../home/Cat";
 import { DensityContext } from "../kit/density";
+import { zoomedFrame } from "../../core/mac/zoom";
+import { windowZoom } from "./zoom";
 import { Icon } from "../kit/Icon";
 import { MaterialTint } from "./materials";
 import { StateControl } from "../tray/StateControl";
@@ -21,6 +23,7 @@ import { dropGlance, glanceNow, quickRun, stopBrainOnScreen } from "./glance";
 export const PERCH = "perch";
 /** The window: the panel and, above it, the pet's overhang. */
 const SIZE = { width: FRAME.width, height: FRAME.height + FRAME.overhang };
+const MIN_SIZE = { width: FRAME.minWidth, height: FRAME.minHeight + FRAME.overhang };
 
 type Bounds = { origin: { x: number; y: number }; size: { width: number; height: number } };
 
@@ -128,6 +131,7 @@ function RunPanel(props: { onChat: () => void }) {
  */
 function Perch() {
   const stack = createNavStack<{ name: "home" }>([{ name: "home" }]);
+  const self = currentWindow();
   // A perch opens under the cat; moved more than a few points by its header, it is detached.
   perchDetached.set(false);
   let opened: { x: number; y: number } | null = null;
@@ -137,12 +141,24 @@ function Perch() {
     if (!opened) return void (opened = at);
     if (Math.abs(at.x - opened.x) + Math.abs(at.y - opened.y) > 8) untracked(detachPerch);
   });
+  // Zoomed while it is open, the panel takes the zoom's size where it stands, as large to its layout as before.
+  let drawnAt = untracked(windowZoom);
+  effect(() => {
+    const zoom = windowZoom();
+    untracked(() => {
+      const size = self.state()?.bounds.size;
+      if (zoom === drawnAt || !size) return;
+      const now = { width: size.width / drawnAt, height: size.height / drawnAt };
+      drawnAt = zoom;
+      self.set({ minSize: perchSize(MIN_SIZE) });
+      self.setBounds({ size: perchSize(now) });
+    });
+  });
   // What a press in the perch opens in the window (a tray row, a request card's Open, a Work card: the pages live in
   // the window's stack) brings the window up on it, and the perch closes (owner 12-02: "2 needs you" did nothing).
   // Only while the perch has the focus, so it is the person's press here: a detached perch stays beside the window
   // they use; a computer switch going back to Brain's home opens nothing.
   perchTrayOpen.set(false);
-  const self = currentWindow();
   let before = JSON.stringify(untracked(shown));
   effect(() => {
     const now = shown();
@@ -188,11 +204,22 @@ function Perch() {
   );
 }
 
-function origin(item: Bounds | null): { x: number; y: number } | "center" {
+/** The display an item is on, else the primary one. */
+function displayOf(item: Bounds | null) {
   const screens = displays();
   const inside = (b: Bounds, p: { x: number; y: number }) =>
     p.x >= b.origin.x && p.x < b.origin.x + b.size.width && p.y >= b.origin.y && p.y < b.origin.y + b.size.height;
-  const display = (item && screens.find((d) => inside(d.bounds, item.origin))) ?? screens.find((d) => d.primary) ?? screens[0];
+  return (item && screens.find((d) => inside(d.bounds, item.origin))) ?? screens.find((d) => d.primary) ?? screens[0];
+}
+
+/** A size of the perch at the zoom, in the screen's points, inside the display it opens on (8 pt left at the edges). */
+function perchSize(size: { width: number; height: number }, item: Bounds | null = lastItem) {
+  const area = displayOf(item)?.visibleBounds.size;
+  return zoomedFrame(size, windowZoom(), area && { width: area.width - 16, height: area.height - 16 });
+}
+
+function origin(item: Bounds | null): { x: number; y: number } | "center" {
+  const display = displayOf(item);
   if (!display) return "center";
   const area = display.visibleBounds;
   // Without a click, under the right end of the menu bar, where the item sits.
@@ -200,6 +227,8 @@ function origin(item: Bounds | null): { x: number; y: number } | "center" {
   return perchOrigin(
     { x: at.origin.x, y: at.origin.y, width: at.size.width, height: at.size.height },
     { x: area.origin.x, y: area.origin.y, width: area.size.width, height: area.size.height },
+    perchSize(SIZE, item).width,
+    windowZoom(),
   );
 }
 
@@ -208,10 +237,7 @@ function origin(item: Bounds | null): { x: number; y: number } | "center" {
  * 6 pt under the bar, inside the screen. The stock host gives no item frame: the last click's, else the bar's right end.
  */
 export function underItem(width: number): { x: number; y: number } | "center" {
-  const screens = displays();
-  const inside = (b: Bounds, p: { x: number; y: number }) =>
-    p.x >= b.origin.x && p.x < b.origin.x + b.size.width && p.y >= b.origin.y && p.y < b.origin.y + b.size.height;
-  const display = (lastItem && screens.find((d) => inside(d.bounds, lastItem!.origin))) ?? screens.find((d) => d.primary) ?? screens[0];
+  const display = displayOf(lastItem);
   if (!display) return "center";
   const area = display.visibleBounds;
   const x = lastItem ? lastItem.origin.x : area.origin.x + area.size.width - 120;
@@ -236,9 +262,9 @@ export function openPerch(): void {
     // still makes it key; the main window stays where it was, behind, hidden or closed.
     activate: false,
     title: "Mewla",
-    defaultSize: SIZE,
-    defaultPosition: origin(lastItem),
-    minSize: { width: FRAME.minWidth, height: FRAME.minHeight + FRAME.overhang },
+    defaultSize: untracked(() => perchSize(SIZE)),
+    defaultPosition: untracked(() => origin(lastItem)),
+    minSize: untracked(() => perchSize(MIN_SIZE)),
     resizable: true,
     workspaces: "all",
     level: "floating",

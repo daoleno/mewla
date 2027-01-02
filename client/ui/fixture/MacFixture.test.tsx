@@ -7,7 +7,7 @@ import { FIXTURE_NOW, storage } from "./scenario";
 // scripted workbench as this Mac's own daemon and shows the mock's Sessions in the left pane.
 type App = Awaited<ReturnType<typeof open>>;
 
-/** The window's hidden title bar as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given. */
+/** The window's hidden title bar as mac.ts asks for it (macTitleBar): headless draws none, so its area is given. */
 const TITLE_BAR = { "nsh/desktop": { titleBar: { height: STRIP.height, left: lightsEnd(), right: 0 } } };
 
 /**
