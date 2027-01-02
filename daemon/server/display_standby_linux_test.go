@@ -76,6 +76,18 @@ func TestStandbyTrustAndStop(t *testing.T) {
 				}
 			}
 			_ = v.closedWith()
+			// Socket invalidation races the handler draining its cancelled
+			// capture and input goroutines. Wait for the handler to return.
+			deadline := time.Now().Add(time.Second)
+			for {
+				if _, busy := s.standbyDevices.Load(device); !busy {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("active grant failed to drain")
+				}
+				time.Sleep(time.Millisecond)
+			}
 			if s.viewers.Load() != 0 || service.List()[0].Viewers != 0 {
 				t.Fatal("monitor remained attached")
 			}
