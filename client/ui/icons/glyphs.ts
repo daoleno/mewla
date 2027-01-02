@@ -1245,6 +1245,7 @@ export const MEWLA_GLYPHS = {
       "M20.75,11.75V18.5",
     ],
   },
+  history: { strokes: ["M3,4V10H9", "M3.4,9.6A9,9 0 1 1 4.5,17", "M12,7V12L15.5,14"] },
   time: {
     strokes: [
       RING,

@@ -16,6 +16,10 @@ func worker(id, name, status, phase string, started time.Time) brain.WorkerRef {
 	return brain.WorkerRef{ID: id, Name: name, Status: status, Phase: phase, Delegated: true, StartedAt: &started, Updated: started}
 }
 
+func liveWork(id string) brain.CurrentWork {
+	return brain.CurrentWork{ID: "work-" + id, AttemptSessionID: id, WorkerSessions: []brain.WorkWorkerSession{{SessionID: id, Live: true}}}
+}
+
 func TestProjectIdle(t *testing.T) {
 	state := Project(brain.Snapshot{}, t0)
 	if state.Kind != KindIdle || state.WorkerCount != 0 || state.Question != nil || state.RunKey != "" || state.StartedAt != 0 {
@@ -27,7 +31,7 @@ func TestProjectRunningSingleUsesWorkTitleAndPhase(t *testing.T) {
 	started := t0.Add(-20 * time.Second)
 	snapshot := brain.Snapshot{
 		Workers:     []brain.WorkerRef{worker("w1", "main:7", "running", "releasing", started)},
-		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1"}},
+		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1", WorkerSessions: liveWork("w1").WorkerSessions}},
 	}
 	state := Project(snapshot, t0)
 	if state.Kind != KindRunning || state.Title != "perpetuo-fre17-18" || state.Phase != "releasing" {
@@ -46,7 +50,7 @@ func TestProjectRunningMultiCollapsesToCountAndIgnoresNonRunning(t *testing.T) {
 	hidden.Hidden = true
 	notDelegated := worker("n", "plain", "running", "", t0)
 	notDelegated.Delegated = false
-	snapshot := brain.Snapshot{Workers: []brain.WorkerRef{
+	snapshot := brain.Snapshot{CurrentWork: []brain.CurrentWork{liveWork("a"), liveWork("b"), liveWork("d"), liveWork("e")}, Workers: []brain.WorkerRef{
 		worker("a", "alpha", "running", "working", t0.Add(-3*time.Minute)),
 		worker("b", "beta", "running", "reading", t0.Add(-1*time.Minute)),
 		worker("c", "gamma", "blocked", "", t0.Add(-5*time.Minute)),
@@ -127,8 +131,9 @@ func (s *sink) all() []State {
 func TestProjectorReportsOnlyMaterialChanges(t *testing.T) {
 	out := &sink{}
 	p := NewProjector(1000, 0, out.add)
+	p.now = func() time.Time { return t0 }
 	running := func(phase string, started time.Time) brain.Snapshot {
-		return brain.Snapshot{Workers: []brain.WorkerRef{worker("w", "w", "running", phase, started)}}
+		return brain.Snapshot{CurrentWork: []brain.CurrentWork{liveWork("w")}, Workers: []brain.WorkerRef{worker("w", "w", "running", phase, started)}}
 	}
 	p.Observe(Input{Snapshot: brain.Snapshot{}})
 	p.Observe(Input{Snapshot: brain.Snapshot{}})
@@ -179,8 +184,9 @@ func TestProjectorSequenceOrdersAcrossRestarts(t *testing.T) {
 func TestProjectorDebounceCoalescesBurst(t *testing.T) {
 	out := &sink{}
 	p := NewProjector(1, 40*time.Millisecond, out.add)
+	p.now = func() time.Time { return t0 }
 	for _, phase := range []string{"reading", "planning", "working"} {
-		p.Observe(Input{Snapshot: brain.Snapshot{Workers: []brain.WorkerRef{worker("w", "w", "running", phase, t0)}}})
+		p.Observe(Input{Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{liveWork("w")}, Workers: []brain.WorkerRef{worker("w", "w", "running", phase, t0)}}})
 	}
 	if len(out.all()) != 0 {
 		t.Fatal("nothing is reported before the debounce")

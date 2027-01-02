@@ -27,7 +27,7 @@ function model(s: Snapshot): TrayModel {
   const rows = (status: "running" | "done") => s.works.flatMap((w, i): WorkListRow[] => (w.status === status && (status === "running" || w.unread) ? [{ id: `k${i}`, title: `Work ${i}`, project: w.project }] : []));
   const input: TrayInput = {
     hasServer: true, computerName: "atlas", connection: s.connection, pairAgain: false, surface: "chat",
-    workers, work: { needs: [], fresh: rows("done"), progress: rows("running").filter((_, i) => i % 3 === 0), stuck: rows("running").filter((_, i) => i % 3 === 1), waiting: rows("running").filter((_, i) => i % 3 === 2) },
+    workers, work: { needs: [], fresh: [], done: rows("done"), progress: rows("running").filter((_, i) => i % 3 === 0), stuck: rows("running").filter((_, i) => i % 3 === 1), waiting: rows("running").filter((_, i) => i % 3 === 2) },
     today: [], alerts: [], now: NOW,
   };
   return trayModel(input);
@@ -72,7 +72,7 @@ test("prop: what filters the tray is always a chip on screen, and it never leave
         expect(liveFilter(m, live)).toBe(live);
         if (live.project) expect(m.projects).toContain(live.project);
         const f = filterTray(m, live);
-        const listed = f.needs.length + f.fresh.length + f.progress.length + f.stuck.length + f.waiting.length + f.done.length;
+        const listed = f.needs.length + f.progress.length + f.stuck.length + f.waiting.length + f.done.length;
         if (live.project) expect(listed).toBeGreaterThan(0);
       }
     }),
@@ -84,7 +84,7 @@ test("a filter that still holds is the same object, so the pane's model tick doe
   const m = model({ connection: "connected", sessions: 2, works: [{ status: "done", unread: true, project: "Mewla" }, { status: "running", unread: false, project: "Looper" }] });
   const picked: TrayFilter = { project: "Mewla" };
   expect(liveFilter(m, picked)).toBe(picked);
-  // The project's chip goes (fewer than two projects left): its filter goes with it.
+  // The project's chip goes: its filter goes with it.
   const one = model({ connection: "connected", sessions: 2, works: [{ status: "done", unread: false, project: "Mewla" }] });
   expect(liveFilter(one, picked)).toEqual({});
 });

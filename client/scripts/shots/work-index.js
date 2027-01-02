@@ -1,0 +1,23 @@
+// client/scripts/shots.sh --entry "$PWD/client/ui/fixture/WorkIndexApp.tsx" client/scripts/shots/work-index.js
+await app.setViewport(390, 844);
+await app.waitFor("text:6 in progress", { timeout: 20000 });
+await app.press("id:state-control");
+await app.waitFor("id:tray-waiting-toggle");
+await app.wait(500);
+await shot("work");
+await app.press("id:state-control");
+await app.waitFor("id:tray-waiting-toggle");
+await app.press("id:tray-waiting-toggle");
+await app.waitFor("text:Copy review");
+await app.wait(500);
+await snap("waiting");
+await app.press("id:tray-history");
+await app.waitFor("id:work-changes");
+await app.wait(500);
+await snap("changes");
+await app.press("id:tray-back");
+await app.press("id:tray-waiting-toggle");
+await app.press("text:Import notes");
+await app.waitFor("id:work-outcomes");
+await app.wait(500);
+await snap("detail");

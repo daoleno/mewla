@@ -18,7 +18,7 @@ export const catNow = computed(() => {
   return catState({
     kind: t.state.kind,
     starting: brainSurface({ hasServer: Boolean(current()), connected: connection() === "connected", snapshot: brain() }) === "waking",
-    needs: t.needs.length,
+    needs: t.needsCount,
     brainTurn: brainThread().conversation?.activity?.status === "running",
     // The count the state control says: what waits or is stuck doesn't wake it.
     running: t.progress.length,

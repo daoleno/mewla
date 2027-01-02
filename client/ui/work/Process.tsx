@@ -176,9 +176,9 @@ export function ProcessSection(props: {
   return (
     <View testID="work-process-section">
       <View ref={(node) => { header = node; }}>
-        <Button testID="work-process" accessibilityLabel={`Process, ${props.rows().length}${props.open() ? ", open" : ""}`} onPress={() => props.hold(() => header, () => props.open.set(!props.open()))}
-          class="mt-5 min-h-[48px] flex-row items-center justify-between border-t border-border px-1 active:opacity-60">
-          <Text class="text-body">Process</Text>
+        <Button testID="work-process" accessibilityState={{ expanded: props.open() }} accessibilityLabel={`Activity, ${props.rows().length}${props.open() ? ", open" : ""}`} onPress={() => props.hold(() => header, () => props.open.set(!props.open()))}
+          class="min-h-[50px] flex-row items-center gap-3 border-b border-border px-1 active:opacity-60">
+          <Icon name="list" size={20} /><Text class="flex-1 text-body">Activity</Text>
           <View class="flex-row items-center gap-1">
             <Text class="text-body text-muted-foreground">{`${props.rows().length}`}</Text>
             <Icon name={props.open() ? "chevron-up" : "chevron-down"} size={14} tone="soft" />

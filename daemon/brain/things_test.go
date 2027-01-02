@@ -338,11 +338,11 @@ func TestGroupingLosesNoWork(t *testing.T) {
 func TestAThingsWordsAreOfItsStanding(t *testing.T) {
 	now := time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
 	works := []CurrentWork{
-		{ID: "a", Status: WorkRunning, Shown: &WorkShown{Title: "Walls", Line: "Painting the hall", State: "Painting"}},
+		{ID: "a", Status: WorkRunning, WorkerSessions: []WorkWorkerSession{{SessionID: "s", Live: true}}, Shown: &WorkShown{Title: "Walls", Line: "Painting the hall", State: "Painting"}},
 		{ID: "b", Status: WorkWaiting, Shown: &WorkShown{Title: "Tiles", Line: "Waiting for the tiles", State: "Waiting"}},
 	}
 	said := &ThingSaid{Line: "The hall is half painted; the tiles come next", State: "Painting", Of: thingStanding(map[string]WorkStatus{"a": WorkRunning, "b": WorkWaiting})}
-	snapshot := Snapshot{CurrentWork: works, HeardUntil: now, Things: []Thing{{ID: "t-1", Name: "The flat", Works: []ThingWork{{ID: "a"}, {ID: "b"}}, Said: said}}}
+	snapshot := Snapshot{Workers: []WorkerRef{{ID: "s", Status: "running", Updated: now}}, CurrentWork: works, HeardUntil: now, Things: []Thing{{ID: "t-1", Name: "The flat", Works: []ThingWork{{ID: "a"}, {ID: "b"}}, Said: said}}}
 	if row := NewWorkList(snapshot, now).Progress[0]; row.Title != "The flat" || row.Line != said.Line || row.Thing != "t-1" || len(row.Works) != 2 {
 		t.Fatalf("row = %+v", row)
 	}

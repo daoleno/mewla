@@ -88,7 +88,7 @@ describe("Brain's sideways swipes on a phone", () => {
       { work_id: "w2", revision: 1, title: "w2", status: "running", unread_result: false, attempt_session_id: "beta", attempt_delegated: true, shown: { title: "Fix sync", line: "Retry lands", project: "Sync", changed_at: new Date(Date.now() - 120_000).toISOString() } },
       { work_id: "w3", revision: 1, title: "w3", status: "done", unread_result: true, shown: { title: "Sync on resume", line: "Merged", project: "Sync", changed_at: new Date(Date.now() - 180_000).toISOString() } },
     ] };
-    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain: { ...brain0, current_work: brain.current_work }, conversations: { "brain-host": thread } }) });
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain: { ...brain0, workers: ["alpha", "beta"].map((id) => ({ id, status: "running" })), current_work: brain.current_work }, conversations: { "brain-host": thread } }) });
     await app.waitFor("id:brain-chat", { timeout: 10_000 });
     await app.drag("id:brain-chat", { x: -180 });
     await app.waitFor("id:tray-pan");

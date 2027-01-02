@@ -49,10 +49,18 @@ export function sealAnswered(record: AnsweredRequest): void {
   sealedRequests.set([...untracked(sealedRequests).filter((s) => !keys.includes(s.key)), sealed]);
 }
 
-onTransport((transport) => transport.on("request_answered", (frame) => {
-  const record = parseAnsweredRequest((frame as Record<string, unknown>).request);
-  if (record) sealAnswered(record);
-}));
+let answerOwner: string | undefined;
+onTransport((transport, server) => {
+  if (answerOwner !== server.id) {
+    answerOwner = server.id;
+    sealedRequests.set([]);
+    answeredKeysSeen.set(new Set());
+  }
+  return transport.on("request_answered", (frame) => {
+    const record = parseAnsweredRequest((frame as Record<string, unknown>).request);
+    if (record) sealAnswered(record);
+  });
+});
 
 /** The question a notification named (core/tray/model `requestNamed`), until its Needs you row opened it (NeedsYou.tsx). */
 export const wantedRequest = signal("");

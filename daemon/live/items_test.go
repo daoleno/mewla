@@ -11,10 +11,27 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 )
 
+// A running pane needs both a Work membership and a current observation.
+func observed(ids ...string) []brain.WorkerRef {
+	var refs []brain.WorkerRef
+	for _, id := range ids {
+		refs = append(refs, brain.WorkerRef{ID: id, Status: "running", Updated: t0})
+	}
+	return refs
+}
+
+func withWork(ids ...string) brain.Snapshot {
+	snap := brain.Snapshot{Workers: observed(ids...)}
+	for _, id := range ids {
+		snap.CurrentWork = append(snap.CurrentWork, liveWork(id))
+	}
+	return snap
+}
+
 func TestItemsWorkRowCarriesItsSessionAgentAndRing(t *testing.T) {
 	joined := t0.Add(-12 * time.Minute)
 	in := Input{
-		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{{
+		Snapshot: brain.Snapshot{Workers: observed("s1"), CurrentWork: []brain.CurrentWork{{
 			ID: "w1", Title: "Quickstart rewrite", Status: brain.WorkRunning, AttemptSessionID: "s1",
 			Progress:       &brain.WorkProgress{Stage: brain.ProgressMoving, Percent: 43},
 			WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s1", Provider: "claude", Live: true, JoinedAt: joined}},
@@ -63,7 +80,7 @@ func TestItemsRingRules(t *testing.T) {
 func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 	since := t0.Add(-time.Minute)
 	in := Input{
-		Snapshot: brain.Snapshot{
+		Snapshot: brain.Snapshot{Workers: observed("a", "b"),
 			CurrentWork: []brain.CurrentWork{
 				{ID: "q", Title: "Pricing page", Status: brain.WorkRunning, Question: "14-day or\n 7-day trial?", Choices: []string{"14-day", "7-day"}, AttentionSince: &since,
 					Progress: &brain.WorkProgress{Stage: brain.ProgressMoving, Percent: 50}},
@@ -83,10 +100,10 @@ func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 		},
 	}
 	state := ProjectInput(in, t0)
-	if state.Kind != KindNeedsYou || state.NeedsCount != 3 || state.Running != 2 || state.Waiting != 2 {
+	if state.Kind != KindNeedsYou || state.NeedsCount != 3 || state.Running != 1 || state.Waiting != 2 {
 		t.Fatalf("counts: kind=%s needs=%d running=%d waiting=%d", state.Kind, state.NeedsCount, state.Running, state.Waiting)
 	}
-	if len(state.Items) != 4 {
+	if len(state.Items) != 3 {
 		t.Fatalf("every request and running row up to maxItems, got %d", len(state.Items))
 	}
 	first, second, third := state.Items[0], state.Items[1], state.Items[2]
@@ -96,7 +113,7 @@ func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 	if second.Key != "session:ask" || second.Needs != NeedsApprove || second.Agent != "codex" || second.Open != OpenSession {
 		t.Fatalf("second = %+v", second)
 	}
-	if third.Key != "session:mine" {
+	if third.Key != "work:r" {
 		t.Fatalf("then the running row that started last: %+v", third)
 	}
 	if state.Question == nil || state.RunKey != "ask:"+state.Question.ID {
@@ -109,7 +126,7 @@ func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 }
 
 func TestItemsSeveralWorkersAreOneRowWithBrainsMark(t *testing.T) {
-	in := Input{Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{{ID: "r", Title: "Release", Status: brain.WorkRunning, WorkerSessions: []brain.WorkWorkerSession{
+	in := Input{Snapshot: brain.Snapshot{Workers: observed("a", "b"), CurrentWork: []brain.CurrentWork{{ID: "r", Title: "Release", Status: brain.WorkRunning, WorkerSessions: []brain.WorkWorkerSession{
 		{SessionID: "a", Provider: "codex", Live: true, Summary: "Writing notes", JoinedAt: t0.Add(-3 * time.Minute)},
 		{SessionID: "b", Provider: "claude", Live: true, JoinedAt: t0.Add(-time.Minute)},
 	}}}}}
@@ -162,8 +179,9 @@ func TestItemsQuietIsIdleWithCounts(t *testing.T) {
 func TestItemClockIsNotANewState(t *testing.T) {
 	var got []State
 	p := NewProjector(1, 0, func(state State) { got = append(got, state) })
+	p.now = func() time.Time { return t0 }
 	in := func(started time.Time) Input {
-		return Input{Sessions: []Session{
+		return Input{Snapshot: withWork("new", "s"), Sessions: []Session{
 			{ID: "new", Title: "x", Running: true, StartedAt: t0.Add(time.Hour)},
 			{ID: "s", Title: "y", Running: true, StartedAt: started},
 		}}
@@ -181,8 +199,9 @@ func TestItemClockIsNotANewState(t *testing.T) {
 func TestItemRunningLineIsNotANewStateButAnAskIs(t *testing.T) {
 	var got []State
 	p := NewProjector(1, 0, func(state State) { got = append(got, state) })
+	p.now = func() time.Time { return t0 }
 	running := func(line string) Input {
-		return Input{Sessions: []Session{{ID: "s", Title: "x", Line: line, Running: true, StartedAt: t0}}}
+		return Input{Snapshot: withWork("s"), Sessions: []Session{{ID: "s", Title: "x", Line: line, Running: true, StartedAt: t0}}}
 	}
 	p.Observe(running("Reading the brief"))
 	p.Observe(running("Editing main.go"))
@@ -193,7 +212,7 @@ func TestItemRunningLineIsNotANewStateButAnAskIs(t *testing.T) {
 		t.Fatalf("but the current state (fetches, live_state_get) carries the newest line")
 	}
 	asking := func(ask string) Input {
-		return Input{Sessions: []Session{{ID: "s", Title: "x", Asks: NeedsAnswer, Ask: ask, AskSince: t0}}}
+		return Input{Snapshot: withWork("s"), Sessions: []Session{{ID: "s", Title: "x", Asks: NeedsAnswer, Ask: ask, AskSince: t0}}}
 	}
 	p.Observe(asking("Allow npm publish?"))
 	p.Observe(asking("Allow git push?"))
@@ -235,7 +254,7 @@ func TestItemsWorkRowReadsAsItsCard(t *testing.T) {
 		WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s", Provider: "claude", Live: true, Summary: "#421 merged c6bfd7d0; watching release", JoinedAt: t0.Add(-time.Hour)}},
 	}
 	in := Input{
-		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{work}},
+		Snapshot: brain.Snapshot{Workers: observed("s"), CurrentWork: []brain.CurrentWork{work}},
 		Sessions: []Session{{ID: "s", Title: "review-p421-r4", Provider: "claude", Line: "#421 merged c6bfd7d0; watching release", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: t0}},
 	}
 	item := ProjectInput(in, t0).Items[0]
@@ -255,7 +274,7 @@ func TestItemsWorkRowReadsAsItsCard(t *testing.T) {
 func TestItemsStalledRowCarriesItsLastReport(t *testing.T) {
 	quiet := t0.Add(-StallAfter - time.Minute)
 	in := Input{
-		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{
+		Snapshot: brain.Snapshot{Workers: observed("a", "b", "c"), CurrentWork: []brain.CurrentWork{
 			{ID: "stuck", Title: "Stuck", Status: brain.WorkRunning, AttemptSessionID: "a", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "a", Provider: "claude", Live: true, JoinedAt: t0.Add(-2 * time.Hour)}}},
 			{ID: "fresh", Title: "Fresh", Status: brain.WorkRunning, AttemptSessionID: "b", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "b", Provider: "claude", Live: true, JoinedAt: t0.Add(-3 * time.Hour)}}},
 			{ID: "silent", Title: "Never reported", Status: brain.WorkRunning, AttemptSessionID: "c", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "c", Provider: "claude", Live: true, JoinedAt: t0.Add(-time.Hour)}}},
@@ -272,7 +291,7 @@ func TestItemsStalledRowCarriesItsLastReport(t *testing.T) {
 	for _, item := range state.Items {
 		quietOf[item.Key] = item.QuietSince
 	}
-	if len(quietOf) != 4 || quietOf["session:mine"] != 0 {
+	if len(quietOf) != 3 {
 		t.Fatalf("the person's own Session never stalls: %+v", state.Items)
 	}
 	if quietOf["work:stuck"] != quiet.UnixMilli() {
@@ -289,7 +308,8 @@ func TestItemsStalledRowCarriesItsLastReport(t *testing.T) {
 func TestItemStallingIsANewState(t *testing.T) {
 	var got []State
 	p := NewProjector(1, 0, func(state State) { got = append(got, state) })
-	in := Input{Sessions: []Session{{ID: "s", Title: "x", Delegated: true, Running: true, StartedAt: t0, ProgressAt: t0}}}
+	p.now = func() time.Time { return t0 }
+	in := Input{Snapshot: withWork("s"), Sessions: []Session{{ID: "s", Title: "x", Delegated: true, Running: true, StartedAt: t0, ProgressAt: t0}}}
 	p.now = func() time.Time { return t0.Add(time.Minute) }
 	p.Observe(in)
 	p.now = func() time.Time { return t0.Add(StallAfter + time.Minute) }
@@ -319,7 +339,7 @@ func TestItemsBrainsQuestionBeforeASessionsRequest(t *testing.T) {
 // stalled; past it, the 20-minute rule holds.
 func TestItemsAWorkerInsideItsLeaseIsNotStalled(t *testing.T) {
 	quiet := t0.Add(-StallAfter - 10*time.Minute)
-	in := Input{Sessions: []Session{{ID: "s", Title: "ci", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: quiet, CheckBy: t0.Add(5 * time.Minute)}}}
+	in := Input{Snapshot: withWork("s"), Sessions: []Session{{ID: "s", Title: "ci", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: quiet, CheckBy: t0.Add(5 * time.Minute)}}}
 	if got := ProjectInput(in, t0).Items[0].QuietSince; got != 0 {
 		t.Fatalf("inside its lease: quiet_since = %d", got)
 	}
@@ -333,11 +353,13 @@ func TestItemsAWorkerInsideItsLeaseIsNotStalled(t *testing.T) {
 func TestFiveLongCJKRowsFitAPush(t *testing.T) {
 	long := strings.Repeat("长", 300)
 	asked := t0.Add(-time.Minute)
+	var refs []brain.WorkerRef
 	var works []brain.CurrentWork
 	var sessions []Session
 	for i := 0; i < 8; i++ {
 		id := fmt.Sprintf("w%d-0123456789abcdef0123456789abcdef", i)
 		sid := fmt.Sprintf("mh-%024d", i)
+		refs = append(refs, observed(sid)...)
 		works = append(works, brain.CurrentWork{
 			ID: id, Title: long, Status: brain.WorkRunning, AttemptSessionID: sid,
 			Shown:          &brain.WorkShown{Title: long, Line: long},
@@ -348,7 +370,7 @@ func TestFiveLongCJKRowsFitAPush(t *testing.T) {
 	}
 	works[0].Question, works[0].Choices, works[0].AttentionSince = long, []string{long, long, long}, &asked
 	works[1].Question, works[1].AttentionSince = long, &asked
-	state := ProjectInput(Input{Snapshot: brain.Snapshot{CurrentWork: works}, Sessions: sessions, HostAsk: long, HostAskSince: t0}, t0)
+	state := ProjectInput(Input{Snapshot: brain.Snapshot{Workers: refs, CurrentWork: works}, Sessions: sessions, HostAsk: long, HostAskSince: t0}, t0)
 	if len(state.Items) != maxItems {
 		t.Fatalf("items = %d, want %d", len(state.Items), maxItems)
 	}
@@ -409,7 +431,47 @@ func TestCountsAreTheWorkPagesRows(t *testing.T) {
 	}
 	list := brain.NewWorkList(snapshot, t0)
 	state := ProjectInput(Input{Snapshot: snapshot, Sessions: []Session{{ID: "s1", Running: true, Delegated: true}}}, t0)
-	if state.Running != 2 || state.Running != len(list.Progress) || state.Waiting != 1 || state.Waiting != len(list.Waiting) || len(list.Stuck) != 1 {
+	if state.Running != 1 || state.Running != len(list.Progress) || state.Waiting != 2 || state.Waiting != len(list.Waiting) || len(list.Stuck) != 1 {
 		t.Fatalf("running=%d waiting=%d list=%+v", state.Running, state.Waiting, list)
+	}
+}
+
+// The old list could say "21 in progress": three rows of Work (one
+// genuinely executing), plus eighteen panes with no Work on the page.
+func TestTwentyOneInProgress(t *testing.T) {
+	snapshot := withWork("a", "b")
+	snapshot.Things = []brain.Thing{{ID: "thing", Works: []brain.ThingWork{{ID: "work-a"}, {ID: "work-b"}, {ID: "review"}}}}
+	review := t0.Add(-time.Minute)
+	snapshot.Told = map[string][]brain.Told{"work-a": {{MessageID: "note", At: review}}}
+	snapshot.CurrentWork = append(snapshot.CurrentWork,
+		brain.CurrentWork{ID: "review", List: brain.WorkListFacts{ReviewSince: &review}},
+		brain.CurrentWork{ID: "returned", List: brain.WorkListFacts{ReviewSince: &review}},
+		brain.CurrentWork{ID: "stale", Status: brain.WorkRunning},
+		brain.CurrentWork{ID: "trigger", List: brain.WorkListFacts{Trigger: true}},
+		brain.CurrentWork{ID: "waiting", Wake: &brain.WorkWake{Kind: brain.WorkWakeNamed}},
+	)
+	in := Input{Snapshot: snapshot}
+	for i := range 18 {
+		id := fmt.Sprintf("standalone-%d", i)
+		in.Sessions = append(in.Sessions, Session{ID: id, Running: true, Delegated: i%2 == 0})
+		in.Snapshot.Workers = append(in.Snapshot.Workers, worker(id, id, "running", "", t0))
+	}
+	state := ProjectInput(in, t0)
+	if state.Running != 1 || state.Waiting != 3 || len(state.Items) != 1 || state.Items[0].ID != "work-a" {
+		t.Fatalf("rows: %+v", state)
+	}
+	in.Snapshot.CurrentWork = nil
+	state = ProjectInput(in, t0)
+	if state.Running != 0 || state.Kind != KindIdle || len(state.Items) != 0 {
+		t.Fatalf("standalone panes woke the widget: %+v", state)
+	}
+}
+
+func TestOneThingAsksThroughTwoSessions(t *testing.T) {
+	in := Input{Snapshot: withWork("a", "b"), Sessions: []Session{{ID: "a", Asks: NeedsAnswer}, {ID: "b", Asks: NeedsApprove, Requests: 2}}}
+	in.Snapshot.Things = []brain.Thing{{ID: "t", Works: []brain.ThingWork{{ID: "work-a"}, {ID: "work-b"}}}}
+	got := ProjectInput(in, t0)
+	if got.NeedsCount != 1 || got.Running != 0 || len(got.Items) != 1 {
+		t.Fatalf("same thing counted twice: %+v", got)
 	}
 }

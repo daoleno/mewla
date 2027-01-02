@@ -443,7 +443,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
-            <If when={feedOn()} else={<HomeCat />}><View class="w-2" /></If>
+            <If when={feedOn() && !trayOpen()} else={<HomeCat />}><View class="w-2" /></If>
             <View class="min-w-0 shrink justify-center">
               <View class="flex-row items-center gap-1.5"><Text role="header" class="text-title font-bold tracking-title">Brain</Text><If when={feedOn()}><ComputerMark /></If></View>
               <If when={current()?.name}><View class="min-w-0 flex-row items-center gap-0.5">
@@ -497,7 +497,7 @@ function macBrainRow(): { paddingLeft: number; paddingRight: number } {
 function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   // With the side rail up the state control and ⋯ are the rail's, and the rail's Brain says where you are: the
   // capsule keeps the cat (the computer page) alone, a 44 circle.
-  const collapsed = () => Boolean(rail()) || props.capsule.collapsed();
+  const collapsed = () => Boolean(rail()) || (!trayOpen() && props.capsule.collapsed());
   // Large text: no computer name line and the state as its dot and number (core/shell/capsule `capsuleLargeText`).
   const large = () => capsuleLargeText(fontScale());
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
@@ -505,11 +505,11 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
       {/* While the cat lies on the message box (the Feed is on) the title has its place here: the computer page, the list of
           computers when held, and its dot. With the side rail up there is no title, and the computer's own mark stands. */}
-      <If when={feedOn()} else={<>
-        <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} laptop />
+      <If when={feedOn() && !trayOpen()} else={<>
+        <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={() => trayOpen() ? openCatPage() : openCatSideways()} laptop />
         <If when={!collapsed()}><BrainTitle name={computerName()} /></If>
       </>}>
-        <HoldToSwitch testID="home-brain" label="Computer" onPress={openCatSideways} class="min-h-[44px] min-w-0 shrink flex-row items-center justify-center rounded-full active:opacity-70" style={{ minWidth: CAPSULE.control, paddingLeft: rail() ? 0 : 14, paddingRight: rail() ? 0 : 6 }}>
+        <HoldToSwitch testID="home-brain" label="Computer" onPress={() => trayOpen() ? openCatPage() : openCatSideways()} class="min-h-[44px] min-w-0 shrink flex-row items-center justify-center rounded-full active:opacity-70" style={{ minWidth: CAPSULE.control, paddingLeft: rail() ? 0 : 14, paddingRight: rail() ? 0 : 6 }}>
           <If when={!rail()} else={<><Icon name="desktop" size={22} tone="ink" /><View class="absolute right-1.5 top-1.5"><ComputerMark /></View></>}>
             <BrainTitle name={collapsed() ? "" : computerName()} mark />
           </If>

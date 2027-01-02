@@ -36,8 +36,11 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
     const app = await fixture();
     await app.waitFor("text:3 need you", { timeout: 10_000 });
     await app.press("id:state-control");
-    await app.waitFor("text:Cache layer for the catalogue API", { timeout: 10_000 });
+    await app.waitFor("id:tray-progress", { timeout: 10_000 });
+    expect(app.shows("id:tray-progress >> text:Cache layer for the catalogue API")).toBe(false);
     for (const name of ["Flaky checkout test", "German translation"]) expect(app.texts().join("\n")).toContain(name);
+    await app.press("id:tray-all-sessions");
+    await app.waitFor("text:Cache layer for the catalogue API");
   }, 30_000);
 
   test("the Rate-limit Session opens on its push to approve, with its edited files", async () => {

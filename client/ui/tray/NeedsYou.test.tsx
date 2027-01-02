@@ -5,6 +5,19 @@ import { type State, start, needs, row, words, NEMO, COPY, LINKS, TRIAL, PORT, P
 
 // Needs you, answered in its own rows (owner 12-24: a tap on Answer went to the chat and landed somewhere else).
 describe("a question is answered in its Needs you row", () => {
+  test("short choices answer in the list through the same ask and Work requests", async () => {
+    const app = await start();
+    await needs(app);
+    await app.press("id:tray-quick >> text:Post it");
+    await app.waitUntil(() => sent(app, "brain_ask_action").length === 1);
+    expect(sent(app, "brain_ask_action")[0]).toMatchObject({ id: "a2", action: "answer", text: "Post it" });
+    await app.press("id:tray-quick >> text:7 days");
+    await app.waitUntil(() => sent(app, "brain_work_action").length === 1);
+    expect(sent(app, "brain_work_action")[0]).toMatchObject({ id: "w-trial", action: "reply", text: "7 days" });
+    expect(app.shows("id:tray-open-request")).toBe(false);
+    expect(app.shows("id:tray-approve")).toBe(true);
+  }, 30_000);
+
   test("three in a row, without leaving the sheet: each says its answer, leaves, and the count goes down", async () => {
     const app = await start();
     await needs(app);

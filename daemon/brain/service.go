@@ -5640,21 +5640,27 @@ func workerRefFromClassifier(worker *classifier.Worker) WorkerRef {
 		value := worker.StartedAt
 		startedAt = &value
 	}
+	var relaunch string
+	if worker.Relaunch != nil {
+		relaunch = worker.Relaunch.State
+	}
 	return WorkerRef{
-		ID:        worker.ID,
-		Name:      worker.Name,
-		Status:    string(worker.State),
-		Summary:   worker.Summary,
-		Note:      worker.Note,
-		Phase:     worker.Phase,
-		Handed:    worker.Handed,
-		Cwd:       worker.Cwd,
-		Command:   worker.Command,
-		StartedAt: startedAt,
-		ProcessID: worker.ProcessID,
-		Updated:   worker.UpdatedAt,
-		Hidden:    worker.Hidden,
-		Delegated: worker.Delegated,
+		asleepUntil: worker.AsleepUntil,
+		relaunch:    relaunch,
+		ID:          worker.ID,
+		Name:        worker.Name,
+		Status:      string(worker.State),
+		Summary:     worker.Summary,
+		Note:        worker.Note,
+		Phase:       worker.Phase,
+		Handed:      worker.Handed,
+		Cwd:         worker.Cwd,
+		Command:     worker.Command,
+		StartedAt:   startedAt,
+		ProcessID:   worker.ProcessID,
+		Updated:     worker.UpdatedAt,
+		Hidden:      worker.Hidden,
+		Delegated:   worker.Delegated,
 	}
 }
 

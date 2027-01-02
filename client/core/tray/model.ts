@@ -53,6 +53,10 @@ export interface TrayRequest {
   /** The Session that asks (the Brain host for Brain's own prompts). */
   workerId?: string;
   workId?: string;
+  /** Requests on the same thing share a count and a project. All remain answerable. */
+  owner?: string;
+  at?: string;
+  createdAt?: string;
   /** What Brain asked in a reply (core/timeline/asks.ts): its row goes to that message. */
   askId?: string;
   itemId?: string;
@@ -85,6 +89,8 @@ export type TrayTile =
 
 /** What a row opens. */
 export type TrayTarget =
+  | { open: "request"; key: string }
+  | { open: "trigger"; triggerId: string }
   | { open: "session"; workerId: string }
   | { open: "work"; workId: string }
   /** Several Works for one thing: the list of them. */
@@ -111,8 +117,14 @@ export interface TrayRow {
   target: TrayTarget;
   /** News nobody has seen yet (an ink dot before the end). */
   unread?: boolean;
-  /** A row in New: where it goes once seen, drawn as it is there; none when it is done. */
-  once?: { section: "progress" | "stuck" | "waiting"; row: TrayRow };
+  kind?: string;
+  resumedAt?: string;
+  createdAt?: string;
+  at?: string;
+  until?: string;
+  condition?: string;
+  summary?: string;
+  blocked?: boolean;
   /** Done rows: 400-weight title, the time and a check. */
   done?: boolean;
   /** Today: already past (dimmed above the now line). */
@@ -213,7 +225,7 @@ export interface TrayInput {
   /** A Mac grant a Worker waits for (Brain's thread's permission card, `m-perm`), while it is open: it needs you. */
   grants?: readonly { id: string; title: string; reason: string; permission?: string }[];
   /** Triggers that need the person (core/triggers `triggersNeedingYou`): failing, or paused themselves. */
-  triggers?: readonly { id: string; title: string; ask: string }[];
+  triggers?: readonly { id: string; title: string; ask: string; workId?: string; at?: string }[];
   /** Requests answered here that the computer has not cleared yet: sealed everywhere at once (§1.1). */
   answered?: ReadonlySet<string>;
   now: number;
@@ -225,22 +237,21 @@ export interface TrayModel {
   /** The lists are last known: dimmed under the notice (offline, connecting, pair again). */
   dimmed: boolean;
   needs: TrayRequest[];
-  /** New: what Brain told the person in Chat and they have not seen (ink dot), newest first. */
-  fresh: TrayRow[];
-  /** In progress: the person's own running Sessions, then the Work a Worker or Brain is on. The pill counts these. */
+  needsCount: number;
+  /** One thing per row, irrespective of how many Sessions joined it. */
   progress: TrayRow[];
-  /** Nobody took it up for a day. */
+  /** Explicit failures and overdue handoffs. */
   stuck: TrayRow[];
   /** For someone, a date, or to be started; the earliest first. */
   waiting: TrayRow[];
   /** Each Work of a thing of several, as a row of its own: the thing has the one row above. */
   parts: TrayRow[];
-  /** The projects of the open Work, most rows first; empty unless two or more have open Work. */
+  /** Projects including those with only recent completions. */
   projects: string[];
   today: TrayRow[];
   /** More of today than the three shown: the "Calendar ›" link says so. */
   todayCount: number;
-  /** Done: what ended in the last week and the person's own ended Sessions, newest first; one collapsed row that opens in place. */
+  /** Recently finished things, newest first. */
   done: TrayRow[];
 }
 
@@ -325,10 +336,10 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     const work = ask.work_id ? input.currentWork?.find((item) => item.work_id === ask.work_id) : undefined;
     // The judge's few words for it, while they are of this very ask.
     const short = work?.shown?.ask_of?.trim() === ask.question.trim() ? work.shown.ask?.trim() : undefined;
-    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: short || questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, project: work?.shown?.project, ...(ask.todo ? { todo: true as const } : {}) });
+    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: short || questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, workId: ask.work_id, at: ask.asked_at, project: work?.shown?.project, ...(ask.todo ? { todo: true as const } : {}) });
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id, opens: true });
-  for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
+  for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, workId: trigger.workId, at: trigger.at, opens: true });
   for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, question: grant.title, source: "Brain", opens: true, ...(grant.permission ? { permission: grant.permission } : {}) });
   const answered = input.answered;
   return answered?.size ? out.filter((request) => !answered.has(request.key)) : out;
@@ -385,7 +396,8 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
   return {
     // A thing keeps its row while which of its Works comes first changes.
     key: row.thing ? `thing:${row.thing}` : `work:${row.id}`,
-    title: row.title,
+    title: row.title || "Work",
+    kind: row.kind, createdAt: row.created_at, at: row.at, until: row.until, condition: row.condition, summary: row.line,
     tile: row.trigger ? { kind: "trigger" } : row.provider ? { kind: "agent", agent: agentKindFromProvider(row.provider), flavor: "shell" } : { kind: "brain" },
     target: row.parts && row.thing ? { open: "thing", thing: row.thing } : { open: "work", workId: row.id },
     // The one Worker on it opens its Session from the mark.
@@ -400,10 +412,10 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
 /** A row as its section draws it: where it stands in a word in progress, how long it is stuck, its line and day while it waits, its line and time when it came back. */
 export function sectionRow(section: WorkSection, row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: number): TrayRow {
   switch (section) {
-    case "progress": return workRow(row, sessions, { line: "", end: row.state ?? "", mark: ringMark(row) });
-    case "stuck": return workRow(row, sessions, { line: "", end: stuckFor(row.at, now) });
+    case "progress": return workRow(row, sessions, { line: "", end: row.state ?? "", mark: row.steps ?? ringMark(row) });
+    case "stuck": return workRow(row, sessions, { line: "", blocked: true, end: row.condition || row.state || stuckFor(row.at, now) || "Blocked" });
     case "fresh": return workRow(row, sessions, { line: row.line ?? "", end: row.at ? listTime(Date.parse(row.at), new Date(now)) : "", tile: { kind: "result" }, unread: true });
-    default: return workRow(row, sessions, { line: row.line ?? "", end: waitDay(row.until, now) });
+    default: return workRow(row, sessions, { line: row.line ?? "", condition: row.condition || row.state || row.line, end: waitDay(row.until, now) });
   }
 }
 
@@ -412,7 +424,7 @@ function doneRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: n
   return workRow(row, sessions, { line: "", end: row.at ? listTime(Date.parse(row.at), new Date(now)) : "", done: true });
 }
 
-function stateOf(input: TrayInput, needs: number, running: number, waiting: number): StateControlModel {
+function stateOf(input: TrayInput, needs: number, running: number, waiting: number, blocked: number): StateControlModel {
   const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean, chevron = true): StateControlModel => ({ kind, words, dot, ink, chevron });
   if (!input.hasServer) return s("none", "", null, false, false);
   if (input.pairAgain) return s("pair", "Pair again", "seal", true, false);
@@ -429,6 +441,7 @@ function stateOf(input: TrayInput, needs: number, running: number, waiting: numb
   if (running > 0) return { ...s("running", `${running} in progress`, "ink", true), count: running };
   // Nothing else runs, but Brain is answering: it says so, with the ink mark, until the turn ends.
   if (input.brainTurn) return s("working", "Working", "ink", true);
+  if (blocked) return s("quiet", `${blocked} blocked`, null, true);
   // Nothing moves: what waits is said, soft, no dot.
   return s("quiet", waiting > 0 ? `${waiting} waiting` : "All quiet", null, false);
 }
@@ -461,34 +474,76 @@ function noticeOf(input: TrayInput): TrayNotice | null {
   return null;
 }
 
+export function needCount(requests: readonly TrayRequest[]): number {
+  return new Set(requests.map((request) => request.owner ?? request.key)).size;
+}
+
 export function trayModel(input: TrayInput): TrayModel {
-  const needs = requestsOf(input);
   const sessions = new Map(input.workers.map((worker) => [worker.id, worker] as const));
   const work = input.work ?? { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
-  // A Session that runs a listed Work is that Work's row; asking you, it is a Needs you row only, and the Work has no
-  // row of its own until it is answered.
-  const asking = new Set(input.workers.filter(hasRequest).map((worker) => worker.id));
-  const onWork = new Set(SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.sessions ?? []));
-  const own = input.workers.filter((worker) => !onWork.has(worker.id) && !asking.has(worker.id));
-  const newest = (at: (worker: Worker) => number | undefined) => (a: Worker, b: Worker) => (at(b) ?? 0) - (at(a) ?? 0);
-  const progress = [
-    ...own.filter((worker) => worker.status === "running").sort(newest((worker) => worker.running_since ?? worker.started_at))
-      .map((worker) => ({ ...sessionRow(worker, input.now), line: "", end: "", live: undefined })),
-    ...work.progress.filter((row) => !row.sessions?.some((id) => asking.has(id))).map((row) => sectionRow("progress", row, sessions, input.now)),
-  ];
-  const stuck = work.stuck.map((row) => sectionRow("stuck", row, sessions, input.now));
-  const waiting = work.waiting.map((row) => sectionRow("waiting", row, sessions, input.now));
-  const fresh = work.fresh.map((row) => {
-    const section = row.section;
-    const once = section === "progress" || section === "stuck" || section === "waiting" ? { section, row: sectionRow(section, row, sessions, input.now) } : undefined;
-    return { ...sectionRow("fresh", row, sessions, input.now), once };
+  const byWork = new Map<string, WorkListRow>();
+  const bySession = new Map<string, WorkListRow>();
+  const listed = [...SECTIONS.flatMap((section) => work[section]), ...(work.done ?? [])];
+  for (const row of listed) {
+    for (const id of row.works ?? [row.id]) byWork.set(id, row);
+    for (const id of row.sessions ?? []) bySession.set(id, row);
+  }
+  const needs: TrayRequest[] = [];
+  const asked = new Set<WorkListRow>();
+  const issues = new Map<WorkListRow | string, TrayRow>();
+  for (const request of requestsOf(input)) {
+    const owner = request.workId ? byWork.get(request.workId) : request.workerId ? bySession.get(request.workerId) : undefined;
+    const worker = request.workerId ? sessions.get(request.workerId) : undefined;
+    if (request.kind === "trigger" || (request.kind === "attention" && worker?.status === "failed")) {
+      // Opening a failed check or terminal is useful, but it asks no question.
+      if (owner && (work.progress.includes(owner) || work.stuck.includes(owner))) continue;
+      const target: TrayTarget = request.triggerId ? { open: "trigger", triggerId: request.triggerId } : { open: "session", workerId: request.workerId! };
+      issues.set(owner ?? request.key, {
+        key: request.key, title: owner?.title ?? request.source, line: "", end: request.triggerId ? request.ask! : "Failed",
+        project: owner?.project, tile: request.triggerId ? { kind: "trigger" } : { kind: "agent", agent: request.agent!, flavor: request.flavor ?? "shell" },
+        at: request.at ?? (worker?.updated_at ? new Date(worker.updated_at).toISOString() : undefined), blocked: true, target,
+      });
+      continue;
+    }
+    if (owner) {
+      asked.add(owner);
+      request.owner = owner.thing ? `thing:${owner.thing}` : `work:${owner.id}`;
+      request.project = owner.project ?? request.project;
+      request.createdAt = owner.created_at;
+      request.at ??= owner.at;
+    }
+    needs.push(request);
+  }
+  const free = (row: WorkListRow) => !asked.has(row) && !issues.has(row);
+  // A dated accepted answer followed by a new execution on that same Work.
+  // Neither an optimistic button press nor an unrelated Brain turn resumes it.
+  const current = new Map(input.currentWork?.map((w) => [w.work_id, w]));
+  const replies = new Map<string, number>();
+  for (const ask of input.asks ?? []) {
+    if (ask.work_id && ask.state === "answered" && ask.closed_at) {
+      const at = Date.parse(ask.closed_at);
+      if (at > (replies.get(ask.work_id) ?? 0)) replies.set(ask.work_id, at);
+    }
+  }
+  const progress = work.progress.filter(free).map((row) => {
+    const result = sectionRow("progress", row, sessions, input.now);
+    const item = current.get(row.id);
+    const action = item?.user_action;
+    const reply = action?.kind === "reply" && action.admission === "accepted" ? Date.parse(action.at) : 0;
+    const at = Math.max(reply || 0, replies.get(row.id) ?? 0);
+    const id = row.running_session;
+    if (id && at) {
+      const joined = item?.worker_sessions?.find((w) => w.session_id === id && w.live)?.joined_at;
+      const started = sessions.get(id)?.running_since ?? Date.parse(joined ?? "");
+      if (started >= at && started <= input.now) result.resumedAt = new Date(started).toISOString();
+    }
+    return result;
   });
-  const parts = SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "progress", part, sessions, input.now));
-  const ended: { at: number; row: TrayRow }[] = [
-    ...own.filter((worker) => worker.status === "done" || worker.status === "failed").map((worker) => ({ at: worker.updated_at ?? worker.started_at ?? 0, row: sessionRow(worker, input.now) })),
-    ...(work.done ?? []).map((row) => ({ at: Date.parse(row.at ?? "") || 0, row: doneRow(row, sessions, input.now) })),
-  ];
-  const done = ended.sort((a, b) => b.at - a.at).map((entry) => entry.row);
+  const stuck = work.stuck.filter(free).map((row) => sectionRow("stuck", row, sessions, input.now));
+  for (const [key, row] of issues) if (typeof key === "string" || !asked.has(key)) stuck.push(row);
+  const waiting = work.waiting.filter(free).map((row) => sectionRow("waiting", row, sessions, input.now));
+  const parts = listed.flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "waiting", part, sessions, input.now));
+  const done = (work.done ?? []).filter(free).map((row) => doneRow(row, sessions, input.now));
 
   const todayRows: TrayRow[] = [...input.today]
     .sort((a, b) => a.at - b.at)
@@ -512,60 +567,59 @@ export function trayModel(input: TrayInput): TrayModel {
   const upcoming = todayRows.filter((row) => !row.past);
   const today = (upcoming.length ? upcoming : todayRows).slice(0, TODAY_SHOWN);
 
-  const state = stateOf(input, needs.length, progress.length, waiting.length);
+  const needsCount = needCount(needs);
+  const state = stateOf(input, needsCount, progress.length, waiting.length, stuck.length);
   return {
     state,
     notice: noticeOf(input),
+    needsCount,
     dimmed: input.hasServer && (input.pairAgain || input.connection !== "connected"),
     needs,
-    fresh,
     progress,
     stuck,
     waiting,
     parts,
-    projects: projectsOf([...needs, ...fresh, ...progress, ...stuck, ...waiting]),
+    projects: projectsOf([...needs, ...progress, ...stuck, ...waiting, ...done]),
     today,
     todayCount: todayRows.length,
     done,
   };
 }
 
-/** The projects of the open rows, most rows first, only when there are two or more (one project is no filter). */
+/** The projects of the open rows, most rows first, including projects with only recent completions. */
 export function projectsOf(rows: readonly { project?: string }[]): string[] {
   const count = new Map<string, number>();
   for (const row of rows) if (row.project) count.set(row.project, (count.get(row.project) ?? 0) + 1);
-  if (count.size < 2) return [];
   return [...count].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([name]) => name);
 }
 
-/** What the tray lists under its filter: one project (the chips under the title). The counts are section labels, not filters. */
-export type TrayFilter = { project?: string };
+export const WORK_STATES = { needs: "Needs you", stuck: "Blocked", progress: "In progress", waiting: "Waiting", done: "Done" } as const;
+export type WorkState = keyof typeof WORK_STATES;
+export type TrayFilter = { project?: string; status?: WorkState };
 
-/**
- * The filter that still holds: a project whose chip has gone no longer filters. What is picked is always something on
- * screen that can be tapped off (owner 12-03: "Nothing here" under "22 running" when a picked count went to 0). The
- * same object when nothing lapsed.
- */
 export function liveFilter(m: TrayModel, filter: TrayFilter): TrayFilter {
-  return filter.project !== undefined && !m.projects.includes(filter.project) ? {} : filter;
+  if (filter.project && !m.projects.includes(filter.project)) return filter.status ? { status: filter.status } : {};
+  return filter;
 }
 
-/**
- * The tray's lists under a filter (as `liveFilter` leaves it). A project keeps only its Work, so Sessions and Today
- * (which belong to no project) step aside while one is picked.
- */
-export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, "needs" | "fresh" | "progress" | "stuck" | "waiting" | "today" | "done"> {
-  const filter = liveFilter(m, picked);
-  const inProject = <T extends { project?: string }>(rows: readonly T[]) => (filter.project ? rows.filter((row) => row.project === filter.project) : [...rows]);
-  const other = !filter.project;
+export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, WorkState | "today"> {
+  return scopedTray(m, liveFilter(m, picked));
+}
+
+/** An opened history keeps its original scope even if the last matching
+ * project disappears from a newer snapshot. */
+export function scopedTray(m: TrayModel, filter: TrayFilter): Pick<TrayModel, WorkState | "today"> {
+  const take = <T extends { project?: string }>(key: WorkState, rows: readonly T[]) => {
+    if (filter.status && filter.status !== key) return [];
+    return rows.filter((row) => !filter.project || row.project === filter.project);
+  };
   return {
-    needs: inProject(m.needs),
-    fresh: inProject(m.fresh),
-    progress: inProject(m.progress),
-    stuck: inProject(m.stuck),
-    waiting: inProject(m.waiting),
-    today: other ? m.today : [],
-    done: inProject(m.done),
+    needs: take("needs", m.needs),
+    progress: take("progress", m.progress),
+    stuck: take("stuck", m.stuck),
+    waiting: take("waiting", m.waiting),
+    today: filter.project ? [] : m.today,
+    done: take("done", m.done),
   };
 }
 

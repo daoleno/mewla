@@ -77,7 +77,7 @@ describe("a Needs you row says what is asked, over whose it is", () => {
 });
 
 describe("tray model", () => {
-  test("a Session you started is one line under In progress; at rest it is in All Sessions, ended under Done", () => {
+  test("standalone Sessions only live in All Sessions", () => {
     const footer = "⏵⏵ bypass permissions on (shift+tab to cycle)";
     const m = trayModel(input({ workers: [
       worker("a", { running_since: NOW - 12 * 60_000, summary: footer, last_output_lines: [footer] }),
@@ -85,15 +85,9 @@ describe("tray model", () => {
       worker("mh-17b3337d43f38037916f0e5b", { name: "Hello writer (mh-17b3337d43f38037916f0e5b)", status: "unknown", summary: footer }),
       worker("c", { status: "done" }),
     ] }));
-    // The newest run first; no line, no clock, no dot: what runs is under the heading that says so.
-    expect(m.progress.map((r) => [r.key, r.line, r.end, r.live])).toEqual([["session:b", "", "", undefined], ["session:a", "", "", undefined]]);
-    expect(m.progress[0]).toMatchObject({ tile: { kind: "agent", agent: "claude" }, target: { open: "session", workerId: "b" } });
-    expect(m.done.map((r) => r.key)).toEqual(["session:c"]);
-    expect(JSON.stringify(m)).not.toContain("shift+tab");
-    expect(JSON.stringify(m)).not.toContain("(mh-");
-    // A Session blocked on something unreadable asks "Waiting for you", not its footer.
-    const asks = requestsOf({ workers: [worker("q", { name: "Hello writer", status: "blocked", needs_attention: true, summary: footer })], alerts: [], now: NOW });
-    expect(asks[0]).toMatchObject({ title: "Waiting for you", source: "Hello writer" });
+    expect(m.progress).toEqual([]);
+    expect(m.done).toEqual([]);
+    expect(m.state.words).toBe("All quiet");
   });
 
   test("Session rows elsewhere say what it does and how long this run has gone, never the terminal's text", () => {
@@ -109,11 +103,11 @@ describe("tray model", () => {
     expect(row({ activity: "Read /etc/hostname", activity_tool: "Read", activity_summary: "/etc/hostname" }).line).not.toMatch(/^Read \/etc/);
   });
 
-  test("a Trigger that needs you is under Needs you by its name, with Open; it counts", () => {
+  test("a failed check is Blocked and still opens its Trigger", () => {
     const m = trayModel(input({ triggers: [{ id: "t1", title: "PR heads", ask: "Check keeps failing" }] }));
-    expect(m.needs).toHaveLength(1);
-    expect(m.needs[0]).toMatchObject({ kind: "trigger", where: "trigger", source: "PR heads", ask: "Check keeps failing", triggerId: "t1", opens: true });
-    expect(m.state.words).toBe("1 needs you");
+    expect(m.needs).toEqual([]);
+    expect(m.stuck[0]).toMatchObject({ title: "PR heads", end: "Check keeps failing", target: { open: "trigger", triggerId: "t1" } });
+    expect(m.state.words).toBe("1 blocked");
   });
 
   test("All quiet with nothing running", () => {
@@ -127,7 +121,7 @@ describe("tray model", () => {
     expect(working.state).toMatchObject({ kind: "working", words: "Working", dot: "ink", ink: true });
     expect(stateShortWords(working.state)).toBe("Working");
     // In progress rows and requests still say what they are; the turn's end is quiet again.
-    expect(trayModel(input({ brainTurn: true, workers: [worker("a")] })).state.kind).toBe("running");
+    expect(trayModel(input({ brainTurn: true, workers: [worker("a")] })).state.kind).toBe("working");
     expect(trayModel(input({ brainTurn: false })).state.kind).toBe("quiet");
   });
 
@@ -136,7 +130,7 @@ describe("tray model", () => {
     expect(stateShortWords({ kind: "needs", words: "2 need you", dot: "seal", ink: true, chevron: true, count: 2 })).toBe("2");
     expect(stateShortWords(trayModel(input()).state)).toBe("All quiet");
     expect(stateShortWords({ kind: "offline", words: "Offline", dot: "ring", ink: false, chevron: true })).toBe("Offline");
-    expect(trayModel(input({ workers: [worker("a"), worker("b")] })).state.count).toBe(2);
+    expect(trayModel(input({ workers: [worker("a"), worker("b")] })).state.count).toBeUndefined();
   });
 
   test("the count counts rows: a Work and the Session it runs are one row", () => {
@@ -144,12 +138,12 @@ describe("tray model", () => {
       workers: [worker("a"), worker("b"), worker("c", { status: "done" })],
       work: list({ progress: [{ id: "w1", title: "Fix the loader", state: "Testing", provider: "claude", sessions: ["b"], ring: { stage: "moving", percent: 43 } }] }),
     }));
-    expect(m.progress.map((r) => r.key)).toEqual(["session:a", "work:w1"]);
-    expect(m.state).toMatchObject({ words: "2 in progress", count: 2 });
+    expect(m.progress.map((r) => r.key)).toEqual(["work:w1"]);
+    expect(m.state).toMatchObject({ words: "1 in progress", count: 1 });
     // One line: where it stands in a word at the end, its ring; the row opens the Work, the mark its one Worker's Session (owner 11-19 16:10).
-    expect(m.progress[1]).toMatchObject({ line: "", end: "Testing", mark: { kind: "percent", percent: 45, tone: "moving" }, tile: { kind: "agent", agent: "claude" }, target: { open: "work", workId: "w1" }, tileTarget: { open: "session", workerId: "b" } });
-    expect(m.progress[1]!.live).toBeUndefined();
-    expect(m.done.map((r) => r.key)).toEqual(["session:c"]);
+    expect(m.progress[0]).toMatchObject({ line: "", end: "Testing", mark: { kind: "percent", percent: 45, tone: "moving" }, tile: { kind: "agent", agent: "claude" }, target: { open: "work", workId: "w1" }, tileTarget: { open: "session", workerId: "b" } });
+    expect(m.progress[0]!.live).toBeUndefined();
+    expect(m.done.map((r) => r.key)).toEqual([]);
   });
 
   test("a Work of a thing keeps a row of its own for the reply in Chat that is about it", () => {
@@ -170,7 +164,7 @@ describe("tray model", () => {
 
   test("a computer before the list: a resting Trigger's Work has no row, and a Work shown under another is in its row", () => {
     const item = (work_id: string, status: string, more: Record<string, unknown> = {}) => ({ work_id, title: work_id, status, ...more });
-    const out = workListOf({ current_work: [item("fix", "running"), item("check", "waiting", { shown: { merged_into: "fix" } }), item("rest", "waiting"), item("fired", "running"), item("asks", "waiting", { question: "Which one?" })] }, ["rest", "fired", "asks"]);
+    const out = workListOf({ current_work: [item("fix", "running", { attempt_session_id: "a" }), item("check", "waiting", { shown: { merged_into: "fix" } }), item("rest", "waiting"), item("fired", "running", { attempt_session_id: "b" }), item("asks", "waiting", { question: "Which one?" })] }, ["rest", "fired", "asks"], [worker("a"), worker("b")], NOW);
     expect(out.progress.map((row) => row.id)).toEqual(["fix", "fired"]);
     expect(out.progress[0]!.works).toEqual(["fix", "check"]);
     expect(out.waiting).toEqual([]);
@@ -187,7 +181,7 @@ describe("tray model", () => {
     expect(m.needs[0]!.where).toBe("brain");
     expect(m.needs[1]!.where).toBe("session");
     // The Session asking you is not also an In progress row.
-    expect(m.progress.map((r) => r.key)).toEqual(["session:a"]);
+    expect(m.progress.map((r) => r.key)).toEqual([]);
   });
 
   test("one-tap only for a plain yes/no", () => {
@@ -219,7 +213,7 @@ describe("tray model", () => {
     const m = trayModel(input({
       workers: [worker("b"), worker("c")],
       work: list({
-        fresh: [{ id: "f", title: "Compare the plans", line: "Plan B is cheaper", at: at("2026-11-12T09:30:00Z") }],
+        done: [{ id: "f", title: "Compare the plans", line: "Plan B is cheaper", at: at("2026-11-12T09:30:00Z") }],
         progress: [{ id: "g", works: ["g", "h", "i"], title: "Move to the new host", state: "Copying", sessions: ["b", "c"] }],
         stuck: [{ id: "s", title: "Reply upstream", at: at("2026-10-25T09:00:00Z") }],
         waiting: [
@@ -229,7 +223,7 @@ describe("tray model", () => {
         ],
       }),
     }));
-    expect(m.fresh[0]).toMatchObject({ key: "work:f", line: "Plan B is cheaper", end: listTime(Date.parse("2026-11-12T09:30:00Z"), new Date(NOW)), unread: true, tile: { kind: "result" } });
+    expect(m.done[0]).toMatchObject({ key: "work:f", line: "", end: listTime(Date.parse("2026-11-12T09:30:00Z"), new Date(NOW)), done: true });
     expect(m.progress).toHaveLength(1);
     expect(m.progress[0]).toMatchObject({ count: 3, end: "Copying", tile: { kind: "brain" } });
     expect(m.progress[0]!.tileTarget).toBeUndefined();
@@ -242,17 +236,17 @@ describe("tray model", () => {
     const m = trayModel(input({
       workers: [worker("own")],
       work: list({
-        fresh: [{ id: "a", title: "A", project: "Shop" }], progress: [{ id: "b", title: "B", project: "Docs" }, { id: "c", title: "C", project: "Shop" }],
+        done: [{ id: "a", title: "A", project: "Shop" }], progress: [{ id: "b", title: "B", project: "Docs" }, { id: "c", title: "C", project: "Shop" }],
         waiting: [{ id: "d", title: "D", project: "Shop" }],
       }),
     }));
     expect(m.projects).toEqual(["Shop", "Docs"]);
     const f = filterTray(m, { project: "Shop" });
-    expect([f.fresh, f.progress, f.stuck, f.waiting].map((rows) => rows.map((r) => r.key))).toEqual([["work:a"], ["work:c"], [], ["work:d"]]);
+    expect([f.done, f.progress, f.stuck, f.waiting].map((rows) => rows.map((r) => r.key))).toEqual([["work:a"], ["work:c"], [], ["work:d"]]);
   });
 
-  test("one project is no filter", () => {
-    expect(projectsOf([{ project: "Mewla" }, { project: "Mewla" }, {}])).toEqual([]);
+  test("one project is available even when the other rows have none", () => {
+    expect(projectsOf([{ project: "Mewla" }, { project: "Mewla" }, {}])).toEqual(["Mewla"]);
   });
 
   test("the judged progress rings a row In progress only", () => {
@@ -334,7 +328,7 @@ describe("tray model", () => {
     expect(m.state).toMatchObject({ kind: "quiet", words: "2 waiting", dot: null, ink: false });
     const cat = (t: typeof m) => catState({ kind: t.state.kind, starting: false, needs: t.needs.length, brainTurn: false, running: t.progress.length });
     expect(cat(m)).toBe("idle");
-    expect(cat(trayModel(input({ workers: [worker("a")], work: list({ waiting: [{ id: "q", title: "Docs" }] }) })))).toBe("delegating");
+    expect(cat(trayModel(input({ workers: [worker("a")], work: list({ waiting: [{ id: "q", title: "Docs" }] }) })))).toBe("idle");
   });
 
   test("Today shows the next three; a running item opens its Session", () => {
@@ -379,8 +373,8 @@ describe("tray model", () => {
         { work_id: "o", title: "Old", status: "done", unread_result: false }, { work_id: "k", title: "Ask", status: "waiting", question: "Ship it?", unread_result: false },
       ],
       open_work: [{ work_id: "q", title: "Later", status: "open" }, { work_id: "x", title: "Off", status: "cancelled" }],
-    });
-    expect(Object.fromEntries(Object.entries(work).map(([section, rows]) => [section, rows.map((row) => row.id)]))).toEqual({ needs: ["k"], fresh: ["n"], progress: ["r"], stuck: [], waiting: ["q"] });
+    }, [], [worker("b")], NOW);
+    expect(Object.fromEntries(Object.entries(work).map(([section, rows]) => [section, rows.map((row) => row.id)]))).toEqual({ needs: ["k"], fresh: [], done: ["n", "o"], progress: ["r"], stuck: [], waiting: ["q"] });
     expect(work.progress[0]!.sessions).toEqual(["b"]);
   });
 

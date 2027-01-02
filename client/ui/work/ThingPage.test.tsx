@@ -7,12 +7,12 @@ const APP = "../FakeDaemonApp.tsx";
 const list = {
   needs: [], fresh: [], stuck: [],
   progress: [
-    { id: "w-shed", thing: "t-shed", title: "The garden shed", line: "The frame stands; the roof is next.", state: "Building", works: ["w-shed", "w-roof", "w-paint"], parts: [
-      { id: "w-shed", title: "Raise the frame", state: "Building", line: "Two posts to go.", section: "progress" },
-      { id: "w-roof", title: "Order the roof", state: "Comparing", section: "progress" },
+    { id: "w-shed", thing: "t-shed", title: "The garden shed", line: "The frame stands; the roof is next.", state: "Building", running_session: "s", works: ["w-shed", "w-roof", "w-paint"], parts: [
+      { id: "w-shed", title: "Raise the frame", state: "Building", line: "Two posts to go.", section: "progress", running_session: "s" },
+      { id: "w-roof", title: "Order the roof", state: "Comparing", section: "progress", running_session: "s" },
       { id: "w-paint", title: "Paint it", line: "Waits for a dry week.", section: "waiting" },
     ] },
-    { id: "w-boat", thing: "t-boat", title: "The boat trip", state: "Booking" },
+    { id: "w-boat", thing: "t-boat", title: "The boat trip", state: "Booking", running_session: "b" },
   ],
   waiting: [],
 };
@@ -110,50 +110,21 @@ describe("a thing of several Works", () => {
   }, 20_000);
 
   /** The shed with two Works that came back: one that ended, one that goes on. */
-  const NEWS = { ...list, told: { "w-roof": ["m1", "m2"], "w-paint": ["m3"] }, progress: [list.progress[1]], fresh: [{ ...list.progress[0], section: "progress", parts: [
+  const NEWS = { ...list, told: { "w-roof": ["m1", "m2"], "w-paint": ["m3"] }, progress: [list.progress[1]], fresh: [{ ...list.progress[0], section: "progress", running_session: "s", parts: [
     { id: "w-roof", title: "Order the roof", line: "It is ordered.", at: "2026-05-04T10:00:00Z", section: "fresh" },
     { id: "w-paint", title: "Paint it", line: "Two coats are on.", at: "2026-05-04T09:00:00Z", section: "fresh" },
-    { id: "w-shed", title: "Raise the frame", line: "Two posts to go.", section: "progress" },
+    { id: "w-shed", title: "Raise the frame", line: "Two posts to go.", section: "progress", running_session: "s" },
   ] }] };
   const WORKS = [{ work_id: "w-roof", revision: 1, title: "roof", status: "running", updated_at: "2026-05-04T10:00:00Z" }, { work_id: "w-shed", revision: 1, title: "frame", status: "running", updated_at: "2026-05-04T10:00:00Z" }];
-  const told = (app: Awaited<ReturnType<typeof page>>) => framesOf(app.host.posts(), "brain_told_seen").map((frame) => (frame as unknown as { told: unknown }).told);
-  const thingPage = async () => {
-    const app = await open(APP, { host: phoneHost({ brain: brain(NEWS, WORKS) }), storage: paired, platform: "android", network: expoTokenService });
-    await app.waitFor("id:composer");
-    await app.press("id:state-control");
+  test("older unread rows stay with the thing and do not clear Chat on Back", async () => {
+    const app = await page(NEWS, WORKS);
     await app.press("text:The garden shed");
-    await app.waitFor("id:thing-fresh");
-    return app;
-  };
-
-  test("what is new there stays while the page is open, and is seen when the person leaves it", async () => {
-    const app = await thingPage();
-    expect(app.count("id:thing-fresh >> id:tray-unread")).toBe(2);
+    await app.waitFor("id:thing-waiting");
+    expect(app.count("id:thing-waiting >> id:tray-row")).toBe(2);
+    expect(app.count("id:thing-fresh")).toBe(0);
     await app.wait(600);
-    expect(told(app)).toEqual([]);
-    // Seen on another device meanwhile: the row stays, its dot goes.
-    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { "w-roof": ["m1", "m2"] }, fresh: [{ ...NEWS.fresh[0], works: ["w-roof", "w-shed"], parts: [NEWS.fresh[0]!.parts[0], NEWS.fresh[0]!.parts[2]] }] }, WORKS) });
-    await app.waitUntil(() => app.count("id:thing-fresh >> id:tray-unread") === 1);
-    expect(app.count("id:thing-fresh >> id:tray-row")).toBe(2);
     await app.back();
-    await app.waitUntil(() => told(app).length > 0);
-    expect(told(app)[0]).toEqual({ "w-roof": ["m1", "m2"] });
-  }, 20_000);
-
-  test("under one Work's page it reads nothing: only that Work's news is seen", async () => {
-    const app = await thingPage();
-    await app.press("text:Raise the frame");
-    await app.waitFor("id:work-detail");
-    await app.wait(900);
-    expect(told(app)).toEqual([]);
-    // News of the Work whose page is open is seen there; of another it is not.
-    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { ...NEWS.told, "w-paint": ["m3", "m5"], "w-shed": ["m4"] } }, WORKS) });
-    await app.waitUntil(() => told(app).length > 0);
-    await app.wait(600);
-    expect(told(app)).toEqual([{ "w-shed": ["m4"] }]);
-    // Put away: the thing's page says what it showed before it was covered, not what came under the Work's page.
-    await app.setLifecycle("background");
-    await app.wait(300);
-    expect(JSON.stringify(told(app))).not.toContain("m5");
-  }, 20_000);
+    await app.waitFor("id:tray-progress");
+    expect(framesOf(app.host.posts(), "brain_told_seen")).toEqual([]);
+  }, 30_000);
 });

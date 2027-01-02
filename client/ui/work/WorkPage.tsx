@@ -11,7 +11,7 @@ import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines,
 import { threadIsHere } from "../../core/sessions/workers";
 import { deliverablePictures } from "../../core/work/thread";
 import { closedWord, unclaimedDeliverables } from "../../core/work/outcomes";
-import { progressOutcomes } from "../../core/work/judgedProgress";
+import { outcomeCount, progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
 import { BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkUserAction, type BrainWorkAction } from "../../core/work/actions";
@@ -22,9 +22,10 @@ import { clock } from "../calendar/clock";
 import { brain, brainThread, connection, current, currentTransport, onTransport, servers, workers } from "../session";
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workList, workSurface } from "./state";
-import { hasThings, moveTargets, rowOfWork } from "../../core/work/list";
+import { hasThings, moveTargets, rowOfWork, sectionOf } from "../../core/work/list";
 import { readsNews } from "../tray/news";
 import { Icon } from "../kit/Icon";
+import { ProgressHalo } from "../kit/ProgressHalo";
 import { headerSize } from "../kit/density";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
@@ -390,7 +391,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const closed = () => (slip() ? null : detail());
   const sessions = computed(() => new Map(workers().map((w) => [w.id, w] as const)));
   const workerLines = () => workWorkerLines(slip() ? slip()!.workerSessions : closed()?.worker_sessions, sessions());
-  const project = () => workProject(slip()?.project, workerLines());
+  const project = () => workProject(slip()?.project ?? closed()?.shown?.project, workerLines());
   /**
    * Whether a Worker's Session has something to show from here. One of another computer has a terminal here only
    * while its agent runs and that computer is heard from (and the computer in use shows its panes); once it ended,
@@ -581,7 +582,10 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const dot = (): "seal" | "live" | null => (!slip() || slip()!.closed ? null : slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
   const isClosed = () => !slip() || Boolean(slip()!.closed);
   // The outcomes as the judge keeps them: the slip's while it is open (it moves with each snapshot), else the page's read.
-  const outcomes = computed(() => progressOutcomes(slip()?.progress ?? detail()?.progress), { equals: sameContent });
+  const progress = () => slip()?.progress ?? detail()?.progress;
+  const count = () => outcomeCount(progress());
+  const fraction = () => { const steps = count(); return steps ? `${steps.done}/${steps.total}` : ""; };
+  const outcomes = computed(() => progressOutcomes(progress()), { equals: sameContent });
   const closedStatus = (): "done" | "cancelled" | undefined => {
     const status = closed()?.status ?? (slip()?.closed ? detail()?.status ?? "done" : undefined);
     return status === "cancelled" ? "cancelled" : status ? "done" : undefined;
@@ -608,6 +612,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const workersOpen = signal(false);
   const questionWhole = signal(false);
   const doneOpen = signal(false);
+  const detailsOpen = signal(false);
 
   // Process in place under the outcomes: open or closed as the person left it on this Work (this session only).
   const processIsOpen = remembered(processOpen, props.workId);
@@ -676,12 +681,38 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   const resultWorkers = () => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }));
   const head = (process: boolean) => (
-    <Head project={process ? project : () => undefined} calendar={calendar} thing={() => (process ? undefined : thing())} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
+    <Head project={process ? project : () => slip()?.shownProject ?? closed()?.shown?.project} calendar={calendar} thing={() => (process ? undefined : thing())} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
       workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} reachable={reachable} />
   );
+  const placed = () => {
+    const row = rowOfWork(workList(), props.workId);
+    return row?.parts?.find((part) => part.id === props.workId) ?? row;
+  };
+  const condition = () => {
+    const row = placed();
+    return row?.condition || (sectionOf(workList(), props.workId) === "waiting" ? row?.line || row?.state : undefined);
+  };
+  const check = () => {
+    const ms = Date.parse(placed()?.until ?? "");
+    if (!Number.isFinite(ms)) return "";
+    const c = clock();
+    const zone = c.zones.device;
+    const time = c.format.time(ms, zone);
+    return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? time : `${c.format.shortDate(ms, zone)} · ${time}`;
+  };
   const page = () => (
     <View>
-      {head(false)}
+      <View class="flex-row items-start">
+        <View class="min-w-0 flex-1">{head(false)}</View>
+        <If when={count()}><View class="mt-4 flex-row items-center gap-1.5" accessible accessibilityLabel={`${fraction()} steps complete`}>
+          <If when={count()}>{(value) => <ProgressHalo mark={value} size={21} />}</If>
+          <Text testID="work-steps" class="text-body font-semibold">{fraction()}</Text>
+        </View></If>
+      </View>
+      <If when={condition() || check()}><View class="mt-2 gap-1 px-1">
+        <If when={condition()}><Text class="text-sub text-muted-foreground">{condition()}</Text></If>
+        <If when={check()}><Text class="text-sub text-muted-foreground">{`Next check · ${check()}`}</Text></If>
+      </View></If>
       {ask$()}
       {/* No outcomes judged yet: what it is for and what came back, read before the decision under it. */}
       <If when={detail() && !outcomes().length}>
@@ -697,7 +728,20 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
         <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={unclaimed}
           file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>
-      <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
+      <If when={detail()}><View class="mt-4 overflow-hidden rounded-(--radius-group) bg-card px-3">
+      <If when={process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
+        <Button testID="work-details" accessibilityLabel="Details" accessibilityState={{ expanded: detailsOpen() }} onPress={() => detailsOpen.set(!detailsOpen())}
+          class="min-h-[50px] flex-row items-center gap-3 px-1 active:opacity-70">
+          <Icon name="sessions" size={20} /><Text class="flex-1 text-body">Details</Text><Icon name={detailsOpen() ? "chevron-up" : "chevron-down"} size={16} />
+        </Button>
+        <If when={detailsOpen()}>
+          <If when={detail()?.objective}><View selectable class="px-1 pb-2"><LinkedText text={detail()?.objective ?? ""} links={handlers} class="text-sub text-muted-foreground" /></View></If>
+          <If when={workerLines().length}><WorkersList lines={workerLines} project={project} onOpen={openSession} reachable={reachable} /></If>
+          <Button testID="work-full-log" onPress={() => props.nav.push({ name: "workDetail", workId: props.workId, process: true })} class="min-h-[48px] flex-row items-center justify-between px-1 active:opacity-70">
+            <Text class="text-body">Full log</Text><Icon name="chevron-right" size={16} />
+          </Button>
+        </If>
+      </View></If>
     </View>
   );
   // Process: the Work's thread as it was, with its Workers and everything it produced.

@@ -83,7 +83,7 @@ export const railPeek = signal(false);
 /** The counts the rail keeps in view while the pane is folded: how many rows each of its sections has. */
 const counts = computed(() => {
   const m = tray();
-  return { needs: m.needs.length, progress: m.progress.length, waiting: m.waiting.length };
+  return { needs: m.needsCount, progress: m.progress.length, waiting: m.waiting.length };
 });
 
 function CountButton(props: { testID: string; icon: IconName; label: string; count: () => number; seal?: boolean; motion?: "spin" | "breathe" }) {

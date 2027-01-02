@@ -60,6 +60,7 @@ export function StateControl(props: {
           <Text testID="state-words" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
             {capsule().short() ? stateShortWords(state()) : state().words}
           </Text>
+          <If when={opened() && state().chevron}><Icon name="chevron-up" size={15} tone="ink" /></If>
         </View>}</If>
     </View></If></>;
 }

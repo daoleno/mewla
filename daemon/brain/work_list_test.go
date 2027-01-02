@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/asks"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 )
 
 var updateWorkList = flag.Bool("update", false, "write the lists of work-list.json anew")
@@ -227,5 +228,42 @@ func TestAWaitBrainSetSettlesTheEventBeforeIt(t *testing.T) {
 	}
 	if got := place(); got != "" {
 		t.Fatalf("a Trigger back at its watch is on the page as %q", got)
+	}
+}
+
+func TestExecutionOrWait(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	last := now.Add(-time.Minute)
+	next := now.Add(time.Hour)
+	session := WorkWorkerSession{SessionID: "s", Live: true, State: WorkWorkerRunning, UpdatedAt: last}
+	for _, tc := range []struct {
+		name string
+		ref  WorkerRef
+		work CurrentWork
+		want workPlace
+	}{
+		{"unread handoff", WorkerRef{Status: "running", Updated: last, Handed: "waiting"}, CurrentWork{}, placeWaiting},
+		{"provider", WorkerRef{Status: "running", Updated: last, relaunch: "waiting"}, CurrentWork{}, placeWaiting},
+		{"sleep", WorkerRef{Status: "running", Updated: last, asleepUntil: &next}, CurrentWork{}, placeWaiting},
+		{"awaiting acceptance", WorkerRef{}, CurrentWork{Status: WorkNeedsInput, AttentionSince: &last}, placeWaiting},
+		{"trigger review", WorkerRef{}, CurrentWork{List: WorkListFacts{ReviewSince: &last, Trigger: true}}, placeWaiting},
+		{"stopped", WorkerRef{relaunch: "stopped"}, CurrentWork{}, placeStuck},
+		{"failure", WorkerRef{}, CurrentWork{AttentionReason: "turn_failed", AttentionSince: &last}, placeStuck},
+		{"retry", WorkerRef{}, CurrentWork{AttentionReason: "turn_failed", Wake: &WorkWake{Kind: WorkWakeDueRetry, NextAttemptAt: &next}}, placeWaiting},
+		{"parked", WorkerRef{}, CurrentWork{AttentionReason: "turn_failed", List: WorkListFacts{Parked: true}}, placeWaiting},
+		{"retrying delivery", WorkerRef{}, CurrentWork{ReviewDelivery: &lifecycle.ReviewDeliveryFailure{RetryAt: next}}, placeWaiting},
+		{"exhausted", WorkerRef{}, CurrentWork{ReviewDelivery: &lifecycle.ReviewDeliveryFailure{Exhausted: true, LastFailedAt: last}}, placeStuck},
+		{"only an open pane", WorkerRef{Status: "unknown"}, CurrentWork{Status: WorkRunning}, placeWaiting},
+		{"another step executes", WorkerRef{Status: "running", Updated: last}, CurrentWork{AttentionReason: "turn_failed"}, placeProgress},
+		{"a real question first", WorkerRef{Status: "running", Updated: last}, CurrentWork{Question: "Which?"}, placeNeeds},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.ref.ID = "s"
+			tc.work.WorkerSessions = []WorkWorkerSession{session}
+			got := placeWork(tc.work, map[string]WorkerRef{"s": tc.ref}, false, time.Time{}, time.Time{}, now)
+			if got.place != tc.want {
+				t.Fatalf("got %d want %d", got.place, tc.want)
+			}
+		})
 	}
 }

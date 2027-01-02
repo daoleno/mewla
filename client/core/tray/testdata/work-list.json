@@ -34,7 +34,8 @@
       "title": "Pricing page",
       "state": "Your pick",
       "line": "Two layouts are ready",
-      "project": "Shop"
+      "project": "Shop",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
     "fresh": [],
@@ -51,7 +52,9 @@
       "ring": {
        "stage": "moving",
        "percent": 70
-      }
+      },
+      "created_at": "2026-06-10T08:00:00Z",
+      "running_session": "s1"
      }
     ],
     "stuck": [],
@@ -61,6 +64,7 @@
       "title": "Book the trip",
       "state": "On sale Saturday",
       "line": "Tickets go on sale on Saturday",
+      "created_at": "2026-06-10T08:00:00Z",
       "until": "2026-06-13T12:00:00Z"
      }
     ],
@@ -165,7 +169,9 @@
       "provider": "claude",
       "sessions": [
        "s1"
-      ]
+      ],
+      "created_at": "2026-06-10T08:00:00Z",
+      "running_session": "s1"
      }
     ],
     "stuck": [],
@@ -176,7 +182,8 @@
       "provider": "claude",
       "sessions": [
        "s2"
-      ]
+      ],
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
     "done": []
@@ -253,24 +260,28 @@
    "list": {
     "needs": [],
     "fresh": [],
-    "progress": [
-     {
-      "id": "back",
-      "title": "back"
-     }
-    ],
+    "progress": [],
     "stuck": [
      {
       "id": "left",
       "title": "left",
-      "at": "2026-06-06T12:00:00Z"
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Stalled",
+      "at": "2026-06-07T12:00:00Z"
      }
     ],
-    "waiting": [],
+    "waiting": [
+     {
+      "id": "back",
+      "title": "back",
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Review"
+     }
+    ],
     "done": []
    },
-   "name": "a result Brain has not settled is progress for a day, then stuck",
-   "pill": "1 in progress",
+   "name": "a returned result waits for Brain, then stalls after a day",
+   "pill": "1 blocked",
    "workers": [],
    "works": [
     {
@@ -317,14 +328,16 @@
       "sessions": [
        "s1"
       ],
-      "at": "2026-06-08T12:00:00Z"
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Stalled",
+      "at": "2026-06-09T12:00:00Z"
      }
     ],
     "waiting": [],
     "done": []
    },
    "name": "a Worker nobody heard from for a day is stuck",
-   "pill": "All quiet",
+   "pill": "1 blocked",
    "workers": [
     {
      "id": "s1",
@@ -384,23 +397,25 @@
    "list": {
     "needs": [],
     "fresh": [],
-    "progress": [
-     {
-      "id": "told",
-      "title": "told"
-     }
-    ],
+    "progress": [],
     "stuck": [],
     "waiting": [
      {
       "id": "read",
-      "title": "read"
+      "title": "read",
+      "created_at": "2026-06-10T08:00:00Z"
+     },
+     {
+      "id": "told",
+      "title": "told",
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Brain"
      }
     ],
     "done": []
    },
-   "name": "an answer Brain has not read yet is progress; one it read and parked again waits",
-   "pill": "1 in progress",
+   "name": "an unread reply and a parked answer both wait",
+   "pill": "2 waiting",
    "workers": [],
    "works": [
     {
@@ -442,6 +457,7 @@
      {
       "id": "later",
       "title": "later",
+      "created_at": "2026-06-10T08:00:00Z",
       "until": "2026-06-11T09:00:00Z"
      }
     ],
@@ -473,19 +489,13 @@
    "list": {
     "needs": [],
     "fresh": [],
-    "progress": [
-     {
-      "id": "fired",
-      "title": "Watch the build",
-      "trigger": true
-     }
-    ],
+    "progress": [],
     "stuck": [],
     "waiting": [],
     "done": []
    },
-   "name": "a Trigger's own Work shows only while a firing is open",
-   "pill": "1 in progress",
+   "name": "an idle Trigger and a stale running flag never count",
+   "pill": "All quiet",
    "workers": [],
    "works": [
     {
@@ -592,31 +602,31 @@
    ],
    "list": {
     "needs": [],
-    "fresh": [
-     {
-      "id": "came",
-      "title": "Compare the plans",
-      "at": "2026-06-10T11:00:00Z"
-     },
+    "fresh": [],
+    "progress": [],
+    "stuck": [],
+    "waiting": [
      {
       "id": "told",
-      "section": "waiting",
       "title": "Book the hall",
       "line": "Offered for the 14th; waits for the deposit",
-      "at": "2026-06-10T10:00:00Z"
-     }
-    ],
-    "progress": [
+      "created_at": "2026-06-10T08:00:00Z",
+      "until": "2026-06-14T12:00:00Z"
+     },
      {
       "id": "going",
       "title": "Paint the hall",
       "state": "Painting",
-      "line": "Two walls done"
+      "line": "Two walls done",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
-    "stuck": [],
-    "waiting": [],
     "done": [
+     {
+      "id": "came",
+      "title": "Compare the plans",
+      "at": "2026-06-10T10:59:00Z"
+     },
      {
       "id": "quiet",
       "title": "Oil the hinges",
@@ -638,8 +648,8 @@
      ]
     }
    },
-   "name": "new is what Brain told and nobody has seen, every reply of it, ended or not, the latest first; an answer on it since does not say it was read; ended without a word, or seen, is done; a cancelled one is gone",
-   "pill": "1 in progress",
+   "name": "unread replies leave open and ended things in place",
+   "pill": "2 waiting",
    "told": {
     "came": [
      {
@@ -730,68 +740,45 @@
      {
       "id": "ask",
       "thing": "t-2",
-      "works": [
-       "ask",
-       "hinge"
-      ],
-      "parts": [
-       {
-        "id": "ask",
-        "section": "needs",
-        "title": "Pick the colour"
-       },
-       {
-        "id": "hinge",
-        "section": "fresh",
-        "title": "Fit the hinge",
-        "at": "2026-06-10T10:00:00Z"
-       }
-      ],
-      "title": "The door"
+      "title": "The door",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
-    "fresh": [
+    "fresh": [],
+    "progress": [],
+    "stuck": [],
+    "waiting": [
      {
       "id": "print",
       "thing": "t-1",
       "works": [
-       "print",
-       "draft",
-       "post"
+       "post",
+       "print"
       ],
       "parts": [
        {
+        "id": "post",
+        "section": "waiting",
+        "title": "Post it",
+        "state": "Posting",
+        "line": "Half the street",
+        "created_at": "2026-06-10T08:00:00Z"
+       },
+       {
         "id": "print",
-        "section": "fresh",
+        "section": "waiting",
         "title": "Print the leaflet",
         "state": "Printing",
         "line": "At the printer",
-        "at": "2026-06-10T10:00:00Z"
-       },
-       {
-        "id": "draft",
-        "section": "fresh",
-        "title": "Draft the leaflet",
-        "at": "2026-06-10T09:00:00Z"
-       },
-       {
-        "id": "post",
-        "section": "progress",
-        "title": "Post it",
-        "state": "Posting",
-        "line": "Half the street"
+        "created_at": "2026-06-10T08:00:00Z"
        }
       ],
-      "section": "progress",
       "title": "The leaflet",
       "state": "Printing",
       "line": "At the printer",
-      "at": "2026-06-10T10:00:00Z"
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
-    "progress": [],
-    "stuck": [],
-    "waiting": [],
     "done": [],
     "told": {
      "draft": [
@@ -805,7 +792,7 @@
      ]
     }
    },
-   "name": "news of one Work of a thing brings the whole thing to new, under its name; a question of it goes first",
+   "name": "a question outranks news elsewhere on the same thing",
    "pill": "1 needs you",
    "things": [
     {
@@ -945,7 +932,9 @@
         "ring": {
          "stage": "moving",
          "percent": 40
-        }
+        },
+        "created_at": "2026-06-10T08:00:00Z",
+        "running_session": "s1"
        },
        {
         "id": "move",
@@ -953,13 +942,15 @@
         "title": "Move to the new host",
         "state": "Waiting on copy",
         "line": "Waits for the copy",
+        "created_at": "2026-06-10T08:00:00Z",
         "until": "2026-06-12T12:00:00Z"
        },
        {
         "id": "check",
         "section": "waiting",
         "title": "Check the copy",
-        "line": "After the copy"
+        "line": "After the copy",
+        "created_at": "2026-06-10T08:00:00Z"
        }
       ],
       "title": "The new host",
@@ -968,17 +959,16 @@
       "sessions": [
        "s1"
       ],
-      "ring": {
-       "stage": "moving",
-       "percent": 40
-      }
+      "created_at": "2026-06-10T08:00:00Z",
+      "running_session": "s1"
      }
     ],
     "stuck": [],
     "waiting": [
      {
       "id": "alone",
-      "title": "In no thing"
+      "title": "In no thing",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
     "done": []
@@ -1157,21 +1147,22 @@
    "list": {
     "needs": [],
     "fresh": [],
-    "progress": [
-     {
-      "id": "print",
-      "thing": "t-1",
-      "title": "The leaflet",
-      "state": "Printing",
-      "line": "At the printer"
-     }
-    ],
+    "progress": [],
     "stuck": [],
     "waiting": [
      {
       "id": "old-2",
       "thing": "t-2",
-      "title": "The stand"
+      "title": "The stand",
+      "created_at": "2026-06-10T08:00:00Z"
+     },
+     {
+      "id": "print",
+      "thing": "t-1",
+      "title": "The leaflet",
+      "state": "Printing",
+      "line": "At the printer",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
     "done": [
@@ -1179,12 +1170,13 @@
       "id": "old-4",
       "thing": "t-3",
       "title": "Finished",
+      "created_at": "2026-06-10T08:00:00Z",
       "at": "2026-06-10T09:00:00Z"
      }
     ]
    },
    "name": "a thing goes on while one of its Works came back; one with none left open waits for its next, until it is closed",
-   "pill": "1 in progress",
+   "pill": "2 waiting",
    "things": [
     {
      "created_at": "2026-06-10T08:00:00Z",
@@ -1275,46 +1267,74 @@
     "progress": [
      {
       "id": "p2",
-      "title": "p2"
+      "title": "p2",
+      "sessions": [
+       "execp2"
+      ],
+      "created_at": "2026-06-01T10:00:00Z",
+      "running_session": "execp2"
      },
      {
       "id": "p1",
-      "title": "p1"
+      "title": "p1",
+      "sessions": [
+       "execp1"
+      ],
+      "created_at": "2026-06-10T10:00:00Z",
+      "running_session": "execp1"
      }
     ],
     "stuck": [
      {
       "id": "s2",
       "title": "s2",
-      "at": "2026-06-02T12:00:00Z"
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Stalled",
+      "at": "2026-06-03T12:00:00Z"
      },
      {
       "id": "s1",
       "title": "s1",
-      "at": "2026-06-08T12:00:00Z"
+      "created_at": "2026-06-10T08:00:00Z",
+      "condition": "Stalled",
+      "at": "2026-06-09T12:00:00Z"
      }
     ],
     "waiting": [
      {
       "id": "w2",
       "title": "w2",
+      "created_at": "2026-06-10T08:00:00Z",
       "until": "2026-06-11T12:00:00Z"
      },
      {
       "id": "w1",
       "title": "w1",
+      "created_at": "2026-06-10T08:00:00Z",
       "until": "2026-06-20T12:00:00Z"
      },
      {
       "id": "w0",
-      "title": "w0"
+      "title": "w0",
+      "created_at": "2026-06-10T08:00:00Z"
      }
     ],
     "done": []
    },
    "name": "order: progress by the person's last word on it, stuck the longest first, waits by date and undated last",
    "pill": "2 in progress",
-   "workers": [],
+   "workers": [
+    {
+     "id": "execp1",
+     "status": "running",
+     "updated_at": "2026-06-10T12:00:00Z"
+    },
+    {
+     "id": "execp2",
+     "status": "running",
+     "updated_at": "2026-06-10T12:00:00Z"
+    }
+   ],
    "works": [
     {
      "facts": {
@@ -1326,7 +1346,14 @@
       "title": "p1",
       "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
-      "work_id": "p1"
+      "work_id": "p1",
+      "worker_sessions": [
+       {
+        "live": true,
+        "session_id": "execp1",
+        "state": "running"
+       }
+      ]
      }
     },
     {
@@ -1340,7 +1367,14 @@
       "title": "p2",
       "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
-      "work_id": "p2"
+      "work_id": "p2",
+      "worker_sessions": [
+       {
+        "live": true,
+        "session_id": "execp2",
+        "state": "running"
+       }
+      ]
      }
     },
     {

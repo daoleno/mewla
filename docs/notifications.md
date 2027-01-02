@@ -107,7 +107,7 @@ They show:
   you** and **In progress** on the [Work page](brain-and-work.md#follow-the-work).
 - **Needs you** first. Brain's question shows with up to three choices; tapping
   one opens the app and sends that answer once, if the question is still open.
-- **Running**: up to five Work or Session rows. A row shows "No progress since
+- **Running** shows up to five active things. Standalone Sessions stay in All Sessions. A row shows "No progress since
   21:30" only when its Worker has been quiet for 20 minutes past what it
   announced.
 

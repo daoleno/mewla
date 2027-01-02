@@ -163,10 +163,10 @@ export function triggerNeedsPerson(attention: TriggerAttention): boolean {
 }
 
 /** The Triggers that need the person, as the tray lists them. */
-export function triggersNeedingYou(triggers: readonly Trigger[], now: number): { id: string; title: string; ask: string }[] {
+export function triggersNeedingYou(triggers: readonly Trigger[], now: number): { id: string; title: string; ask: string; workId: string; at?: string }[] {
   return triggers.flatMap((trigger) => {
     const attention = triggerAttention(trigger, now);
-    return triggerNeedsPerson(attention) ? [{ id: trigger.id, title: trigger.title, ask: attentionAsk(attention) }] : [];
+    return triggerNeedsPerson(attention) ? [{ id: trigger.id, title: trigger.title, ask: attentionAsk(attention), workId: trigger.work_id, at: trigger.failing_since }] : [];
   });
 }
 

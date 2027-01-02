@@ -148,7 +148,8 @@ type surface struct {
 	running []Item
 	waiting int
 	// requests counts what waits for the person (a Session's approvals count one each).
-	requests int
+	requests  int
+	executing map[string]bool
 }
 
 func project(in Input, now time.Time) surface {
@@ -162,13 +163,40 @@ func project(in Input, now time.Time) surface {
 		sessions[session.ID] = session
 	}
 
+	list := brain.NewWorkList(in.Snapshot, now)
+	// A Work question and the approvals of its Sessions can all be open.
+	// Show its first actionable card and count the thing once. Unattached
+	// requests keep their own identity.
+	workOwner, sessionOwner := map[string]string{}, map[string]string{}
+	for _, section := range [][]brain.WorkRow{list.Needs, list.Progress, list.Stuck, list.Waiting} {
+		for _, row := range section {
+			workOwner[row.ID] = row.ID
+			for _, id := range row.Works {
+				workOwner[id] = row.ID
+			}
+			for _, id := range row.Sessions {
+				sessionOwner[id] = row.ID
+			}
+		}
+	}
+	requested := map[string]bool{}
+	first := func(id string) bool {
+		if id == "" {
+			return true
+		}
+		if requested[id] {
+			return false
+		}
+		requested[id] = true
+		return true
+	}
 	if in.HostAsk != "" {
 		out.requests++
 		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxAskRunes), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince, brains: true})
 	}
 
 	for _, ask := range in.Snapshot.Asks {
-		if ask.State == asks.Open {
+		if ask.State == asks.Open && first(workOwner[ask.WorkID]) {
 			out.requests++
 			out.needs = append(out.needs, Item{Key: "ask:" + ask.ID, Open: OpenBrain, Title: "Brain", Line: clip(oneLine(ask.Question), maxAskRunes), Agent: AgentBrain, Needs: NeedsAnswer, since: ask.AskedAt, brains: true})
 		}
@@ -177,7 +205,7 @@ func project(in Input, now time.Time) surface {
 	works := map[string]brain.CurrentWork{}
 	for _, work := range in.Snapshot.CurrentWork {
 		works[work.ID] = work
-		if !asksNow(work, now) {
+		if !asksNow(work, now) || !first(workOwner[work.ID]) {
 			continue
 		}
 		out.requests++
@@ -194,35 +222,34 @@ func project(in Input, now time.Time) surface {
 		}
 		out.needs = append(out.needs, item)
 	}
-	// The Work page's own rows (brain.NewWorkList): the count here is the one
-	// the app's header says.
-	list := brain.NewWorkList(in.Snapshot, now)
-	folded := map[string]bool{}
-	for _, rows := range [][]brain.WorkRow{list.Needs, list.Progress, list.Stuck, list.Waiting} {
-		for _, row := range rows {
-			for _, id := range row.Sessions {
-				folded[id] = true
-			}
+	out.executing = map[string]bool{}
+	for _, row := range list.Waiting {
+		if !requested[row.ID] && !asking(row.Sessions, sessions) {
+			out.waiting++
 		}
 	}
 	for _, row := range list.Progress {
-		if asking(row.Sessions, sessions) {
+		if requested[row.ID] || asking(row.Sessions, sessions) {
 			// Its Session asks: that request is its row until it is answered.
 			continue
 		}
-		item := workItem(works[row.ID], row.Sessions, workers, sessions, now)
+		out.executing[row.RunningSession] = true
+		work, ok := works[row.ID]
+		if !ok {
+			work = brain.CurrentWork{ID: row.ID, Title: row.Title}
+		}
+		item := workItem(work, row.Sessions, workers, sessions, now)
 		item.Key, item.ID, item.Title = "work:"+row.ID, firstNonEmpty(item.ID, row.ID), clip(row.Title, maxRowRunes)
 		if len(row.Works) > 1 {
-			item.Open, item.ID, item.Agent = OpenWork, row.ID, AgentBrain
+			item.Open, item.ID, item.Agent, item.Ring = OpenWork, row.ID, AgentBrain, nil
 		}
 		out.running = append(out.running, item)
 	}
-	out.waiting = len(list.Waiting)
 
 	for _, session := range in.Sessions {
-		if session.Asks != "" {
+		if session.Asks != "" && first(sessionOwner[session.ID]) {
 			requests := session.Requests
-			if requests < 1 {
+			if requests < 1 || sessionOwner[session.ID] != "" {
 				requests = 1
 			}
 			out.requests += requests
@@ -231,16 +258,7 @@ func project(in Input, now time.Time) surface {
 				Title: clip(session.Title, maxRowRunes), Line: clip(oneLine(session.Ask), maxAskRunes),
 				Agent: session.Provider, Needs: session.Asks, since: session.AskSince,
 			})
-			continue
 		}
-		if !session.Running || folded[session.ID] {
-			continue
-		}
-		out.running = append(out.running, Item{
-			Key: "session:" + session.ID, Open: OpenSession, ID: session.ID,
-			Title: clip(session.Title, maxRowRunes), Line: clip(oneLine(session.Line), maxRowRunes),
-			Agent: session.Provider, StartedAt: millis(session.StartedAt), QuietSince: quietSince(session, now), since: session.StartedAt,
-		})
 	}
 
 	// Needs: Brain's question first (bbe504c36), then the newest first (what

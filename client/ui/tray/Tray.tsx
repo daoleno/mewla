@@ -1,7 +1,7 @@
-import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
+import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
 import { openPermissions } from "../permissions/jump";
 import type { PermissionItem } from "../../core/permissions/items";
-import { OneLine } from "../kit/OneLine";
+import { ProgressHalo } from "../kit/ProgressHalo";
 import { PRESS, PRESSED } from "../kit/press";
 import { motion } from "../../core/motion/tokens";
 import { animateLayout, curve } from "../kit/moves";
@@ -15,11 +15,11 @@ import { delayed, Rows, Spinner } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
-import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
+import { filterTray, liveFilter, scopedTray, WORK_STATES, type WorkState, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
 import { Icon, type IconName } from "../kit/Icon";
-import { PillButton } from "../kit/kit";
+import { PillButton, SearchField } from "../kit/kit";
 import { sheetsOpen } from "../shell/AppSheet";
-import { workList } from "../work/state";
+import { clock } from "../calendar/clock";
 import { catOpen, homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
 import { rowKey } from "../../core/tray/pane";
@@ -33,9 +33,10 @@ import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
-import { createNews, inFront, newsOfRow, shownNews } from "./news";
-import { createRowsSeen, SeenRow, type RowsSeen } from "./rowsSeen";
-import { tray } from "./state";
+import { changesOf, searchWork, type Change } from "../../core/tray/news";
+import { currentReceipts } from "./news";
+import { Changes } from "./Changes";
+import { tray, wantedRequest } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
 export type TrayOpeners = {
@@ -107,29 +108,22 @@ function onAndroidBack(listener: () => boolean): void {
 
 /** A row in Mewla for Mac's pane (RESULT-DESIGN-PAIRS #6): radius 9, on the material; hover and selected the well. */
 const MAC_ROW = "gap-[9px] overflow-hidden rounded-lg px-2 py-1";
-/** What waits is listed as it is up to this many; more fold into one row. */
-const WAITING_LISTED = 3;
 /** The longest a resting finger holds the tray's order, should its lifting never be reported. */
 const FINGER_MAX = 30_000;
 
-/** A section label (caption 600, soft) with an optional link at the right ("Calendar ›", "All ›"). */
-/** A section's name and how many rows it has; `flush` on a page, whose words already start at the group's edge. */
-export function Label(props: { title: string; count?: number; flush?: boolean; link?: string; onLink?: () => void; testID?: string }) {
+/** Counts sit next to their label, including on a narrow pane. */
+export function Label(props: { title: string; count?: number; flush?: boolean }) {
   const mac = MacPane();
+  const color = () => props.title === "Blocked" ? "text-warning" : props.title === "Needs you" ? "text-seal-ink" : "text-muted-foreground";
   return (
-    // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
-    <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : `mb-2 mt-6 min-h-[18px] ${props.flush ? "px-1" : "px-4"}`} flex-row items-center justify-between`}>
-      <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
-      <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
-      <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
-          <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
-          <Icon name="chevron-right" size={14} tone="soft" />
-        </Button>}</If>
+    <View class={`${mac ? "mb-1 mt-2 min-h-[15px]" : "mb-2 mt-4 min-h-[18px]"} ${props.flush ? "px-1" : "px-2"} flex-row items-center gap-2`}>
+      <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold ${color()}`}>{props.title}</Text>
+      <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-caption"} ${color()}`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
     </View>
   );
 }
 
-function Group(props: { children: JSX.Element; testID?: string }) {
+export function Group(props: { children: JSX.Element; testID?: string }) {
   // On the Mac's pane the rows sit on the material, no card, 40 apart (win.css `.lp .rows`).
   return <View testID={props.testID} class={MacPane() ? "" : "overflow-hidden rounded-(--radius-group) bg-sheet-surface"}>{props.children}</View>;
 }
@@ -139,10 +133,11 @@ function Group(props: { children: JSX.Element; testID?: string }) {
  * it stands); a 28 pt tile, the end. A Work its one Worker runs has two targets: the row opens the Work, the Worker's
  * logo (with its ring) opens its Session (owner 11-19 16:10). `plain`: under a fold, no tile, its title where the others' are.
  */
-export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
+export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; compact?: boolean; plain?: boolean }) {
   const row = props.row;
   const mac = MacPane();
-  /** A Work that says a sentence (New, Waiting). */
+  if (props.compact) return <WorkRow {...props} />;
+  /** A sentence on a thing's page. */
   const whole = () => (row().target.open === "work" || row().target.open === "thing") && !!row().line;
   const size = () => (mac ? `${MAC_ROW} ${row().line || row().where ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line || row().where ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
@@ -169,24 +164,62 @@ export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (t
   );
 }
 
-/** A section folded into one row that opens in place: its mark, its name, how many, a chevron. */
-function Fold(props: { name: string; label: string; icon: IconName; warn?: boolean; count: () => number; open: Signal<boolean>; children: JSX.Element }) {
+/** A single line with a bounded trailing action. The Session mark remains
+ * a distinct shortcut. The accessible name keeps the unabridged condition. */
+const TASK_ICONS: Record<string, IconName> = { build: "code", fix: "construct", review: "checks", research: "book", ops: "layers", release: "cloud-upload", design: "image" };
+
+function WorkRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean }) {
+  const row = props.row;
   const mac = MacPane();
-  // The computer lists a hundred ended things at most: past 99 the number would only be the limit.
-  const count = () => (props.count() > 99 ? "99+" : String(props.count()));
+  const end = () => row().where?.away ? `${row().where!.name} offline` : row().condition && !row().blocked ? row().condition : row().end;
+  const date = () => row().until && !row().blocked ? row().end : "";
+  const steps = () => {
+    const mark = row().mark;
+    return mark?.kind === "steps" ? `${mark.done}/${mark.total}` : "";
+  };
+  const glyph = (): IconName => row().blocked ? "alert-circle" : row().tile.kind === "trigger" ? "eye" : row().done ? "check-circle" : row().count ? "layers" : row().tile.kind === "calendar" ? "calendar" : TASK_ICONS[row().kind ?? ""] ?? "document";
   return (
-    <View testID={`tray-${props.name}`}>
-      <Button style={PRESS} activeStyle={PRESSED} testID={`tray-${props.name}-toggle`} accessibilityLabel={`${props.label}, ${count()}`} accessibilityState={{ expanded: props.open() }}
-        onPress={() => { animateLayout(); props.open.set(!props.open()); }}
-        class={`group ${mac ? `${MAC_ROW} min-h-[32px]` : "min-h-[52px] gap-3.5 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-        <View class={`${mac ? "size-4" : "size-7"} items-center justify-center`}><Icon name={props.icon} size={mac ? 16 : 22} tone={props.warn ? "warning" : "soft"} /></View>
-        <Text class={`flex-1 ${mac ? "text-mac-row text-muted-foreground" : "text-body"}`}>{props.label}</Text>
-        <Text class={`${mac ? "text-mac-small font-semibold" : "text-sub"} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{count()}</Text>
-        <Icon name={props.open() ? "chevron-up" : "chevron-down"} size={mac ? 14 : 18} tone="faint" />
-        <If when={!mac}><RowHair /></If>
-      </Button>
-      <If when={props.open()}>{props.children}</If>
-    </View>
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" selected={props.selected} onPress={props.onPress}
+      accessibilityLabel={[row().title, row().project, row().count ? `${row().count} tasks` : "", row().blocked ? "Blocked" : "", end(), date(), row().summary, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")}
+      class={`${mac ? MAC_ROW + " min-h-[34px]" : "min-h-[50px] gap-3.5 px-4 py-2"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}>
+      <If when={props.selected}><SelectedWell /></If>
+      <If when={mac ? undefined : row().tileTarget} else={<Icon name={glyph()} size={mac ? 16 : 21} tone={row().blocked ? "warning" : "ink"} />}>
+        {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} hitSlop={2} class="-m-2 size-10 items-center justify-center rounded-full active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+          <Icon name={glyph()} size={21} tone="ink" />
+        </Button>}
+      </If>
+      <View class="min-w-0 flex-1 flex-row items-center gap-1">
+        <Text testID="row-title" class={`min-w-0 shrink font-semibold line-clamp-1 ${mac ? "text-mac-row" : "text-body"}`}>{row().title}</Text>
+        <If when={row().count}><Text testID="row-count" class="text-caption text-muted-foreground">{String(row().count)}</Text></If>
+      </View>
+      <View testID="row-end" class="max-w-[48%] flex-row items-center gap-1.5">
+        <If when={end() && (end() !== date() || !date())}><Text testID={row().where?.away ? "row-where" : "work-action"} class={`min-w-0 shrink line-clamp-1 ${mac ? "text-mac-small" : "text-caption"} ${row().blocked || row().where?.away ? "text-warning" : "text-muted-foreground"}`}>{end()}</Text></If>
+        <If when={date()}><Text class={`${mac ? "text-mac-small" : "text-caption"} text-muted-foreground line-clamp-1`}>{date()}</Text></If>
+        <If when={row().mark}>{(mark) => <ProgressHalo mark={mark} size={15} />}</If>
+        <If when={steps()}><Text class={mac ? "text-mac-small" : "text-caption"}>{steps()}</Text></If>
+        <If when={row().blocked}><Icon name="chevron-right" size={14} tone="warning" /></If>
+      </View>
+      <If when={!(mac || props.selected || props.last)}><RowHair left={() => 51} /></If>
+    </Button>
+  );
+}
+
+function Shortcut(props: { id: string; label: string; icon: IconName; onPress: () => void; count?: number; expanded?: boolean; hint?: string; last?: boolean; selected?: boolean }) {
+  const mac = MacPane();
+  return (
+    <Button style={PRESS} activeStyle={PRESSED} testID={props.id} selected={props.selected} onPress={props.onPress}
+      accessibilityLabel={[props.label, props.count, props.hint].filter((item) => item !== undefined && item !== "").join(", ")} accessibilityState={{ expanded: props.expanded }}
+      class={`${mac ? MAC_ROW + " min-h-[32px]" : "min-h-[50px] gap-3.5 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}>
+      <If when={props.selected}><SelectedWell /></If>
+      <Icon name={props.icon} size={mac ? 16 : 21} tone="soft" />
+      <Text class={mac ? "text-mac-row" : "text-body"}>{props.label}</Text>
+      <If when={props.count !== undefined && props.expanded !== undefined}><Text class="text-caption text-muted-foreground">{String(props.count)}</Text></If>
+      <View class="min-w-0 flex-1 items-end">
+        <Text class={`${mac ? "text-mac-small" : "text-caption"} text-muted-foreground line-clamp-1`}>{props.hint ?? (props.count !== undefined && props.expanded === undefined ? String(props.count) : "")}</Text>
+      </View>
+      <Icon name={props.expanded === undefined ? "chevron-right" : props.expanded ? "chevron-up" : "chevron-down"} size={16} tone="faint" />
+      <If when={!mac && !props.last}><RowHair left={() => 51} /></If>
+    </Button>
   );
 }
 
@@ -226,21 +259,21 @@ export type TrayBodyProps = TrayProps & {
   onTop?: () => boolean;
   /** The phone's tray brought sideways: the swipe that closes it and, with project chips, moves between them. */
   swipe?: SideDismiss;
+  onBack?: (handle: () => boolean) => void;
 };
 
-/**
- * The tray itself (SPEC §1.2, §3.2): its title ("Work"), the options glyph and +, the notice, Needs you, New, In
- * progress, Today, then one group of folded rows: Stuck, Waiting, Done and All Sessions. The phone's overlay and the
- * wide layout's left pane both show it; Mewla for Mac's has All Sessions on its dock instead.
- */
+type WorkPage = "Work" | "Changes" | "Search" | "Done" | "Today";
+
+/** The same Work index on the phone and the permanent left pane. */
 export function TrayBody(props: TrayBodyProps) {
   // The left pane on Mewla for Mac and on a desktop browser draws at the Mac's sizes (owner 12-17: one left pane); the phone's
   // tray, a foldable's pane and the perch keep theirs.
   const mac = Boolean(props.pane) && denseSidebar();
   // What opens in place, not kept.
-  const stuckOpen = signal(false);
+  const page = signal<WorkPage>("Work");
   const waitingOpen = signal(false);
-  const doneOpen = signal(false);
+  const query = signal("");
+  const historyScope = signal<TrayFilter>({});
   const filter = signal<TrayFilter>({});
   const busy = signal("");
   const said = signal("");
@@ -249,6 +282,8 @@ export function TrayBody(props: TrayBodyProps) {
   const keyboard = keyboardLift();
   const openRow = (row: Row) => openTarget(row.target);
   const openTarget = (target: TrayTarget) => {
+    if (target.open === "request") return wantedRequest.set(target.key);
+    if (target.open === "trigger") return props.open.trigger(target.triggerId);
     if (target.open === "session") return props.open.session(target.workerId);
     if (target.open === "work") return props.open.work(target.workId);
     if (target.open === "thing") return props.open.thing(target.thing);
@@ -267,19 +302,21 @@ export function TrayBody(props: TrayBodyProps) {
   const approve = async (request: TrayRequest): Promise<boolean> => {
     const tap = request.oneTap;
     const transport = currentTransport();
-    if (!tap || !transport) return false;
+    if (!tap || !transport || untracked(busy)) return false;
     busy.set(request.key);
     said.set("");
     try {
       if (tap.kind === "approval") await decideApproval(transport, tap.workerId, tap.approvalId, tap.optionId);
       else await answerPrompt(transport, tap.workerId, tap.promptId, { number: tap.number });
+      if (currentTransport() !== transport) return false;
       haptic.impact("light");
       return true;
     } catch (error) {
+      if (currentTransport() !== transport) return false;
       said.set(isPromptGoneError(error) ? PROMPT_GONE_NOTICE : `Didn't reach ${current()?.name || "your computer"}`);
       return false;
     } finally {
-      busy.set("");
+      if (untracked(busy) === request.key) busy.set("");
     }
   };
   const noticeAction = (id: TrayNoticeAction) => {
@@ -298,16 +335,44 @@ export function TrayBody(props: TrayBodyProps) {
       case "switch_executor": return props.onSwitchExecutor?.();
     }
   };
-  const menu = async () => {
-    const action = await showMenu({ title: "Tray", anchor: menuAnchor.node(), testID: "tray-menu-popover", items: [{ id: "services", label: "Services" }] });
-    if (action === "services") servicesOpen.set(true);
-  };
-  // New stays as it is while the person looks (ui/tray/news.ts); beside Brain's thread its replies may be on screen.
-  // What of it was seen is what stood on screen, not what New holds (rowsSeen.tsx).
   let scroll: ScrollRef | null = null;
+  let waitingBox: ViewRef | null = null;
+  let savedY = 0;
+  let restoreY = 0;
+  let y = 0;
   const open = () => props.opened?.() ?? true;
-  const news = createNews({ open, reading: () => Boolean(props.pane) && homeShown(), seen: () => rowsSeen.take() });
-  const m = news.model;
+  const m = tray;
+  const home = () => page() === "Work";
+  const go = (next: WorkPage) => {
+    if (home()) savedY = y;
+    const returning = page() === "Changes";
+    if (next === "Changes") historyScope.set(shown());
+    if (returning) restoreY = savedY;
+    query.set("");
+    page.set(next);
+    if (!returning && next !== "Changes") scroll?.scrollTo({ y: next === "Work" ? savedY : 0, animated: false });
+  };
+  const back = () => {
+    if (home()) return false;
+    go("Work");
+    return true;
+  };
+  props.onBack?.(back);
+  if (props.pane) onAndroidBack(() => open() && homeShown() && back());
+  let server = untracked(current)?.id;
+  effect(() => {
+    const id = current()?.id;
+    if (server === id) return;
+    server = id;
+    untracked(() => {
+      filter.set({});
+      waitingOpen.set(false);
+      busy.set("");
+      said.set("");
+      savedY = y = 0;
+      go("Work");
+    });
+  });
   // The filter as the screen shows it: a picked count or project whose button has gone no longer filters
   // (core/tray/model `liveFilter`), and it is let go, so it does not come back on by itself when its count returns.
   const shown = () => liveFilter(m(), filter());
@@ -337,7 +402,6 @@ export function TrayBody(props: TrayBodyProps) {
     }, after);
   };
   const touch = () => {
-    rowsSeen.moved();
     touchedAt.set(Date.now());
     settleLater(motion.list.settle);
   };
@@ -351,28 +415,69 @@ export function TrayBody(props: TrayBodyProps) {
   };
   const holding = () => (downAt > 0 && Date.now() - downAt < FINGER_MAX) || held(untracked(touchedAt), Date.now(), motion.list.settle);
   let lastOrder: TrayOrder | null = null;
+  // Today and Done keep the project and intentionally ignore a status
+  // filter. The shortcut's count and the destination read this same list.
+  const project = computed(() => filterTray(m(), { project: shown().project }));
+  const scoped = computed(() => filterTray(m(), shown()));
+  const events = computed(() => changesOf(page() === "Changes" ? scopedTray(m(), historyScope()) : scoped(), clock().now));
+  const unread = computed(() => {
+    const read = currentReceipts()?.read();
+    return events().filter((event) => !read?.has(event.id)).length;
+  });
   const f = computed(() => {
     settled();
-    const lists = filterTray(m(), shown());
+    const lists = page() === "Search" ? searchWork(scoped(), query()) : scoped();
     const out = lastOrder && holding() ? holdLists(lists, lastOrder) : lists;
     lastOrder = orderOf(out);
     return out;
   });
-  const newRows = () => shownNews(f().fresh, news.all());
-  const rowsSeen: RowsSeen = createRowsSeen({
-    looking: () => inFront() && open() && (props.onTop?.() ?? true) && !sheetsOpen(),
-    box: () => scroll,
-    insets: () => ({ bottom: keyboard.lift() > 0 ? 0 : safeArea().bottom }),
-    news: (key) => newsOfRow(workList(), key),
-    watch: () => [newRows(), workList()],
-  });
-  const pick = (next: TrayFilter) => filter.set(next);
+  const pick = (next: TrayFilter) => {
+    filter.set(next);
+    waitingOpen.set(false);
+    scroll?.scrollTo({ y: 0, animated: false });
+  };
+  const menu = async () => {
+    const status = shown().status;
+    const project = shown().project;
+    if (status) return pick({ project });
+    const id = server;
+    const action = await showMenu({ title: "Filter", anchor: menuAnchor.node(), testID: "tray-menu-popover", items: [
+      { id: "all", label: "All work", checked: true },
+      ...Object.entries(WORK_STATES).map(([id, label]) => ({ id, label })),
+      { id: "services", label: "Services" },
+    ] });
+    if (!action || id !== server) return;
+    if (action === "services") return servicesOpen.set(true);
+    pick({ project, status: action === "all" ? undefined : action as WorkState });
+  };
+  const openChange = ({ row }: Change) => {
+    if ("target" in row) return openRow(row);
+    if (row.workId) return props.open.work(row.workId);
+    go("Work");
+    wantedRequest.set(row.key);
+  };
+  const toggleWaiting = () => {
+    animateLayout();
+    waitingOpen.set(!waitingOpen());
+    if (waitingOpen()) setTimeout(() => { if (waitingOpen() && home()) waitingBox?.reveal({ vertical: "nearest" }); }, 80);
+  };
+  const waitHint = () => {
+    const row = f().waiting[0];
+    return waitingOpen() || !row ? "" : [row.condition, row.end].filter(Boolean).join(" ");
+  };
+  const today = (at?: string) => {
+    const c = clock();
+    const ms = Date.parse(at ?? "");
+    return Number.isFinite(ms) && c.zones.dateKey(ms, c.zones.device) === c.zones.dateKey(c.now, c.zones.device);
+  };
+  const checkedToday = computed(() => project().waiting.filter((row) => today(row.until)));
+  const doneToday = computed(() => project().done.filter((row) => today(row.at)));
   // A swipe on the list moves between the project chips, All first (ui/home/SideDismiss.tsx): the chips are the tabs.
   const tabs = () => [undefined, ...m().projects];
   props.swipe?.bind({
-    index: () => Math.max(0, tabs().indexOf(shown().project)),
-    count: () => (m().projects.length ? tabs().length : 1),
-    go: (by) => pick({ ...untracked(shown), project: tabs()[Math.max(0, tabs().indexOf(untracked(shown).project)) + by] }),
+    index: () => home() ? Math.max(0, tabs().indexOf(shown().project)) : 1,
+    count: () => home() ? tabs().length : 2,
+    go: (by) => !home() ? go("Work") : pick({ ...untracked(shown), project: tabs()[Math.max(0, tabs().indexOf(untracked(shown).project)) + by] }),
   });
   cleanup(() => props.swipe?.bind(null));
   const swiped = (list: JSX.Element): JSX.Element => {
@@ -380,87 +485,109 @@ export function TrayBody(props: TrayBodyProps) {
     if (!swipe) return <View class="flex-1">{list}</View>;
     return <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan>;
   };
-  const listed = () => m().needs.length + m().fresh.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
-  const folded = () => f().waiting.length > WAITING_LISTED;
-  const moreNews = () => f().fresh.length - newRows().length;
-  // The Mac's pane has the last group only while something is folded into it.
-  const foot = () => !mac || f().stuck.length > 0 || folded() || f().done.length > 0;
+  const listed = () => m().needs.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
-  // The last row of its group has no hair under it. Rows are kept by their key:
-  // the model is made again every second (elapsed times tick), and a row made anew re-makes its glyphs and logo,
-  // which flashes on the web (a new canvas is blank until drawn).
-  const rows = (list: () => readonly Row[], options: { more?: boolean; plain?: boolean } = {}) => (
+  const rows = (list: () => readonly Row[]) => (
     <Each of={list()} key={rowKey}>
-      {(item, index) => <TrayRow row={item} selected={selected(rowKey(item()))} plain={options.plain} last={!options.more && index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} />}
+      {(item, index) => <TrayRow row={item} compact={item().tile.kind !== "calendar"} selected={selected(rowKey(item()))} last={index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} />}
     </Each>
   );
-  const bar = mac ? "size-7" : props.pane ? "size-10" : "size-11";
+  const section = (key: string, title: string, list: () => readonly Row[]) => (
+    <If when={list().length}><View testID={`tray-${key}`}>
+      <Label title={title} count={list().length} />
+      <Group>{rows(list)}</Group>
+    </View></If>
+  );
+  const bar = mac ? "size-7" : "size-11";
+  const direct = () => Boolean(shown().status) || page() === "Search";
+  const active = () => shown().status;
+  const empty = () => !f().needs.length && !f().progress.length && !f().stuck.length && !f().waiting.length && (direct() ? !f().done.length : !project().done.length);
+  const message = (text: string) => <Text class="my-6 text-center text-sub text-muted-foreground">{text}</Text>;
+  const gap = mac ? "mt-1" : "mt-3";
   return (
     <MacPane.Provider value={mac}>
-      <View class={`flex-row items-center ${mac ? "min-h-[37px] gap-0.5 pb-0 pl-[14px] pr-1.5 pt-1.5" : props.pane ? "min-h-[52px] gap-0.5 px-4 pr-2" : "gap-2 px-4 pb-1 pt-4"}`}>
-        {/* One word: the counts are on the section labels below, and the state control above says what needs you. */}
-        <Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold text-muted-foreground" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"}`}>Work</Text>
-        {/* The mock's order: the options glyph (Services), then + (New Session). */}
-        <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
-        <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
-      </View>
-      <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
-      {/* The keyboard for an answer's own words: the list ends where it begins. */}
-      {swiped(<View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}><Scroll ref={(node) => { scroll = node; }} testID="tray-scroll" onLayout={() => rowsSeen.soon()} onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
-        <If when={m().notice}><Notice onAction={noticeAction} /></If>
-        {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
-        <If when={firstRead()}>
-          <View testID="tray-placeholder" class="mt-4"><Rows count={3} /></View>
-        </If>
-        <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
-        <View class={m().dimmed ? "opacity-45" : ""}>
-          <NeedsYou needs={() => f().needs} open={props.open} links={links} label={(count) => <Label title="Needs you" count={count || undefined} />} group={(children) => <Group>{children}</Group>} selected={selected}
-            busy={busy} onApprove={approve} onOpen={openRequest} say={(text) => said.set(text)} onUnfiltered={() => pick({})}
-            onShowAsk={(id) => { props.onLeave?.(); props.onShowAsk(id); }} onShowCard={(key) => { props.onLeave?.(); props.onShowCard(key); }} />
-          <If when={f().fresh.length}><View testID="tray-new" onLayout={() => rowsSeen.soon()}>
-              <Label title="New" count={f().fresh.length} />
-              <Group>
-                <Each of={newRows()} key={rowKey}>
-                  {(item, index) => <SeenRow rows={rowsSeen} id={rowKey(item())}><TrayRow row={item} selected={selected(rowKey(item()))} last={!moreNews() && index() === newRows().length - 1} onPress={() => openRow(item())} onTile={openTarget} /></SeenRow>}
-                </Each>
-                <If when={moreNews() > 0}><Button style={PRESS} activeStyle={PRESSED} testID="tray-new-more" onPress={() => { animateLayout(); news.all.set(true); }}
-                  class={`${mac ? `${MAC_ROW} min-h-[32px] pl-[33px]` : "min-h-[50px] pl-[58px] pr-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-                  <Text class={`${mac ? "text-mac-row" : "text-body"} text-muted-foreground`}>{`${moreNews()} more`}</Text>
-                </Button></If>
-              </Group>
-            </View></If>
-          <If when={f().progress.length}><View testID="tray-progress">
-              <Label title="In progress" count={f().progress.length} />
-              <Group>{rows(() => f().progress)}</Group>
-            </View></If>
-          <If when={f().waiting.length && !folded()}><View testID="tray-waiting">
-              <Label title="Waiting" count={f().waiting.length} />
-              <Group>{rows(() => f().waiting.map((row) => ({ ...row, tile: { kind: "waiting" as const }, tileTarget: undefined })))}</Group>
-            </View></If>
-          <If when={f().today.length}><View testID="tray-today">
-              <Label title="Today" link="Calendar" testID="tray-calendar" onLink={props.open.calendar} />
-              <Group>{rows(() => f().today.slice(0, TODAY_SHOWN))}</Group>
-            </View></If>
-          <If when={foot()}><View class={mac ? "mt-1" : "mt-6"}><Group>
-              <If when={f().stuck.length}><Fold name="stuck" label="Stuck" icon="alert-circle" warn count={() => f().stuck.length} open={stuckOpen}>{rows(() => f().stuck, { more: true })}</Fold></If>
-              <If when={folded()}><Fold name="waiting" label="Waiting" icon="waiting" count={() => f().waiting.length} open={waitingOpen}>{rows(() => f().waiting, { more: true, plain: true })}</Fold></If>
-              <If when={f().done.length}><Fold name="done" label="Done" icon="check-circle" count={() => f().done.length} open={doneOpen}>{rows(() => f().done, { more: true })}</Fold></If>
-              <If when={!mac}><Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
-                class="min-h-[52px] flex-row items-center gap-3.5 px-4 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-                <If when={selected("all")}><SelectedWell /></If>
-                <View class="size-7 items-center justify-center"><Icon name="sessions" size={22} tone="soft" /></View>
-                <Text class="flex-1 text-body">All Sessions</Text>
-                <Icon name="chevron-right" size={18} tone="faint" />
-              </Button></If>
-            </Group></View></If>
+      <If when={home()} else={
+        <View class={`flex-row items-center ${mac ? "h-10" : "h-14"}`}>
+          <Button style={PRESS} activeStyle={PRESSED} testID="tray-back" accessibilityLabel="Back" onPress={back} class="min-h-[44px] w-[76px] flex-row items-center gap-1 pl-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+            <Icon name="chevron-left" size={20} tone="ink" /><Text class={mac ? "text-mac-row" : "text-sub"}>Back</Text>
+          </Button>
+          <Text role="header" class={`flex-1 text-center font-semibold line-clamp-1 ${mac ? "text-mac-row" : "text-body"}`}>{page()}</Text>
+          <View class="w-[76px]" />
         </View>
-      </Scroll></View>)}
+      }>
+        <View class={`flex-row items-center ${mac ? "min-h-[37px] pl-[14px] pr-1.5 pt-1.5" : "pb-2 pl-4 pr-2 pt-3"}`}>
+          <Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-display font-bold tracking-display"}`}>Work</Text>
+          <Button style={PRESS} activeStyle={PRESSED} testID="tray-history" accessibilityLabel={`Changes · ${unread()} unread`} onPress={() => go("Changes")} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}>
+            <Icon name="history" size={mac ? 16 : 23} tone="ink" />
+            <If when={unread()}><View testID="changes-dot" class={`absolute size-[11px] rounded-full border-2 border-sheet bg-meter ${mac ? "right-0 top-0" : "right-[7px] top-[7px]"}`} /></If>
+          </Button>
+          <Button style={PRESS} activeStyle={PRESSED} testID="tray-search" accessibilityLabel="Search work" onPress={() => go("Search")} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}><Icon name="search" size={mac ? 16 : 23} tone="ink" /></Button>
+          <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel={active() ? `Clear filter · ${WORK_STATES[active()!]}` : "Filter"} onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}>
+            <Icon name="options" size={mac ? 16 : 23} tone="ink" />
+            <If when={active()}><View class="absolute right-0.5 top-0.5 size-4 items-center justify-center rounded-full bg-foreground"><Icon name="close" size={12} tone="canvas" /></View></If>
+          </Button>
+          <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}><Icon name="add" size={mac ? 16 : 25} tone="ink" /></Button>
+        </View>
+      </If>
+      <If when={page() === "Search"}><View class="mb-3 px-4"><SearchField testID="work-search" value={query()} onChange={(value) => query.set(value)} placeholder="Search work" autoFocus /></View></If>
+      <If when={page() !== "Changes"}><ProjectChips filter={shown} onPick={pick} /></If>
+      {swiped(<If when={page() === "Changes"} else={
+        <View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}>
+          <Scroll ref={(node) => { scroll = node; }} testID="tray-scroll"
+            onLayout={() => {
+              if (restoreY > 0) {
+                const offset = restoreY;
+                restoreY = 0;
+                scroll?.scrollTo({ y: offset, animated: false });
+              }
+            }} onScroll={(event) => { y = event.offset.y; touch(); }} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
+            <If when={m().notice}><Notice onAction={noticeAction} /></If>
+            <If when={firstRead()}><View testID="tray-placeholder" class="mt-4"><Rows count={3} /></View></If>
+            <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
+            <View class={m().dimmed ? "opacity-45" : ""}>
+              <If when={page() === "Today"}>
+                {section("checks", "Next checks", checkedToday)}
+                {section("today-done", "Done", doneToday)}
+                {section("today", "Calendar", () => project().today)}
+                <If when={!checkedToday().length && !doneToday().length && !project().today.length}>{message("Nothing today")}</If>
+                <View class={gap}><Group><Shortcut id="tray-calendar" icon="calendar" label="Calendar" onPress={props.open.calendar} last /></Group></View>
+              </If>
+              <If when={page() === "Done"}>
+                {section("done-list", "Last 7 days", () => project().done)}
+                <If when={!project().done.length}>{message("No completed work")}</If>
+              </If>
+              <If when={home() || page() === "Search"}>
+                <NeedsYou needs={() => f().needs} open={props.open} links={links} label={(count) => <Label title="Needs you" count={count || undefined} />} group={(children) => <Group>{children}</Group>} selected={selected}
+                  busy={busy} onApprove={approve} onOpen={openRequest} say={(text) => said.set(text)} onUnfiltered={() => { query.set(""); pick({}); }}
+                  onShowAsk={(id) => { props.onLeave?.(); props.onShowAsk(id); }} onShowCard={(key) => { props.onLeave?.(); props.onShowCard(key); }} />
+                {section("stuck", "Blocked", () => f().stuck)}
+                {section("progress", "In progress", () => f().progress)}
+                <If when={direct()} else={
+                  <If when={f().waiting.length}><View ref={(ref) => { waitingBox = ref; }} testID="tray-waiting" class={gap}><Group>
+                    <Shortcut id="tray-waiting-toggle" label="Waiting" icon="waiting" count={f().waiting.length} expanded={waitingOpen()} hint={waitHint()} onPress={toggleWaiting} last={!waitingOpen()} />
+                    <If when={waitingOpen()}>{rows(() => f().waiting)}</If>
+                  </Group></View></If>
+                }>
+                  {section("waiting", "Waiting", () => f().waiting)}
+                  {section("done-list", "Done", () => f().done)}
+                </If>
+                <If when={empty() && workersHydrated() && !m().notice}>{message(direct() ? "No matching work" : "No open work")}</If>
+                <If when={home()}><View class={gap}><Group>
+                  <Shortcut id="tray-today-link" label="Today" icon="calendar" onPress={() => go("Today")} />
+                  <View testID="tray-done"><Shortcut id="tray-done-toggle" label="Done" icon="check-circle" count={project().done.length} onPress={() => go("Done")} last={mac} /></View>
+                  <If when={!mac}><Shortcut id="tray-all-sessions" label="All Sessions" icon="sessions" selected={selected("all")} onPress={props.open.allSessions} last /></If>
+                </Group></View></If>
+              </If>
+            </View>
+          </Scroll>
+        </View>
+      }><Changes events={events} filter={historyScope} looking={() => open() && page() === "Changes" && (props.onTop?.() ?? true)} onOpen={openChange} /></If>)}
     </MacPane.Provider>
   );
 }
 
-/** The projects the open Work is under, as chips that filter (shown only with two or more): never a level. */
+/** The projects the open Work is under, as chips that filter (shown even with one): never a level. */
 function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
   const m = () => tray();
   const chip = (name: string | undefined, label: string) => {
@@ -513,10 +640,11 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
  */
 export function Tray(props: TrayProps & { /** Its own open state (the Mac's perch), else home's `trayOpen`. */ opened?: Signal<boolean> }) {
   const opened = props.opened ?? trayOpen;
+  let childBack: (() => boolean) | undefined;
   // Back closes the tray only while home is the page shown: a pushed page's Back is its stack's.
   onAndroidBack(() => {
     if (!untracked(opened) || !untracked(homeShown)) return false;
-    opened.set(false);
+    if (!childBack?.()) opened.set(false);
     return true;
   });
   const close = () => opened.set(false);
@@ -543,14 +671,14 @@ export function Tray(props: TrayProps & { /** Its own open state (the Mac's perc
     trayEntry.set("rise");
   };
   // Read in the JSX: a component runs once.
-  return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }}>
-      <TrayScrim leaving={leaving} onPress={close} />
-      <TrayPanel {...props} opened={() => opened()} onTop={() => Boolean(props.opened) || (homeShown() && !catOpen())} onClose={close} leaving={leaving} onGone={gone} />
+  return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "box-none" }}>
+      <TrayScrim top={props.top} leaving={leaving} onPress={close} />
+      <TrayPanel {...props} onBack={(handle) => { childBack = handle; }} opened={() => opened()} onTop={() => Boolean(props.opened) || (homeShown() && !catOpen())} onClose={close} leaving={leaving} onGone={gone} />
     </View></If></>;
 }
 
 /** The scrim that dims home under the tray: it fades in as the panel rises and out as it goes. */
-function TrayScrim(props: { leaving: () => boolean; onPress: () => void }) {
+function TrayScrim(props: { top?: () => number; leaving: () => boolean; onPress: () => void }) {
   const fade = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: motion.dur.base, easing: curve("enter") } });
   let went = false;
   effect(() => {
@@ -559,11 +687,11 @@ function TrayScrim(props: { leaving: () => boolean; onPress: () => void }) {
     if (going || went) void fade.play({ keyframes: { opacity: going ? [1, 0] : [0, 1] }, duration: motion.dur.base, easing: curve(going ? "exit" : "enter") });
     if (!going) went = false;
   });
-  return <View testID="tray-scrim" class="absolute inset-0 bg-scrim" style={fade.style} onPress={props.onPress} accessibilityLabel="Close the tray" role="button" />;
+  return <View testID="tray-scrim" class="absolute inset-0 bg-scrim" style={{ ...fade.style, top: props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT }} onPress={props.onPress} accessibilityLabel="Close the tray" role="button" />;
 }
 
 /** The panel: made each time the tray opens, so it rises once per opening and not when a pushed page pops back to it. */
-function TrayPanel(props: TrayProps & Pick<TrayBodyProps, "opened" | "onTop"> & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
+function TrayPanel(props: TrayProps & Pick<TrayBodyProps, "opened" | "onTop" | "onBack"> & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
   const travel = untracked(() => windowSize().height - top());
   // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way;

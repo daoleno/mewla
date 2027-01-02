@@ -179,6 +179,8 @@ type Send = NonNullable<ReturnType<typeof currentTransport>>;
 export function QuestionBody(props: {
   question: () => Question;
   links: TextLinks;
+  /** Two short choices in Work. Pressing the full question opens the card. */
+  quick?: { source: () => string; expand: () => void };
   /** Over the question: whose it is. */
   head?: () => JSX.Element;
   answer: (transport: Send, id: string, text: string) => Promise<void>;
@@ -214,10 +216,12 @@ export function QuestionBody(props: {
     const id = untracked(q).id;
     if (!transport || !id || untracked(sending)) return;
     const draft = untracked(own);
+    const owner = untracked(current)?.id;
     sending.set(key);
     failure.set("");
     try {
       await run(transport, id);
+      if (owner !== untracked(current)?.id) return;
       haptic.impact("light");
       draft?.set(null);
       props.onSaid(answer);
@@ -239,6 +243,32 @@ export function QuestionBody(props: {
     cleanup(() => clearTimeout(timer));
   });
   const note = () => failure() || (connection() === "connected" ? "" : cardWaitWords(linkState(), current()?.name));
+  if (props.quick) {
+    const quick = props.quick;
+    return (
+      <View testID="tray-quick" class="px-3 pb-3">
+        <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={`${q().question}, ${quick.source()}`} disabled={Boolean(sending())}
+          onPress={quick.expand} class="min-h-[50px] flex-row items-center gap-3 px-1 py-2 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+          <Icon name="document" size={20} tone="seal" />
+          <Text testID="tray-request-title" class="min-w-0 flex-1 text-body font-semibold">{q().question}</Text>
+          <Icon name="chevron-right" size={16} tone="faint" />
+        </Button>
+        <View class="flex-row gap-2">
+          <Each of={choices()} key={(choice) => choice}>{(choice, index) => (
+            <Button style={PRESS} activeStyle={PRESSED} testID={`tray-choice-${index()}`} disabled={dead()}
+              onPress={() => answer(untracked(choice), untracked(choice))}
+              class="min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-(--radius-control) bg-sheet px-2 py-2 active:opacity-70 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring">
+              <BusyLabel busy={sending() === choice()} label={choice()} tone="ink">
+                <Text class="text-center text-sub font-semibold">{choice()}</Text>
+              </BusyLabel>
+              <If when={choice() === q().recommended}><Text class="text-caption text-muted-foreground">Brain's pick</Text></If>
+            </Button>
+          )}</Each>
+        </View>
+        <If when={note()}><Text class="mt-1 text-sub text-muted-foreground">{note()}</Text></If>
+      </View>
+    );
+  }
   return (
     <>
       <View class="gap-1">

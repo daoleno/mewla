@@ -209,7 +209,7 @@ describe("a Session's capsule header (SPEC §11)", () => {
 describe("Brain's capsule header (SPEC §11)", () => {
   const busy = { id: "w2", name: "api", status: "running", cwd: "/home/me/api", command: "claude", provider: "claude", started_at: 1, updated_at: Date.now() };
   async function brainChat() {
-    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [busy], conversations: { "brain-host": thread } }) });
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain: { ...brain, current_work: [{ work_id: "w", title: "API", status: "running", attempt_session_id: busy.id }] }, worker_sessions: [busy], conversations: { "brain-host": thread } }) });
     await app.waitFor("id:brain-chat", { timeout: 10_000 });
     await app.waitFor("text:1 in progress", { timeout: 10_000 });
     await app.wait(300);
@@ -242,10 +242,10 @@ describe("Brain's capsule header (SPEC §11)", () => {
   }, 30_000);
 
   // Owner 12-28: the cat changes with the state; the right side stays as it was.
-  const work = (id: string, needs = false) => ({ work_id: id, revision: 1, title: id, status: needs ? "needs_input" : "running", progress_mode: needs ? "waiting" : "owned", unread_result: false, updated_at: new Date().toISOString(),
+  const work = (id: string, needs = false) => ({ work_id: id, attempt_session_id: needs ? undefined : busy.id, revision: 1, title: id, status: needs ? "needs_input" : "running", progress_mode: needs ? "waiting" : "owned", unread_result: false, updated_at: new Date().toISOString(),
     ...(needs ? { question: `${id}?`, attention_since: new Date().toISOString() } : {}) });
   async function header(current_work: unknown[], options: Record<string, unknown> = {}) {
-    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain: { ...brain, current_work }, conversations: { "brain-host": thread } }), ...options });
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ worker_sessions: [busy], brain: { ...brain, current_work }, conversations: { "brain-host": thread } }), ...options });
     await app.waitFor("id:brain-chat", { timeout: 10_000 });
     return app;
   }
@@ -315,7 +315,7 @@ describe("Brain's capsule header (SPEC §11)", () => {
 
   test("the cat at its laptop holds still under what covers the whole screen, and goes on after", async () => {
     const dot = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain: { ...brain, current_work: [work("a")] }, conversations: { "brain-host": thread }, assets: { "out/chart.png": dot } }) });
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ worker_sessions: [busy], brain: { ...brain, current_work: [work("a")] }, conversations: { "brain-host": thread }, assets: { "out/chart.png": dot } }) });
     await app.waitFor(LAPTOP, { timeout: 10_000 });
     await app.waitFor("id:chat-image-open", { timeout: 10_000 });
     await app.press("id:chat-image-open");

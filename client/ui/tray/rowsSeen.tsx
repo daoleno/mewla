@@ -1,5 +1,4 @@
 import { cleanup, effect, untracked, View, type JSX, type ViewRef } from "nsh";
-import type { News } from "../../core/work/list";
 import { rowShows } from "../../core/tray/news";
 
 /** Lets the list come to rest, and rows just drawn take their places, before it is looked at. */
@@ -15,8 +14,6 @@ export type RowsSeen = {
   moved: () => void;
   /** Its rows may stand elsewhere (something above them opened or closed). */
   soon: () => void;
-  /** The news the person saw since the last call. */
-  take: () => News;
 };
 
 /**
@@ -28,33 +25,33 @@ export function createRowsSeen(props: {
   box: () => Box | null | undefined;
   /** What covers the box's own top and bottom (a header the rows run under, the home indicator). */
   insets?: () => { top?: number; bottom?: number };
-  /** The news a row stands for, as the page has it now. */
-  news: (key: string) => News;
+  onSeen: (ids: string[]) => void;
   /** Reads what makes the list look again: its rows and their news. */
   watch: () => unknown;
 }): RowsSeen {
   const rows = new Map<string, ViewRef>();
-  const seen = new Map<string, Set<string>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const unseen = (news: News): News => Object.fromEntries(Object.entries(news).map(([work, replies]) => [work, replies.filter((reply) => !seen.get(work)?.has(reply))] as const).filter(([, replies]) => replies.length));
+  let revision = 0;
   const look = async () => {
     timer = undefined;
     if (!untracked(props.looking)) return;
-    // The news as it was drawn: a reply that comes while the rows are measured was not on them.
-    const told = [...rows].map(([key, node]) => ({ key, node, news: unseen(untracked(() => props.news(key))) })).filter((row) => Object.keys(row.news).length);
-    const box = told.length ? await props.box()?.measure() : null;
-    if (!box) return;
+    const start = revision;
+    const pending = [...rows];
+    const box = await props.box()?.measure();
+    if (!box || start !== revision) return;
     const { top = 0, bottom = 0 } = untracked(() => props.insets?.() ?? {});
     const view = { top: box.pagePosition.y + top, bottom: box.pagePosition.y + box.bounds.size.height - bottom };
-    const places = await Promise.all(told.map(({ node }) => node.measure()));
-    if (!untracked(props.looking)) return;
-    told.forEach(({ key, node, news }, index) => {
+    const places = await Promise.all(pending.map(([, node]) => node.measure()));
+    if (start !== revision || !untracked(props.looking)) return;
+    const seen: string[] = [];
+    pending.forEach(([key, node], index) => {
       const place = places[index];
-      if (!place || rows.get(key) !== node || !rowShows({ top: place.pagePosition.y, height: place.bounds.size.height }, view)) return;
-      for (const [work, replies] of Object.entries(news)) seen.set(work, new Set([...(seen.get(work) ?? []), ...replies]));
+      if (place && rows.get(key) === node && rowShows({ top: place.pagePosition.y, height: place.bounds.size.height }, view)) seen.push(key);
     });
+    if (seen.length) props.onSeen(seen);
   };
   const moved = () => {
+    revision++;
     clearTimeout(timer);
     timer = setTimeout(() => void look(), REST_MS);
   };
@@ -65,17 +62,12 @@ export function createRowsSeen(props: {
     props.watch();
     if (props.looking()) untracked(soon);
   });
-  cleanup(() => clearTimeout(timer));
+  cleanup(() => { revision++; clearTimeout(timer); });
   return {
     row: (key, node) => void rows.set(key, node),
     gone: (key, node) => void (rows.get(key) === node && rows.delete(key)),
     moved,
     soon,
-    take: () => {
-      const news = Object.fromEntries([...seen].map(([work, replies]) => [work, [...replies]]));
-      seen.clear();
-      return news;
-    },
   };
 }
 
