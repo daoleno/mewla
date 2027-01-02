@@ -174,6 +174,60 @@ export class RemoteSession {
   /** Watches for the viewer page to come up (watchViewer), until it says it is ready. */
   private stopViewerWatch: (() => void) | null = null;
   private attempt = 0;
+  private standby = false;
+  private parking = false;
+  private parkTimeout?: ReturnType<typeof setTimeout>;
+  private generation = 0;
+  idle = false;
+
+  /** Only a foreground, visible card may call this. The server has a
+   * separate authenticated door which cannot start a view before reveal. */
+  prepare(): void {
+    this.connect(true);
+  }
+
+  reveal(): void {
+    if (!this.idle) return;
+    this.idle = false;
+    if (!this.standby || !this.connection) return this.connect();
+    this.openedAt = Date.now();
+    this.firstMs = this.socketMs = this.seenAt = 0;
+    this.phase.set("connecting");
+    const attempt = this.attempt;
+    this.stopDeadline?.();
+    this.stopDeadline = startLiveDeadline(() => {
+      if (attempt === this.attempt) this.lose(LIVE_DEADLINE_REASON);
+    });
+    if (!this.parking && this.connection.wasOpen) this.beginView();
+  }
+
+  private beginView(): void {
+    this.post([{ type: "reveal" }]);
+    if (!this.connection?.control({ type: "reveal" })) return this.connect();
+    this.fitIfNeeded();
+  }
+
+  park(): void {
+    if (this.idle) return;
+    this.idle = true;
+    this.generation++;
+    this.stopDeadline?.();
+    this.stopDeadline = null;
+    this.pictured = false;
+    this.still.set(false);
+    this.phase.set("paused");
+    this.laidOut(NO_REFLOW);
+    this.fitted = null;
+    this.hasKeys = false;
+    if (!this.standby || !this.connection?.wasOpen || !this.firstMs) return this.disconnect("left");
+    this.parking = true;
+    this.post([{ type: "park" }]);
+    this.parkTimeout = setTimeout(() => {
+      if (!this.parking) return;
+      if (this.idle) this.disconnect("left");
+      else this.connect();
+    }, 250);
+  }
 
   constructor(
     private readonly server: StoredServer,
@@ -211,7 +265,15 @@ export class RemoteSession {
   onViewer(raw: string): void {
     const message = parseScreenViewerMessage(raw);
     if (!message) return;
+    if (this.idle && !["ready", "signal", "parked", "size", "disconnected"].includes(message.type)) return;
     switch (message.type) {
+      case "parked":
+        if (message.attempt !== this.attempt || !this.parking) return;
+        clearTimeout(this.parkTimeout);
+        this.parking = false;
+        this.connection?.control({ type: "park", through: message.through, presented: message.presented });
+        if (!this.idle) this.beginView();
+        return;
       case "ready":
         this.viewerReady = true;
         this.stopViewerWatch?.();
@@ -236,7 +298,7 @@ export class RemoteSession {
         return;
       }
       case "connected":
-        if (message.attempt !== undefined && message.attempt !== this.attempt) return;
+        if (this.parking || (message.attempt !== undefined && message.attempt !== this.attempt)) return;
         this.stopDeadline?.();
         this.stopDeadline = null;
         this.pictured = true;
@@ -365,10 +427,12 @@ export class RemoteSession {
     });
   }
 
-  connect(): void {
+  connect(prepare = false): void {
     // A picture showing (live, or kept still while away) stays until the new connection's first frame.
     const held = this.pictured;
     this.disconnect("again", null, true);
+    this.idle = prepare;
+    this.standby = prepare;
     const attempt = ++this.attempt;
     this.openedAt = Date.now();
     this.socketMs = 0;
@@ -390,7 +454,7 @@ export class RemoteSession {
     this.rtt.set(null);
     this.stats.set(null);
     this.viewerStats.set(null);
-    this.stopDeadline = startLiveDeadline(() => {
+    if (!prepare) this.stopDeadline = startLiveDeadline(() => {
       if (attempt === this.attempt) this.lose(LIVE_DEADLINE_REASON);
     });
     // The page that draws the picture not coming up is said soon, for what it is.
@@ -410,14 +474,18 @@ export class RemoteSession {
         open: () => {
           if (attempt !== this.attempt) return;
           this.socketMs ||= Math.max(1, Date.now() - this.openedAt);
-          this.post([{ type: "open", attempt }]);
-          this.fitIfNeeded();
+          this.post([{ type: "open", attempt, ...(prepare ? { standby: true } : {}) }]);
+          if (prepare) {
+            if (!this.idle) this.beginView();
+          } else this.fitIfNeeded();
         },
         signal: (signal) => attempt === this.attempt && this.post([{ type: "signal", signal }]),
-        ready: () => {},
+        ready: (clipboard) => {
+          if (prepare && clipboard && attempt === this.attempt && !this.idle) this.post([{ type: "enableClipboard" }]);
+        },
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
-        reflow: (state) => attempt === this.attempt && this.laidOut(state),
+        reflow: (state) => attempt === this.attempt && !this.idle && this.laidOut(state),
         agent: (point) => attempt === this.attempt && untracked(this.reflow).on && this.post([{ type: "agent", ...point }]),
         field: (on) => attempt === this.attempt && this.post([{ type: "field", on }]),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
@@ -431,7 +499,7 @@ export class RemoteSession {
       },
       this.options.watch,
       this.options.worker,
-      this.options.route,
+      prepare && this.options.route ? { ...this.options.route, path: "/display/standby" } : this.options.route,
       drawsPointer(),
       shaped,
     );
@@ -472,6 +540,12 @@ export class RemoteSession {
 
   /** Ends the view and says why (`null`: no reason given, or the person chose to). */
   lose(reason: string | null): void {
+    if (this.idle) {
+      this.disconnect("unused");
+      this.phase.set("paused");
+      return;
+    }
+    if (this.standby && !this.firstMs) return this.connect();
     this.disconnect("lost", reason);
     this.reason.set(reason);
     this.phase.set("lost");
@@ -511,7 +585,10 @@ export class RemoteSession {
    * keeps the viewer's last picture (pause, connect); otherwise the picture goes.
    */
   disconnect(cause = "closed", reason: string | null = null, hold = false): void {
-    if (this.connection) this.reportUnopened(this.connection, cause, reason);
+    this.generation++;
+    this.standby = this.parking = false;
+    clearTimeout(this.parkTimeout);
+    if (this.connection && !this.idle) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
     this.stopOverdue();
     if (!hold) {
@@ -587,7 +664,7 @@ export class RemoteSession {
 
   private fitNow(): void {
     const size = untracked(this.viewSize);
-    if (!this.options.reflow || !this.connection || !size || !shouldFit(this.fitted, size, this.options.fitShrink)) return;
+    if (this.idle || this.parking || !this.options.reflow || !this.connection || !size || !shouldFit(this.fitted, size, this.options.fitShrink)) return;
     // The viewer can say its size before the socket opens (on Android it usually does): then it is asked again on open.
     if (this.connection.control(fitMessage(size))) this.fitted = size;
   }
@@ -628,7 +705,10 @@ export class RemoteSession {
 
   /** Reads this device's clipboard for the viewer, which asked; what it read. */
   private async giveClipboard(why: PasteWhy): Promise<string> {
+    const generation = this.generation;
+    if (this.idle) return "";
     const content = await localClipboard(why).catch(() => ({}) as { text?: string; image?: string });
+    if (generation !== this.generation || this.idle) return "";
     // A locked Mac takes no paste (its password field): there it is typed.
     if (why === "button" && content.text && untracked(this.locked)) this.text(content.text, []);
     else this.post([{ type: "clipboard", why, ...content }]);
@@ -701,7 +781,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
   effect(() => {
     if (!props.typing) untracked(() => echo().length && echo.set([]));
   });
-  holdsApp(() => true);
+  holdsApp(() => !props.session.idle);
   let input: InputRef | null = null;
   const soft = needsSoftKeyboard();
   html ??= viewerHtml();

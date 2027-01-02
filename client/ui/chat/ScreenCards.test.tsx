@@ -21,7 +21,7 @@ const said = (id: string, seq: number, ms: number, role: "user" | "assistant", b
 const worker = { id: "%1", name: "Reader", status: "running", cwd: "/home/me", command: "claude", provider: "claude", delegated: true };
 const live = { id: "%1", width: 390, height: 760, apps: 1, browser: 1, idle_s: 1, page: "en.wikipedia.org", work: "w1", step: { do: "scroll" } };
 
-type Shape = { displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; width?: number; height?: number; /** The Worker's turn is over. */ ended?: boolean; /** The daemon only knows its turn was handed to it. */ unsure?: boolean; /** Its page has nothing on it. */ nothing?: boolean; /** What the computer gives of the page as it was last. */ last?: StubResponse };
+type Shape = { standby?: boolean; displays?: unknown[] | (() => unknown[]); kept?: unknown[]; pictures?: boolean; reply?: string; before?: string; after?: string; title?: string; platform?: "android" | "ios"; width?: number; height?: number; /** The Worker's turn is over. */ ended?: boolean; /** The daemon only knows its turn was handed to it. */ unsure?: boolean; /** Its page has nothing on it. */ nothing?: boolean; /** What the computer gives of the page as it was last. */ last?: StubResponse };
 async function brainWith(shape: Shape = {}) {
   const events = [
     ...(shape.before ? [said("a0", 0, ago(3_600), "assistant", shape.before)] : []),
@@ -33,10 +33,10 @@ async function brainWith(shape: Shape = {}) {
     host: phoneHost({
       brain: { chat_thread_id: "t-now", host_worker, current_work: [{ work_id: "w1", revision: 1, title: shape.title ?? "Read about wolves", status: "running", progress_mode: "owned", unread_result: false, updated_at: iso(ago(20)) }] },
       conversations: { "brain-host": events, "%1": [] }, worker_sessions: [{ ...worker, status: shape.ended ? "done" : shape.unsure ? "unknown" : worker.status }],
-    }, sockets),
+    }, { ...sockets, params: { recordViewer: shape.standby } }),
     network: {
       ...expoTokenService,
-      [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
+      [`GET ${BASE}/display`]: () => json({ displays: typeof shape.displays === "function" ? shape.displays() : shape.displays ?? [live], available: true, video: "webrtc", standby: shape.standby, pictures: shape.pictures ?? true, kept: shape.kept ?? [{ id: "%1", work: "w1", first: ago(20), last: ago(2), starts: [ago(20)] }] }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
       [`GET ${BASE}/display/picture?worker=%251&fit=${FIT}&live=0`]: shape.last ?? picture(0),
       [`GET ${BASE}/display/picture?worker=%251&live=0`]: shape.last ?? picture(0),
@@ -50,6 +50,47 @@ async function brainWith(shape: Shape = {}) {
   return app;
 }
 const viewers = (app: Awaited<ReturnType<typeof brainWith>>, name: "app.socketOpened" | "app.socketClosed") => app.host.posts().filter((p) => p.name === name && (p.data as { url: string }).url.startsWith(VIEWER)).length;
+
+const preparations = (app: Awaited<ReturnType<typeof brainWith>>, name = "app.socketOpened") =>
+  app.host.posts().filter((p) => p.name === name && (p.data as { url: string }).url.startsWith(BASE.replace("http", "ws") + "/display/standby")).length;
+
+describe("a visible live card reserves one peer", () => {
+  for (const platform of ["ios", "android"] as const) {
+    test(platform + " reveals the peer only after a press and reuses it on immediate reopen", async () => {
+      const app = await brainWith({ standby: true, platform });
+      const sent = (type: string) => app.host.posts().filter((p) => p.name === "app.socketSent" && (p.data as { message: { type: string } }).message.type === type).length;
+      await app.waitFor("id:agent-screen", { timeout: 10_000 });
+      await app.waitUntil(() => preparations(app) === 1);
+      expect(app.shows("id:agent-view")).toBe(false);
+      expect(viewers(app, "app.socketOpened")).toBe(0);
+      await app.host.send("app.viewer", { type: "size", width: 390, height: 776, dpr: 1 });
+      expect(sent("fit") + sent("reveal")).toBe(0);
+      await app.press("id:agent-screen");
+      await app.waitUntil(() => sent("reveal") === 1);
+      await app.waitUntil(() => sent("fit") === 1);
+      await app.host.send("app.viewer", { type: "connected", width: 390, height: 776 });
+      await app.host.send("app.socketPush", { message: { type: "reflow", on: true } });
+      await app.waitFor("id:agent-view-back");
+      await app.press("id:agent-view-back");
+      await app.waitUntil(() => !app.shows("id:agent-view"));
+      await app.host.send("app.viewer", { type: "parked", attempt: 2, presented: 3, through: 0 });
+      await app.waitUntil(() => sent("park") === 1);
+      await app.press("id:agent-screen");
+      await app.waitUntil(() => sent("reveal") === 2);
+      expect(preparations(app)).toBe(1);
+      expect(viewers(app, "app.socketOpened")).toBe(0);
+    }, 25_000);
+  }
+  test("a network change and background discard the idle reservation", async () => {
+    const app = await brainWith({ standby: true });
+    await app.waitUntil(() => preparations(app) === 1, { timeout: 10_000 });
+    await app.host.send("link.network", { online: true });
+    await app.waitUntil(() => preparations(app, "app.socketClosed") >= 1);
+    await app.setLifecycle("background");
+    await app.waitUntil(() => preparations(app, "app.socketClosed") === preparations(app));
+    expect(viewers(app, "app.socketOpened")).toBe(0);
+  }, 25_000);
+});
 
 describe("an agent's screen in Brain's chat", () => {
   test("stands under its Work's header: the picture and what it does now; it does not float over the chat as well", async () => {

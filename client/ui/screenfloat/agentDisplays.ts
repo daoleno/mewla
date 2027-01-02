@@ -14,6 +14,7 @@ export const keptPictures = signal<readonly KeptPictures[]>([]);
 
 /** The computer gives small pictures of its agents' screens, which the chats show; an older one does not. */
 export const picturesGiven = signal(false);
+export const standbyGiven = signal(false);
 
 /** The Session whose chat is in front, with a card for its agent's screen: its terminal and a chat that can't be read have none. */
 export const sessionChat = signal<string | null>(null);
@@ -22,6 +23,7 @@ export const sessionChat = signal<string | null>(null);
 export function heardDisplays(list: DisplayList): void {
   agentDisplays.set(list.available ? list.displays : []);
   picturesGiven.set(Boolean(list.pictures));
+  standbyGiven.set(list.available && list.standby === true);
   const kept = list.kept ?? [];
   if (JSON.stringify(kept) !== JSON.stringify(untracked(keptPictures))) keptPictures.set(kept);
 }
@@ -31,6 +33,7 @@ export function forgetDisplays(): void {
   agentDisplays.set([]);
   keptPictures.set([]);
   picturesGiven.set(false);
+  standbyGiven.set(false);
   seen.clear();
 }
 

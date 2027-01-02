@@ -23,7 +23,7 @@ import { MoreAction } from "../shell/HeaderAction";
 import { leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, paneWidth, wide } from "../shell/layout";
 import { CapsuleBack, PageHeader, PageStack } from "../shell/NavPage";
 import { tray } from "../tray/state";
-import { agentView, agentViewUp, type AgentViewRequest } from "./open";
+import { agentView, agentViewUp, reserved, type AgentViewRequest } from "./open";
 import { phoneViewShape, phoneViewTop } from "./room";
 import { createTurns, followStills } from "./stills";
 
@@ -44,14 +44,16 @@ const FLICK = 0.6;
 
 /** The one full view over the app (Shell.tsx): the chat under it stays as it is, so closing is back in its place at once. */
 export function AgentViewHost() {
-  // A new run is a new view: nothing of the last one's stays in it.
-  return <Each of={agentView() ? [agentView()!] : []} key={(request) => request.run}>{(request) => <AgentView request={untracked(request)} />}</Each>;
+  // Keep the exact WebView that owns the prepared peer. Cold opens are independent.
+  const item = () => agentView() ?? reserved();
+  return <Each of={item() ? [item()!] : []} key={(r) => r.slot ? -r.slot : r.run}>{(request) => <AgentView request={request()} />}</Each>;
 }
 
 function AgentView(props: { request: AgentViewRequest }) {
-  const { worker, title, still, from } = props.request;
+  const { worker, still, from } = untracked(() => props.request);
+  const active = () => props.request.run !== 0;
   const server = untracked(current)?.id;
-  const stage = createStage({ server: current, active: () => props.request.live, focus: worker, over: true });
+  const stage = createStage({ server: current, active: () => active() && props.request.live, standby: () => !active(), focus: worker, over: true });
   // The page went while the person looked on (its window, or the agent's last page in it): its last picture stays.
   const emptied = () => {
     const id = stage.current()?.id;
@@ -68,10 +70,10 @@ function AgentView(props: { request: AgentViewRequest }) {
   });
   effect(() => {
     const at = current();
-    if (at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false, fit: phoneViewShape }, async (kept) => last.set(kept)));
+    if (active() && at && (over() || (!props.request.live && !still))) return untracked(() => followStills(at, watched, { live: false, fit: phoneViewShape }, async (kept) => last.set(kept)));
   });
   // Opened from its line, with no picture in hand: the page as it was last, if it stands as a page here, until it is live.
-  if (props.request.live && !still) {
+  if (active() && props.request.live && !still) {
     const at = untracked(current);
     if (at) cleanup(followStills(at, worker, { live: false, fit: phoneViewShape }, async (kept) => {
       if (!untracked(ready) && !untracked(last) && standsAsPage(kept, untracked(() => ({ width: room(), height: windowSize().height - top() })))) last.set(kept);
@@ -106,7 +108,7 @@ function AgentView(props: { request: AgentViewRequest }) {
     const laidOut = session?.reflow().on;
     const issue = stage.issue();
     untracked(() => {
-      if (!live() || ready()) return;
+      if (!active() || !live() || ready()) return;
       if (issue || phase === "lost" || session?.locked()) return ready.set(true);
       if (phase !== "live") return;
       if (laidOut) return ready.set(true);
@@ -117,9 +119,12 @@ function AgentView(props: { request: AgentViewRequest }) {
 
   // A live picture that takes long, or finds no way here at all: never a still that passes for it.
   const overdue = signal(false);
-  const lateness = props.request.live ? setTimeout(() => overdue.set(true), LATE_MS) : undefined;
-  cleanup(() => clearTimeout(lateness));
-  const waits = computed(() => live() && !ready() && (overdue() || !last()));
+  effect(() => {
+    if (!active() || !props.request.live) return;
+    const lateness = setTimeout(() => overdue.set(true), LATE_MS);
+    return () => clearTimeout(lateness);
+  });
+  const waits = computed(() => active() && live() && !ready() && (overdue() || !last()));
   const fresh = createTurns();
   effect(() => {
     const at = current();
@@ -133,21 +138,36 @@ function AgentView(props: { request: AgentViewRequest }) {
     return open.timing(to, { duration: to ? motion.dur.move : motion.dur.base + 40, easing: curve(to ? "enter" : "move") });
   };
   // It grows once its picture is drawn, so its first frame is the card and not an empty sheet.
-  const drawn = signal(!still);
+  const drawn = signal(false);
+  let revealed = false;
   effect(() => {
-    if (drawn()) untracked(() => void go(1).then(({ finished }) => finished && !leaving() && agentViewUp.set(true)));
+    const request = props.request;
+    clearTimeout(patience);
+    patience = undefined;
+    revealed = false;
+    leaving.set(false);
+    ready.set(false);
+    overdue.set(false);
+    home.set(request.from);
+    last.set(request.still);
+    drawn.set(!!request.run && !request.still);
+    pull.set(0);
+    if (!request.run) return;
+    const undrawn = setTimeout(() => drawn.set(true), 200);
+    return () => clearTimeout(undrawn);
+  });
+  effect(() => {
+    if (active() && drawn()) untracked(() => void go(1).then(({ finished }) => finished && !leaving() && active() && agentViewUp.set(true)));
   });
   // The WebView can be playing behind the still while layout catches up.
   // Record the first reveal of this card, never a later switch or resume.
-  let revealed = false;
   effect(() => {
     const session = stage.session();
     if (revealed || !drawn() || !ready() || leaving() || !live() || stage.current()?.id !== worker || session?.phase() !== "live") return;
     revealed = true;
     session.revealed(props.request.pressedAt);
   });
-  const undrawn = setTimeout(() => drawn.set(true), 200);
-  cleanup(() => clearTimeout(undrawn));
+
   const close = async () => {
     if (untracked(leaving)) return;
     leaving.set(true);
@@ -162,7 +182,7 @@ function AgentView(props: { request: AgentViewRequest }) {
   effect(() => {
     if (current()?.id !== server) untracked(() => agentView.set(null));
   });
-  onAndroidBack(() => { void close(); return true; });
+  effect(() => { if (active()) onAndroidBack(() => { void close(); return true; }); });
 
   const drag = PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
@@ -187,18 +207,18 @@ function AgentView(props: { request: AgentViewRequest }) {
   const shows = () => (!drawn() ? 0 : flat() || leaving() ? open.interpolate({ inputRange: [0, leaving() && !flat() ? 0.25 : 1], outputRange: [0, 1], extrapolate: "clamp" }) : 1);
 
   return (
-    <View testID="agent-view" class="absolute bottom-0 right-0 top-0" style={{ left: before(), zIndex: before() || wide() ? UNDER_TOGGLES : OVER, pointerEvents: leaving() ? "none" : "auto" }} role="dialog" accessibilityLabel={title}>
+    <View testID={active() ? "agent-view" : "agent-standby"} accessibilityElementsHidden={!active()} class="absolute bottom-0 right-0 top-0" style={{ left: before(), zIndex: before() || wide() ? UNDER_TOGGLES : OVER, opacity: active() ? 1 : 0, pointerEvents: !active() || leaving() ? "none" : "auto" }} role="dialog" accessibilityLabel={props.request.title}>
       <View class="absolute inset-0 bg-background" style={{ opacity: early }} onPress={() => {}} accessibilityElementsHidden />
       {/* The app's own header (a Session's), drawn before the picture: its fade is for a page that scrolls under it, and this one does not. */}
       <View class="absolute bottom-0 top-0" style={{ left: safeArea().left, width: room(), opacity: late, transform: [{ translateY: pull }], pointerEvents: "box-none" }}>
         <View style={{ height: top() || undefined }} {...drag.panHandlers}>
-          <Header stage={stage} title={title} live={live()} waits={waits} worker={worker} onClose={() => void close()} onHeight={(height) => bar.set(height)} />
+          <If when={active()}><Header stage={stage} title={props.request.title} live={live()} waits={waits} worker={worker} onClose={() => void close()} onHeight={(height) => bar.set(height)} /></If>
         </View>
       </View>
       <View class="absolute bottom-0 overflow-hidden" style={{ left: safeArea().left, width: room(), top: top(), transformOrigin: "top left", opacity: shows(), transform: [{ translateX: x() }, { translateY: y() }, { translateY: pull }, { scale: scale() }] }}>
         <View class={`absolute inset-0 ${framed() ? "bg-background" : "bg-black"}`} style={{ opacity: early, backgroundColor: stage.issue() || framed() ? undefined : last()?.edge }} />
         <If when={live() || (over() && !last())}>
-          <View testID="agent-view-live" class="absolute inset-0" style={{ opacity: ready() || over() ? 1 : 0 }}>
+          <View testID={active() ? "agent-view-live" : "agent-standby-live"} class="absolute inset-0" style={{ opacity: ready() || over() ? 1 : 0 }}>
             <StageBody stage={stage} serverName={current()?.name ?? "This computer"} />
           </View>
         </If>

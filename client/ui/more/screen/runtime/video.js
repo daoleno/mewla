@@ -41,6 +41,7 @@ export function createVideoPicture(doc, handlers) {
   let width = 0;
   let height = 0;
   let closed = false;
+  let idle = !!handlers.standby;
   const pendingIce = [];
   // Keys, clicks and paste from before the input channel opened, sent in order once it does.
   const pendingInput = [];
@@ -141,6 +142,7 @@ export function createVideoPicture(doc, handlers) {
   }
 
   function sendReliable(bytes) {
+    if (idle) return;
     if (!input || input.readyState !== "open") {
       if (!closed && pendingInput.length < 512) pendingInput.push(bytes);
       return;
@@ -164,6 +166,7 @@ export function createVideoPicture(doc, handlers) {
   }
 
   function sendPointer(x, y, mask) {
+    if (idle) return;
     if (mask === lastMask && pointer && pointer.readyState === "open") {
       const out = new Uint8Array(8);
       const view = new DataView(out.buffer);
@@ -246,6 +249,23 @@ export function createVideoPicture(doc, handlers) {
 
   return {
     element: video,
+    enableClipboard() {
+      if (idle || clipboards) return;
+      clipboards = true;
+      if (input?.readyState === "open") sendReliable(clipboardHello());
+    },
+    reveal() { idle = false; },
+    park() {
+      idle = true;
+      lastMask = 0;
+      clipboards = false;
+      pressedAt = undefined;
+      sentTap = false;
+      checkChange = null;
+      clearTimeout(expireChange);
+      pendingInput.length = 0;
+      return seq >>> 0;
+    },
     signal,
     sendPointer,
     key,

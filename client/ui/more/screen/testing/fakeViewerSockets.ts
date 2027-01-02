@@ -78,9 +78,9 @@ host.on("app.socketEnd", (data) => {
 const sessions = new Set<RemoteSession>();
 const connect = RemoteSession.prototype.connect;
 const attach = RemoteSession.prototype.attach;
-RemoteSession.prototype.connect = function (this: RemoteSession) {
+RemoteSession.prototype.connect = function (this: RemoteSession, prepare?: boolean) {
   sessions.add(this);
-  connect.call(this);
+  connect.call(this, prepare);
   if (!params.viewerSilent) this.onViewer(JSON.stringify({ type: "ready" }));
 };
 if (params.recordViewer) {

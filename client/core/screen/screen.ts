@@ -170,6 +170,8 @@ export interface AgentDisplay {
 }
 
 export interface DisplayList {
+  /** Supports the separate, picture-free reservation socket. */
+  standby?: boolean;
   displays: AgentDisplay[];
   /** Whether this computer can run displays at all. */
   available: boolean;
@@ -200,6 +202,7 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
     reason: typeof result.reason === "string" ? result.reason : "",
     canFront: result.front === true,
     pictures: result.pictures === true,
+    standby: result.standby === true && result.video === "webrtc",
     kept: parseKept(result.kept),
   };
 }
@@ -254,7 +257,7 @@ export interface ScreenConnectionHandlers {
   /** The socket is open; the computer's offer follows. */
   open(): void;
   /** The computer is streaming: its picture comes once the viewer has answered. */
-  ready(): void;
+  ready(clipboard?: boolean): void;
   rtt(ms: number): void;
   /** The computer is locked, or not: sent when the viewer opens and on a change. */
   locked?(locked: boolean): void;
@@ -378,7 +381,7 @@ export class ScreenConnection {
         return;
       }
       if (message.type === "pong" && typeof message.t === "number") this.handlers.rtt(Date.now() - message.t);
-      else if (message.type === "ready") this.handlers.ready();
+      else if (message.type === "ready") this.handlers.ready((message as { clipboard?: boolean }).clipboard);
       else if (message.type === "state" && typeof message.locked === "boolean") this.handlers.locked?.(message.locked);
       else if (message.type === "stats") {
         const stats = parseStreamStats(message as Record<string, unknown>);
