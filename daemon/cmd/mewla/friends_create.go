@@ -66,7 +66,7 @@ type friendsModels struct {
 	Think, Scout, Make, Critic, Check, Facts friends.AskFunc
 }
 
-func newFriendsModels(routingPath, workdir string, preferred func() string, makerModel string, tally *usageTally) friendsModels {
+func newFriendsModels(routingPath, workdir string, host func() watch.HostChoice, makerModel string, tally *usageTally) friendsModels {
 	asker := func(task, model, effort, budget string, web bool) friends.AskFunc {
 		// Strict: a step whose agent fails is a failed sitting that says why,
 		// never the same question put to an agent nobody chose (12-22: Claude
@@ -74,7 +74,7 @@ func newFriendsModels(routingPath, workdir string, preferred func() string, make
 		// check, and good pieces were thrown away as "could not confirm").
 		a := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Web: web, Model: model, Strict: true,
+			Host: host, BudgetUSD: budget, Effort: effort, Web: web, Model: model, Strict: true,
 		})
 		return func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
 			answer, usage, err := a.AskImages(ctx, system, prompt, schema, images)
@@ -213,7 +213,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	if err := os.MkdirAll(workdir, 0o700); err != nil {
 		return err
 	}
-	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, func() string { return "claude" }, *model, tally)
+	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, dryRunHost(brainRoot), *model, tally)
 	// The daemon holds the plugins, so the command line asks it.
 	socket, err := control.DefaultSocketPath(dir)
 	if err != nil {

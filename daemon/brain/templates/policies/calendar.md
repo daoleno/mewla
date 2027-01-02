@@ -10,7 +10,7 @@ Use mewla calendar list/get/create/update/cancel/run only when the user states a
 - Somebody else's time ("my sister lands at 18:20") makes an item only if the person has to do something then, or asks for it.
 - A wish or a plan they only turn over ("I'd like to bake this weekend", "maybe a run tomorrow") sets no time: make nothing, offer nothing. Something tied to an event instead of a time ("when the release is out") goes into the next action of that Work.
 - Give every scheduled_action a -summary: one line in the user's language saying what it does and for whom, e.g. 「每晚从当天的工作里挖出可发的稿子」. Calendar shows it; -instruction is the full prompt the Worker gets. When you update an item that has none, add one.
-- For a scheduled_action, pass -executor, -model and -reasoning from the "Scheduled action" row of routing.md (or the row that fits the task); without them it runs on the row, else on your own executor and model.
+- For a scheduled_action, only set the agent options the person explicitly chose for that action. Do not pass -executor, -model and -reasoning from the "Scheduled action" row of routing.md. Calendar reads that row at each run when the item has no choice of its own. Without either choice, it uses the current Brain executor, model and effort.
 - A scheduled_action posts its result to a thread. Pass the current thread_id from mewla brain context --json as -source-thread; never invent or retarget it, or the result reaches the wrong conversation.
 - After create, update or run, confirm the resolved local time, timezone, recurrence or effect, and result destination.
 - A recurring series keeps running after one occurrence fails.

@@ -40,6 +40,24 @@ type ProviderOutage struct {
 	// Kind is the refusal in two words for a person: rate limit, overloaded,
 	// server error, timeout or connection lost.
 	Kind string `json:"kind"`
+	// CanSwitch is true only when every refusal in this outage was a
+	// capacity or transport failure. Keep account and policy failures local.
+	CanSwitch bool `json:"-"`
+}
+
+// ProviderCanSwitch allows a different executor for work that has not begun.
+// Only explicit capacity and transport signals qualify. A conflicting status
+// or code (including a 403 paired with a quota code) vetoes the switch.
+func ProviderCanSwitch(f ProviderActivityError) bool {
+	code := strings.ToLower(strings.TrimSpace(f.Code))
+	status := f.HTTPStatus
+	if status != 0 && status != 408 && status != 429 && (status < 500 || status >= 600) {
+		return false
+	}
+	if code == "usage_limit_exceeded" || code == "quota_exceeded" {
+		return true
+	}
+	return providerErrorTransientCodes[code] || code == "" && status != 0
 }
 
 // ProviderRefusalKind names a transient refusal for a person, from the same
@@ -90,6 +108,7 @@ type providerAvailabilityState struct {
 	Next          time.Time
 	Until         time.Time
 	Account       bool
+	CanSwitch     bool
 	Ended         time.Time
 	PreviousSince time.Time
 	Told          bool
@@ -138,7 +157,9 @@ func (a *providerAvailability) observe(provider string, observation ProviderActi
 		st.LastErr, st.cause, st.Kind = settled, ProviderErrorSummary(*failure), ProviderRefusalKind(*failure)
 		if !st.active() && (st.first.IsZero() || settled.Sub(st.first) > providerOutageFresh) {
 			st.first, st.Until, st.Account = time.Time{}, time.Time{}, false
+			st.CanSwitch = true
 		}
+		st.CanSwitch = st.CanSwitch && ProviderCanSwitch(*failure)
 		if until := retryUntil(failure.Message, settled); !until.IsZero() {
 			st.Until = until
 		}
@@ -223,7 +244,7 @@ func (a *providerAvailability) outage(provider string) (ProviderOutage, bool) {
 	if !st.active() {
 		return ProviderOutage{}, false
 	}
-	return ProviderOutage{Provider: strings.TrimSpace(provider), Since: st.Since, Cause: st.cause, Kind: st.Kind}, true
+	return ProviderOutage{Provider: strings.TrimSpace(provider), Since: st.Since, Cause: st.cause, Kind: st.Kind, CanSwitch: st.CanSwitch}, true
 }
 
 func (a *providerAvailability) outages() []ProviderOutage {
@@ -232,7 +253,7 @@ func (a *providerAvailability) outages() []ProviderOutage {
 	out := []ProviderOutage{}
 	for provider, st := range a.state {
 		if st.active() {
-			out = append(out, ProviderOutage{Provider: provider, Since: st.Since, Cause: st.cause, Kind: st.Kind})
+			out = append(out, ProviderOutage{Provider: provider, Since: st.Since, Cause: st.cause, Kind: st.Kind, CanSwitch: st.CanSwitch})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
@@ -304,6 +325,25 @@ func (w *Watcher) noteProviderObservation(command string, observation ProviderAc
 // and never the record of a refusal. Zero when none says.
 type ProviderAnswerProbe interface {
 	LastProviderAnswer(workers []classifier.Worker, now time.Time) time.Time
+}
+
+// SessionMayHaveActed catches a partial turn: a model can issue a tool call
+// before its next request fails, all within one refused Activity. When a hook
+// reported the refusal, first establish that the transcript is readable.
+func (w *Watcher) SessionMayHaveActed(worker classifier.Worker, observation ProviderActivityObservation) bool {
+	w.mu.RLock()
+	probe, ok := w.providerActivityProbe.(ProviderAnswerProbe)
+	w.mu.RUnlock()
+	if !ok {
+		return true
+	}
+	if observation.AgentReported {
+		read, ok := w.ProbeProviderTranscript(worker.ID)
+		if !ok || !read.Structured || read.ID == "" && read.AdmissionID == "" {
+			return true
+		}
+	}
+	return !probe.LastProviderAnswer([]classifier.Worker{worker}, time.Now().UTC()).IsZero()
 }
 
 // noteProviderAnswers keeps the Sessions of this poll and looks for an answer

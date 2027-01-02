@@ -186,7 +186,7 @@ func (m *Maker) now() time.Time {
 func (c *Cost) add(step string, usage watch.Usage) {
 	c.Questions++
 	c.USD += usage.CostUSD
-	c.Unpriced = c.Unpriced || usage.CostUSD == 0 && usage.OutputTokens > 0
+	c.Unpriced = c.Unpriced || usage.CostUSD == 0 && (usage.OutputTokens > 0 || usage.Executor == "grok")
 	seconds := usage.DurationMS / 1000
 	if len(usage.ByModel) == 0 {
 		usage.ByModel = map[string]watch.ModelUsage{usage.Models: {

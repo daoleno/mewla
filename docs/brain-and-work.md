@@ -236,28 +236,40 @@ deletes its own transcripts after about 30 days).
 
 Brain picks the agent, model and reasoning level for every Worker from
 `routing.md` in its workspace, a short Markdown guide ("use Codex with high
-reasoning for refactors"). Tell Brain your preference or edit the file; Brain
-also updates it when a choice went badly, and Mewla upgrades never overwrite
-it.
+reasoning for refactors"). Tell Brain your preference or edit the file.
+Brain also updates it when a choice went badly. Mewla upgrades replace only
+an untouched copy of the original guide.
 
-Mewla itself reads these rows of its table:
+Work progress, Work acceptance, Watch, Feed, comics and Friends use Brain's
+current agent by default. Switching Brain changes the agent for the next run.
+To keep a task on a particular agent, add a row to the table in `routing.md`.
+Remove that row to follow Brain again. If you edited an older guide, check
+whether its original Claude rows are still there.
+
+Mewla reads the first matching row for each task.
 
 | Row | Picks the agent for |
 | --- | --- |
 | `Work progress` | Judging how far a running Work has come |
 | `Work acceptance` | Checking Brain's claim that a Work is done |
 | `Watch judgment` | Reading [Watch](watch.md) signals |
-| `Friends create`, `Friends scout`, `Friends make`, `Friends critic`, `Friends facts`, `Friends check` | The [Friends](security-and-privacy.md#friends-labs) creator: ideas, public numbers for a chart, scripts, the critic, the web fact check, the privacy check. Asked of that agent only; `scout` and `facts` need the web, so only `claude` works there |
+| `Feed reading`, `Feed privacy`, `Feed finding`, `Feed checking`, `Feed writing` | Reading, privacy checks, web search, verification and writing for the [Feed](sessions.md#feed) |
+| `Comics`, `Private things in comics` | Writing a comic and checking it for private details |
+| `Friends create`, `Friends scout`, `Friends make`, `Friends critic`, `Friends facts`, `Friends check` | Ideas, chart research, scripts, critique, fact checks and privacy checks for [Friends](security-and-privacy.md#friends-labs) |
 | `Scheduled action` | A [Mewla action](calendar.md#mewla-actions) that names no agent of its own |
+
+For example, this row keeps progress checks on Claude Code when Brain switches
+to another agent.
 
 ```markdown
 | Work progress | claude | sonnet | low |
 ```
 
-Without a valid row, a judgment tries Brain's own agent, then the last agent
-that worked, then the others (a Friends step asks only Brain's own agent, and
-fails when it does); a scheduled action runs on Brain's agent and
-model.
+Each judgment goes only to the chosen agent. An invalid row, an unavailable
+agent or a missing capability stops that step. For example, `Feed finding`,
+`Friends scout` and `Friends facts` need an agent that supports isolated web
+search. A scheduled action with no settings of its own and no applicable row
+uses Brain's agent and model.
 
 Brain launches a Worker like this:
 

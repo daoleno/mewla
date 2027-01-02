@@ -273,7 +273,7 @@ func (m *Maker) View() (View, error) {
 	}
 	view.Cost = kept.cost(open, m.now(), clock.zone)
 	if !view.Making {
-		view.Trouble = kept.Trouble
+		view.Trouble = firstOf(kept.Needs, kept.Trouble)
 		view.Empty = view.Trouble == "" && kept.foundNothing(m.now())
 	}
 	for _, round := range inOrder(kept.Rounds) {

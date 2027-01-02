@@ -66,7 +66,14 @@ func codexHome() (string, error) {
 // provider with no table, or leaves codex on OpenAI with no sign-in (codex
 // would still send the prompt there and be refused).
 func resolveCodexProvider() (codexProvider, error) {
-	home, err := codexHome()
+	return codexProviderAt("")
+}
+
+func codexProviderAt(home string) (codexProvider, error) {
+	var err error
+	if home == "" {
+		home, err = codexHome()
+	}
 	if err != nil {
 		return codexProvider{}, err
 	}

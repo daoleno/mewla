@@ -603,8 +603,11 @@ steps, and only one of them can use the web.
   published, the agent that searches gets what that page says, and its address,
   and looks for the page it comes from. All of it was on the web already.
 - **What is not recognized:** something private that both readings miss.
-- **Who sees the topics:** the searching runs in Claude Code, so Anthropic and
-  the search it uses do.
+- **Who sees the topics** depends on Brain's current agent or the explicit
+  Feed finding row in `routing.md`. Its provider and search service receive
+  the cleared topics, search rules and public page references. The search
+  step has no access to local commands or files. If isolated search is
+  unavailable, Mewla stops instead of asking another installed agent.
 - **Who sees your computer:** it opens each page a card comes from, up to four of the page's
   pictures, the still of its video, a page where people discuss it, and the front page of a site you
   follow, such as Hacker News, itself. For a paper whose journal shows it no page, it asks
@@ -700,7 +703,7 @@ removed.
   period's end, and never its last ten.
 - **No silent stand-in:** each step is asked of one agent (its `routing.md`
   row, else Brain's own). The fact check and the search for chart numbers need
-  Claude Code, the agent that gets the web here, and must really have searched.
+  an agent that can search in isolation and report that it actually searched.
   A step that gets no answer fails the sitting, and the log says why.
 - **Your guidance** is `~/.mewla/friends/prompt.md` and the agent's **creator
   file** (beat, voice, series) `~/.mewla/friends/creator.md`, which it revises

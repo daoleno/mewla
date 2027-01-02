@@ -20,7 +20,7 @@ func TestRoutingGuideSeedsOnceAndSurvivesHousekeeping(t *testing.T) {
 		t.Fatalf("routing seed grew to %d bytes", len(seeded))
 	}
 
-	edited := "# Worker Routing\n\n- Frontend: claude, high.\n"
+	edited := "# Worker Routing\n\n| Work progress | claude | sonnet | low |\n"
 	if err := os.WriteFile(store.routingGuidePath(), []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -48,5 +48,25 @@ func TestRoutingGuideSeedsOnceAndSurvivesHousekeeping(t *testing.T) {
 	if !strings.Contains(string(agents), "routing.md and policies/engine.md before every Worker spawn") ||
 		!strings.Contains(string(engine), "Revise it when the user states a routing preference") {
 		t.Fatalf("prompts do not route through routing.md:\nAGENTS:\n%s\nengine:\n%s", agents, engine)
+	}
+}
+
+func TestUntouchedRoutingSeedDropsJudgmentOverrides(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const oldGuide = "# Worker Routing\n\n| Work progress | claude | sonnet | low |\n"
+	writeSeed(t, store, routingGuideName, oldGuide)
+	manifest := store.readSeedManifest()
+	manifest.Files[routingGuideName] = sha256Hex([]byte(oldGuide))
+	if err := writeJSONFile(store.seedManifestPath(), manifest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(store.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSeed(t, store, routingGuideName); got != defaultRoutingGuide {
+		t.Fatalf("untouched routing.md was not upgraded:\n%s", got)
 	}
 }

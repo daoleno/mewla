@@ -11,8 +11,8 @@ import (
 // print-mode run of the person's own agent CLI in an empty directory with no
 // tools, hooks, MCP servers or saved session, the same schema-checked JSON
 // answer, and the executor and model picked by its own routing.md row (for
-// example "| Work progress | claude | sonnet | low |"). Without a valid row it
-// tries the Brain host's executor, then the last that worked, then the rest.
+// example "| Work progress | claude | sonnet | low |"). With a Host callback, an
+// absent row follows Brain and an invalid row stops the run.
 type Asker struct {
 	judge *judge
 }
@@ -27,6 +27,10 @@ type AskerOptions struct {
 	Workdir string
 	// Preferred names the executor to try first (the Brain host's).
 	Preferred func() string
+	// Host identifies the selected agent, model and account together.
+	Host func() HostChoice
+	// Small uses a cheaper model on the same provider when available.
+	Small bool
 	// BudgetUSD caps one Claude run ("0.5"); empty keeps Watch's cap.
 	BudgetUSD string
 	// Effort is Claude's reasoning when the row names none ("low").
@@ -34,10 +38,7 @@ type AskerOptions struct {
 	// Model is Claude's model when the row names none ("opus"); empty keeps
 	// Watch's. Other executors use their own default.
 	Model string
-	// Web gives a Claude run WebSearch and WebFetch and nothing else that
-	// reaches outside (no Bash, no files but the pictures it is shown). Codex
-	// and Pi get no web here, so a run that needs it is never asked of them:
-	// with no Claude the Ask fails and says so.
+	// Web requires native public search on the selected agent. No provider fallback.
 	Web bool
 	// SearchOnly leaves a Web run WebSearch alone: it opens no page itself.
 	SearchOnly bool
@@ -61,6 +62,8 @@ func NewAsker(options AskerOptions) *Asker {
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
 		web:         options.Web,
+		host:        options.Host,
+		small:       options.Small,
 		searchOnly:  options.SearchOnly,
 		strict:      options.Strict,
 		once:        options.Once,
@@ -83,7 +86,7 @@ func (a *Asker) AskImages(ctx context.Context, system, prompt, schema string, im
 // Askable says why the next Ask would reach nobody, or nil: with no agent
 // installed for it, or none that gets the web when it needs that. It asks nothing.
 func (a *Asker) Askable() error {
-	_, err := a.judge.askable()
+	_, _, err := a.judge.selectAgents()
 	return err
 }
 

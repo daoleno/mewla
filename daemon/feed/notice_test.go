@@ -55,7 +55,7 @@ func TestNoticeUnreadableAnswers(t *testing.T) {
 // A prerequisite can change between the readiness check and a later step.
 func TestNoticeKeepsPlainAdvice(t *testing.T) {
 	r := newRig(t)
-	const advice = Plain("The feed needs Claude Code or Codex as Brain’s agent.")
+	const advice = Plain("Pi needs an extension to search the web.")
 	r.hold.err = fmt.Errorf("setup: %w", advice)
 	_, err := r.Make(t.Context(), noon.Location())
 	if !errors.Is(err, advice) || inWords(err) != advice.Error() {

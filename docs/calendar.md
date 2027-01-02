@@ -54,15 +54,25 @@ Each occurrence runs at most once, even across restarts. If the daemon was down
 when an action was due, it runs on startup only if it is at most 15 minutes
 late; older ones are marked failed.
 
-If the model provider refuses the agent (rate limit, overload, network), the
-run is **held**, not failed. It continues in the same Session once the provider
-answers. A held run is made up at most 12 hours after its time, never after the
-next occurrence; past that it fails and says why. **Run now** replaces a held
-run with a fresh one.
+Each run uses the agent you picked for the action. If you left that open,
+Calendar reads the `Scheduled action` row in Brain’s `routing.md` at run time.
+Without either choice it uses Brain’s current executor, model and effort.
+
+During a quota, server or network outage, Calendar can use Brain’s current
+selection for this occurrence if it uses another available provider. That
+also applies when the first agent was refused before doing any work. Calendar
+waits for the original Session to close before starting its replacement.
+Sign-in, permission and policy errors never authorize a switch.
+
+If the agent may already have acted, Calendar keeps the run **held** for that
+Session to continue when its provider answers. If that Session disappears,
+the run fails to avoid repeating the work. A held run expires 12 hours after
+its scheduled time or at the next occurrence, whichever comes first.
+**Run now** replaces a held run with a fresh one.
 
 A run never stays running for good. It ends, and says why in the Brain thread, when:
 
-- its agent's Session is gone;
+- the agent’s Session is gone and the work cannot safely start again;
 - its agent stopped on a model provider error it cannot get past (2 minutes
   after, with the provider's own words), or ended its turn without writing the
   result and nothing runs in its Session (15 minutes after);
@@ -212,7 +222,8 @@ mewla trigger get|check|pause|resume|delete -id <trigger-id>
   is the agent's full prompt.
 - `-executor`, `-model` and `-reasoning` pick the action's agent, as for
   [Worker routing](brain-and-work.md#worker-routing). With none, it runs on the
-  `Scheduled action` row of Brain's `routing.md`, else on Brain's own agent.
+  `Scheduled action` row of Brain's `routing.md`, else on Brain's current
+  executor, model and effort. Calendar reads these defaults at each launch.
 - Events use `-end-date` and `-end-time`.
 - `update` takes the complete item from `calendar get` as `-item-json` plus
   its current `-revision`, so two edits cannot overwrite each other.

@@ -12,7 +12,7 @@ import (
 	"github.com/daoleno/mewla/daemon/connections"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/push"
-	"github.com/daoleno/mewla/daemon/work"
+	"github.com/daoleno/mewla/daemon/watch"
 )
 
 // friendsMakerModel is Claude's model for thinking and making when routing.md
@@ -32,7 +32,7 @@ const friendsAutoInterval = 2 * time.Minute
 // MEWLA_FRIENDS_AUTO_INTERVAL, MEWLA_FRIENDS_CREATE_EVERY and
 // MEWLA_FRIENDS_AUTO_SPACING (Go durations).
 func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService *brain.Service, brainStore *brain.Store, brainRoot string, pusher *push.Client, plugins *connections.Manager) {
-	preferred := func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }
+	preferred := watch.BrainChoice(brainService)
 	models := newFriendsModels(brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-friends"), preferred, friendsMakerModel, nil)
 	artist := newFriendsArtist(plugins.Handle, authManager.StorageDir())
 	auto := &friends.Auto{

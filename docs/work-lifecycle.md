@@ -1012,10 +1012,12 @@ and a gap is a Work event (`acceptance.gap`) and goes on the no-owner list as
 `unchecked`, once per claim, whatever owns the Work. Brain reopens the Work and
 checks, or keeps it and records why what it checked is enough: `mewla brain
 work event -id X -kind acceptance.kept -summary "<why>"`. It never blocks a
-close, never reaches the person and changes nothing by itself. The model is
-routing.md's `Work acceptance` row (Sonnet in a new workspace; a workspace
-without the row runs the executor's default), at most two reads per minute in
-the progress judge's loop (replay: `MEWLA_ACCEPTANCE_REPLAY=<copy> go test
+close, never reaches the person and changes nothing by itself. Acceptance and
+progress checks follow Brain's agent unless their respective `Work acceptance`
+or `Work progress` row in [routing.md](brain-and-work.md#worker-routing) picks
+another. An invalid row or unavailable agent leaves the check unanswered.
+The progress judge's loop makes at most two acceptance reads per minute
+(replay: `MEWLA_ACCEPTANCE_REPLAY=<copy> go test
 ./brain -run TestAcceptanceReplay`, see the test).
 
 **Permission answers** reach Brain by the same lane (`brain/grant_answers.go`).

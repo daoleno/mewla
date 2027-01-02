@@ -15,9 +15,8 @@ import (
 )
 
 // Judgment runs on the executor routing.md names for it (judge_routing.go),
-// or else on an agent the person actually has. Without a valid row it tries
-// the Brain host's executor first, then the last one that worked, then the rest in a
-// fixed order, skipping any that is not installed. Every agent runs the same
+// or else the current Brain host. Strict and web questions stop if that
+// agent cannot run. Every supported agent runs the same
 // way: a print-mode call in an empty directory with no tools, hooks, MCP
 // servers or saved session, a prompt Redact has already cleaned, and a JSON
 // answer checked against the same schema. What differs is only how each CLI
@@ -39,6 +38,9 @@ var judgeAgents = []judgeAgent{
 	{name: "claude", run: runClaude},
 	{name: "codex", run: runCodex},
 	{name: "pi", run: runPi},
+	{name: "grok", run: runGrok},
+	{name: "opencode", run: runOpenCode},
+	{name: "agy", run: runAntigravity},
 }
 
 // order lists the installed agents to try, preferred first.
@@ -80,38 +82,12 @@ func (j *judge) order() []judgeAgent {
 	return out
 }
 
-// askable is order for a run that says who may answer it: a step that needs
-// the web is only ever asked of Claude, the one agent that gets the web here,
-// and a strict one only of the first agent. The error says why nobody is.
-func (j *judge) askable() ([]judgeAgent, error) {
-	order := j.order()
-	if len(order) == 0 {
-		return nil, errors.New("judgment needs Claude Code, Codex or Pi installed")
-	}
-	if j.web && order[0].name != "claude" {
-		if route, _ := j.routed(); route.Executor != "" {
-			return nil, fmt.Errorf("%s needs the web, which only claude gets here, and routing.md names %s for it", j.task(), route.Executor)
-		}
-		for _, agent := range order {
-			if agent.name == "claude" {
-				return []judgeAgent{agent}, nil
-			}
-		}
-		return nil, fmt.Errorf("%s needs the web, which only Claude Code gets here, and it is not installed", j.task())
-	}
-	if j.web || j.strict {
-		order = order[:1]
-	}
-	return order, nil
-}
-
 // expected names the agent and model the next run would use first.
 func (j *judge) expected() (string, string) {
-	order := j.order()
+	order, route, _ := j.selectAgents()
 	if len(order) == 0 {
 		return "", ""
 	}
-	route, _ := j.routed()
 	if route.Model != "" {
 		return order[0].name, route.Model
 	}
@@ -119,7 +95,7 @@ func (j *judge) expected() (string, string) {
 		return "claude", judgeClaudeModel
 	}
 	if order[0].name == "codex" {
-		if provider, err := resolveCodexProvider(); err == nil && provider.Model != "" {
+		if provider, err := codexProviderAt(route.configDir); err == nil && provider.Model != "" {
 			return "codex", provider.Model
 		}
 	}
@@ -131,25 +107,37 @@ func (j *judge) runAgents(ctx context.Context, system, prompt, schema string) (j
 	return j.runAgentsWith(ctx, system, prompt, schema, nil)
 }
 
-// runAgentsWith is runAgents with pictures the model looks at. An agent that
-// cannot be shown pictures here fails, and the next one is tried.
+// runAgentsWith is runAgents with pictures the model looks at.
 func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
-	order, err := j.askable()
+	order, route, err := j.selectAgents()
 	if err != nil {
 		return nil, Usage{}, err
 	}
 	if err := os.MkdirAll(j.workdir, 0o700); err != nil {
 		return nil, Usage{}, err
 	}
-	route, _ := j.routed()
 	var failures []error
 	var spent Usage
 	for _, agent := range order {
 		path, err := j.lookPath(agent.name)
 		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
-		output, usage, err := agent.run(ctx, j, path, route, system, prompt, schema, images)
+		chosen := route
+		// Claude has a known smaller model. Other agents use the selected
+		// model at low effort; Pi already defaults to no thinking.
+		if j.small && route.automatic && agent.name != "claude" && agent.name != "pi" {
+			chosen.Effort = "low"
+		}
+		if j.small && agent.name == "claude" && route.automatic && route.Model != "haiku" {
+			chosen.Model = "haiku"
+		}
+		output, usage, err := agent.run(ctx, j, path, chosen, system, prompt, schema, images)
+		if chosen.Model != route.Model && errors.Is(err, ErrRefused) && ctx.Err() == nil {
+			route.Effort = "low"
+			output, usage, err = agent.run(ctx, j, path, route, system, prompt, schema, images)
+		}
 		if err == nil {
 			usage.Executor = agent.name
 			j.mu.Lock()
@@ -174,7 +162,7 @@ func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string
 }
 
 // ErrRefused is in a run's error when the provider turned it away before the
-// model did anything: a model this sign-in does not have. Nothing was paid.
+// model did anything because that model is unavailable. Nothing was paid.
 var ErrRefused = errors.New("refused before it began")
 
 // with adds up what two runs took.
@@ -221,13 +209,15 @@ func (j *judge) commandIn(ctx context.Context, dir, path string, stdin string, a
 
 // commandEnv is commandIn with extra environment variables.
 func (j *judge) commandEnv(ctx context.Context, dir string, env []string, path string, stdin string, args ...string) (stdout, stderr string, err error) {
+	env = append(append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"), env...)
+	return j.commandOnly(ctx, dir, env, path, stdin, args...)
+}
+
+func (j *judge) commandOnly(ctx context.Context, dir string, env []string, path, stdin string, args ...string) (stdout, stderr string, err error) {
 	command := exec.CommandContext(ctx, path, args...)
 	command.Dir = dir
 	command.Stdin = strings.NewReader(stdin)
-	// A judgment reaches only the model provider: Claude Code sends no
-	// telemetry, error reports or update checks (codex is told so in its
-	// arguments, codexQuiet).
-	command.Env = append(append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"), env...)
+	command.Env = env
 	bindJudgeToDaemon(command)
 	var out, errOut bytes.Buffer
 	command.Stdout = &limitedWriter{buffer: &out, limit: judgeOutputLimit}
@@ -297,6 +287,9 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		args = append(args, "--effort", effort)
 	}
 	var env []string
+	if route.configDir != "" {
+		env = append(env, "CLAUDE_CONFIG_DIR="+route.configDir)
+	}
 	if j.strict {
 		// The person's CLAUDE.md names their projects and accounts; a step
 		// that writes for strangers or searches the web has no use for it.
@@ -334,7 +327,10 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 	usage.Models = strings.Join(models, ",")
 	if result.IsError || len(result.StructuredOutput) == 0 || string(result.StructuredOutput) == "null" {
 		err := fmt.Errorf("no structured output (%s): %s", result.TerminalReason, excerpt(result.Result, 300))
-		if result.IsError && usage.CostUSD == 0 && usage.OutputTokens == 0 {
+		// Only an unavailable model can use its own agent's default. Zero
+		// usage alone also describes permission, policy and account refusals.
+		if result.IsError && usage.CostUSD == 0 && usage.OutputTokens == 0 && usage.InputTokens == 0 && usage.WebSearches == 0 &&
+			(result.TerminalReason == "model_not_found" || result.TerminalReason == "" && result.Result == "no access to this model") {
 			err = fmt.Errorf("%w: %w", ErrRefused, err)
 		}
 		return nil, usage, err
@@ -347,7 +343,7 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 // provider and model the config names are passed back (judge_codex_provider.go).
 // It runs read-only in an empty directory and keeps no session.
 func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
-	provider, err := resolveCodexProvider()
+	provider, err := codexProviderAt(route.configDir)
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("not run: %w", err)
 	}
@@ -367,17 +363,45 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 		"--output-schema", schemaPath, "--json", "-o", lastPath}
 	args = append(append(args, codexQuiet...), provider.Args...)
 	model := firstNonEmpty(route.Model, provider.Model)
+	if j.strict || j.web || j.host != nil {
+		tools, err := j.codexTools(ctx, path, dir, model)
+		if err != nil {
+			return nil, Usage{}, err
+		}
+		args = append(args, tools...)
+		// Use a fresh CLI home with no global AGENTS.md, skills, plugins or
+		// memories. Only the CLI can read its own existing file sign-in.
+		home := route.configDir
+		if home == "" {
+			home, err = codexHome()
+			if err != nil {
+				return nil, Usage{}, err
+			}
+		}
+		auth := filepath.Join(home, "auth.json")
+		if _, statErr := os.Stat(auth); statErr == nil {
+			if err := os.Symlink(auth, filepath.Join(dir, "auth.json")); err != nil {
+				return nil, Usage{}, errors.New("Codex cannot use its sign-in in an isolated directory")
+			}
+		} else if !os.IsNotExist(statErr) {
+			return nil, Usage{}, statErr
+		}
+		provider.Env = append(provider.Env, "CODEX_HOME="+dir, "HOME="+dir, "USERPROFILE="+dir)
+	}
 	if model != "" {
 		args = append(args, "-m", model)
 	}
 	for _, image := range images {
 		args = append(args, "-i", image)
 	}
-	stdout, stderr, runErr := j.commandEnv(ctx, j.workdir, provider.Env, path, "# Instructions\n\n"+system+"\n\n# Input\n\n"+prompt, append(args, "-")...)
+	stdout, stderr, runErr := j.commandEnv(ctx, dir, provider.Env, path, "# Instructions\n\n"+system+"\n\n# Input\n\n"+prompt, append(args, "-")...)
 	var usage Usage
 	for _, line := range strings.Split(stdout, "\n") {
 		var event struct {
-			Type  string `json:"type"`
+			Type string `json:"type"`
+			Item struct {
+				Type string `json:"type"`
+			} `json:"item"`
 			Usage struct {
 				Input       int `json:"input_tokens"`
 				Cached      int `json:"cached_input_tokens"`
@@ -386,7 +410,13 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 				ReasonedOut int `json:"reasoning_output_tokens"`
 			} `json:"usage"`
 		}
-		if json.Unmarshal([]byte(line), &event) == nil && event.Type == "turn.completed" {
+		if json.Unmarshal([]byte(line), &event) != nil {
+			continue
+		}
+		if event.Type == "item.completed" && event.Item.Type == "web_search" {
+			usage.WebSearches++
+		}
+		if event.Type == "turn.completed" {
 			usage.InputTokens += event.Usage.Input - event.Usage.Cached
 			usage.CacheReadTokens += event.Usage.Cached
 			usage.CacheCreationTokens += event.Usage.CacheWrite
@@ -420,7 +450,11 @@ func runPi(ctx context.Context, j *judge, path string, route judgeRoute, system,
 	if route.Model != "" {
 		args = append(args, "--model", route.Model)
 	}
-	stdout, stderr, runErr := j.command(ctx, path, prompt, args...)
+	var env []string
+	if route.configDir != "" {
+		env = append(env, "PI_CODING_AGENT_DIR="+route.configDir)
+	}
+	stdout, stderr, runErr := j.commandEnv(ctx, j.workdir, env, path, prompt, args...)
 	var text string
 	var usage Usage
 	for _, line := range strings.Split(stdout, "\n") {

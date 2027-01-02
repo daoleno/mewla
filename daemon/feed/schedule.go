@@ -270,6 +270,9 @@ func (m *Maker) LookAround() {
 		if m.Came != nil && on {
 			m.Came()
 		}
+	}
+	// A different agent can change the reason even while old cards stay visible.
+	if kept.Enabled {
 		m.changed()
 	}
 }

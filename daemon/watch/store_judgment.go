@@ -61,7 +61,7 @@ type Usage struct {
 	// Executor is the agent that ran the judgment (claude, codex, pi).
 	Executor   string `json:"executor,omitempty"`
 	DurationMS int    `json:"duration_ms,omitempty"`
-	// WebSearches is how many web searches the run made (Claude only).
+	// WebSearches is how many web searches the agent reported for this run.
 	WebSearches int `json:"web_searches,omitempty"`
 	// ByModel is what each model of the run took: a web run has a small one
 	// search, which the counts above leave out (Claude only).
