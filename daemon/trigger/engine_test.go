@@ -729,3 +729,31 @@ func mustGet(t *testing.T, store *Store, id string) Trigger {
 	}
 	return item
 }
+
+func TestPendingInboxDrainsWithoutAnotherCheck(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.store.Update(h.id, func(item *Trigger) (bool, bool, error) {
+		item.Messages = true
+		return true, true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first := h.check("signed")
+	h.check("please send the file")
+	h.check("and the attachment")
+	if err := h.engine.sendPending(h.id); err != nil || len(h.sink.events) != 1 {
+		t.Fatalf("unconfirmed input replaced: %v", err)
+	}
+	h.sink.handle(first.LatestFiring().EventID)
+	for range 2 {
+		if err := h.engine.sendPending(h.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.runs != 3 || len(h.sink.events) != 2 || h.sink.events[1].Kind != KindMessage {
+		t.Fatalf("checks=%d, events=%v", h.runs, h.sink.kinds())
+	}
+	if a, b := h.payload(h.sink.events[0]), h.payload(h.sink.events[1]); strings.Contains(a, "file") || !strings.Contains(b, "please send the file") || !strings.Contains(b, "and the attachment") {
+		t.Fatalf("unexpected firing contents: %q, %q", a, b)
+	}
+}

@@ -3129,6 +3129,7 @@ func providerObservationForTurn(
 		provider.SettledAt = terminal.SettledAt.UTC()
 		provider.AdmissionStream = ""
 		provider.AdmissionID = ""
+		provider.AdmissionTurnID = ""
 		provider.AdmissionCursor = 0
 		provider.AdmissionAt = time.Time{}
 		provider.InputSHA256 = ""
@@ -4134,6 +4135,7 @@ func (w *Watcher) delegatedInputConfirmer(
 					return delegatedInputConfirmation{
 						Outcome:          InputAccepted,
 						ProviderActivity: strings.TrimSpace(observation.ID),
+						AdmissionTurnID:  observation.AdmissionTurnID,
 						Admission:        evidence,
 					}, nil
 				case delegatedAdmissionMismatched:

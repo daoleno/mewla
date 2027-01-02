@@ -242,7 +242,9 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 			}
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text.String())))
 			msg := ev(agentevents.KindUserMessage)
-			msg.TurnID, msg.ID, msg.ClientID = p.TurnID, p.TurnID, p.Item.ClientID
+			// Steering adds a distinct userMessage to the same turn. The
+			// admission fence needs the item identity for each input.
+			msg.TurnID, msg.ID, msg.ClientID = p.TurnID, MessageKey(p.TurnID, p.Item.ID), p.Item.ClientID
 			msg.InputSHA256, msg.InputUnwrappedSHA256 = digest, digest
 			events = append(events, msg)
 		}

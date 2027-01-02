@@ -44,6 +44,12 @@ type Sink interface {
 	EventHandled(workID, eventID string) (handled, found bool, err error)
 }
 
+// A message sink can move on from an already delivered message when a
+// follow-up is durably pending. An unconfirmed input keeps its exact lease.
+type messageSink interface {
+	AdvanceMessage(workID, eventID string) error
+}
+
 // Engine runs every Trigger's checks on one timer.
 type Engine struct {
 	store *Store
@@ -115,9 +121,14 @@ func (e *Engine) poke() {
 // timer armed for the earliest due check, and looks again when a Trigger
 // changes; a one-minute safety net covers a clock jump or sleep.
 func (e *Engine) Run(ctx context.Context) {
+	var pendingAt time.Time
 	for {
 		now := e.now()
 		next := now.Add(time.Minute)
+		drain := !now.Before(pendingAt)
+		if drain {
+			pendingAt = now.Add(10 * time.Second)
+		}
 		for _, item := range e.store.List() {
 			if item.Paused && item.HeldNotice != nil {
 				e.retryPausedNotice(item.ID, now)
@@ -127,8 +138,18 @@ func (e *Engine) Run(ctx context.Context) {
 				continue
 			}
 			if !due.After(now) {
-				e.start(ctx, item.ID)
+				e.start(ctx, item.ID, false)
 				continue
+			}
+			// The check already found news. Do not wait another check
+			// interval (up to a day), or run the check a second time.
+			if item.Pending != nil {
+				if drain {
+					e.start(ctx, item.ID, true)
+				}
+				if pendingAt.Before(next) {
+					next = pendingAt
+				}
 			}
 			if due.Before(next) {
 				next = due
@@ -171,7 +192,7 @@ func (e *Engine) release(id string) {
 	e.poke()
 }
 
-func (e *Engine) start(ctx context.Context, id string) {
+func (e *Engine) start(ctx context.Context, id string, pendingOnly bool) {
 	if !e.claim(id) {
 		return
 	}
@@ -183,7 +204,13 @@ func (e *Engine) start(ctx context.Context, id string) {
 			return
 		}
 		defer func() { <-e.sem }()
-		if _, err := e.checkOnce(ctx, id); err != nil && !errors.Is(err, ErrNotFound) && ctx.Err() == nil {
+		var err error
+		if pendingOnly {
+			err = e.sendPending(id)
+		} else {
+			_, err = e.checkOnce(ctx, id)
+		}
+		if err != nil && !errors.Is(err, ErrNotFound) && ctx.Err() == nil {
 			logger.Warn("trigger check failed", applog.Err(err), "trigger", id)
 		}
 	}()
@@ -246,24 +273,56 @@ func (e *Engine) checkOnceResult(ctx context.Context, id string) (Trigger, Resul
 	// Then the check itself, as state only: nothing reaches the Work and no
 	// payload file changes until it is committed.
 	fx := e.apply(&next, result, at, held)
+	saved, err := e.commitAndDeliver(next, at, fx)
+	return saved, result, err
+}
+
+// sendPending shares the check's per-Trigger lock and commit-before-wake
+// protocol. A restart finds the gathered outputs in the same row.
+func (e *Engine) sendPending(id string) error {
+	item, err := e.store.Get(id)
+	if err != nil || item.Paused || item.Pending == nil {
+		return err
+	}
+	at := e.now().UTC()
+	if latest := item.LatestFiring(); latest.open() {
+		if latest.EventID == "" {
+			return nil // a held/uncertain firing retries under its own key
+		}
+		if sink, ok := e.sink.(messageSink); ok && item.Messages {
+			if err := sink.AdvanceMessage(item.WorkID, latest.EventID); err != nil {
+				return err
+			}
+		}
+		if !e.refreshLatest(&item, at) {
+			return nil
+		}
+	}
+	drop := e.flush(&item, at)
+	_, err = e.commitAndDeliver(item, at, effects{drop: drop})
+	return err
+}
+
+func (e *Engine) commitAndDeliver(next Trigger, at time.Time, fx effects) (Trigger, error) {
+	id := next.ID
 	saved, err := e.store.Update(id, func(current *Trigger) (bool, bool, error) {
 		mergeRuntime(current, next)
 		return true, false, nil
 	})
 	if err != nil {
-		return saved, result, err
+		return saved, err
 	}
 	next = saved
 	before, _ := json.Marshal(next)
 	e.settle(&next, at, fx)
 	if after, _ := json.Marshal(next); string(after) == string(before) {
-		return saved, result, nil
+		return saved, nil
 	}
 	saved, err = e.store.Update(id, func(current *Trigger) (bool, bool, error) {
 		mergeRuntime(current, next)
 		return true, false, nil
 	})
-	return saved, result, err
+	return saved, err
 }
 
 // mergeRuntime copies what a check changed onto the current Trigger, which
@@ -576,8 +635,12 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) delivery {
 		"trigger_id": t.ID, "title": t.Title, "firing": firing.Seq, "outputs": firing.Outputs,
 		"payload": firing.Payload, "instruction": t.Instruction, "check": t.Check,
 	})
+	kind := KindFired
+	if t.Messages {
+		kind = KindMessage
+	}
 	recorded, err := e.sink.Append(Event{
-		WorkID: t.WorkID, Kind: KindFired, DedupeKey: key, PayloadRef: firing.Payload,
+		WorkID: t.WorkID, Kind: kind, DedupeKey: key, PayloadRef: firing.Payload,
 		Summary: summary, DetailsJSON: string(details), Actionable: true,
 	})
 	if err != nil {

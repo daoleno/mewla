@@ -79,6 +79,7 @@ func (e delegatedAdmissionEvidence) complete() bool {
 type delegatedInputConfirmation struct {
 	Outcome          InputOutcome
 	ProviderActivity string
+	AdmissionTurnID  string
 	Admission        delegatedAdmissionEvidence
 }
 
@@ -933,7 +934,9 @@ func (owner *sessionInputOwner) submitWithTurn(
 
 		if turn != nil && !resolvedBySignal && !delegatedTransportSubmit {
 			resolvedActivityID := strings.TrimSpace(confirmation.ProviderActivity)
-			if queuedBehindActivityID != "" && resolvedActivityID == queuedBehindActivityID {
+			// A provider may just queue the input. Bind the current turn
+			// only when the agent named it on this exact message (steering).
+			if queuedBehindActivityID != "" && resolvedActivityID == queuedBehindActivityID && confirmation.AdmissionTurnID != resolvedActivityID {
 				resolvedActivityID = ""
 			}
 			resolved, resolveErr := owner.resolveInputAdmission(InputAdmissionResolution{

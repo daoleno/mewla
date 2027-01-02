@@ -27,6 +27,7 @@ type Turn struct {
 
 // Admission is the last user message the agent accepted.
 type Admission struct {
+	TurnID               string // the turn the agent explicitly named for this input, if any
 	ID                   string
 	At                   time.Time
 	InputSHA256          string
@@ -275,7 +276,7 @@ func (w *workerState) apply(e Event) {
 			cursor = w.Admission.Cursor + 1
 		}
 		w.Admission = &Admission{
-			ID: e.ID, At: e.At, InputSHA256: e.InputSHA256,
+			ID: e.ID, TurnID: e.TurnID, At: e.At, InputSHA256: e.InputSHA256,
 			InputUnwrappedSHA256: e.InputUnwrappedSHA256, ClientID: e.ClientID, Cursor: cursor,
 		}
 	case KindApprovalRequest:

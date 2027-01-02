@@ -1546,9 +1546,9 @@ func (s *Service) providerTerminalFact(
 //  1. reconcile every existing delivery receipt (exact-once Lifecycle admission state)
 //     and every prepared Brain input against its exact request receipt
 //  2. reconcile a Host foreground turn from strong exact terminal evidence
-//  3. current provider execution: defer internal input until its terminal edge
+//  3. current provider execution allows only incoming messages
 //  4. pending Brain user admission: stop (durable user-steering gate)
-//  5. select one fair pending Work key
+//  5. select the oldest eligible priority review, then ordinary reviews
 //  6. atomically claim its current Event head
 //  7. submit once with the existing receipt ledger
 //  8. mark delivered only from the accepted receipt
@@ -1649,15 +1649,13 @@ func (s *Service) reconcileHostLaneLocked() (bool, error) {
 			return false, err
 		}
 	}
-	// Delivery is durable result history, not execution ownership. Only the
-	// current provider activity serializes internal input; an old unfinished
-	// handler cannot strand another Work. Pending input below covers mutation
-	// before an activity becomes observable.
-	if observation, found, err := s.watcher.ProbeProviderEvidence(hostID); err != nil {
+	// The provider can accept a message into its current activity or queue
+	// it for the next one. Both use the same exact admission receipt.
+	observation, found, err := s.watcher.ProbeProviderEvidence(hostID)
+	if err != nil {
 		return false, err
-	} else if found && providerStatusRunning(observation.Status) {
-		return false, nil
 	}
+	busy := found && providerStatusRunning(observation.Status)
 	// Step 4: a pending Brain user admission is the durable user-steering
 	// gate. Pending is persisted before provider mutation, so while it exists
 	// the lane must not admit an internal Event ahead of the user's message.
@@ -1677,7 +1675,7 @@ func (s *Service) reconcileHostLaneLocked() (bool, error) {
 	// and mark delivered only from the accepted receipt. Claims are leases:
 	// Host replacement/death re-delivers the same unresolved action and never
 	// creates a separate queue item.
-	action, claimed, err := s.store.ClaimNextReviewAction(hostID)
+	action, claimed, err := s.store.claimNextReviewAction(hostID, busy)
 	if err != nil || !claimed {
 		return false, err
 	}

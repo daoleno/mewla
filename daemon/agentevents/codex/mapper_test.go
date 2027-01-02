@@ -178,3 +178,22 @@ func TestServerRequestResolvedClearsTheApproval(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestSteeringHasItsOwnAdmissionInTheSameTurn(t *testing.T) {
+	m := NewMapper("host")
+	started(m)
+	prompt := func(id string) agentevents.Event {
+		events := m.Notification("item/started", raw(`{"threadId":"`+thread+`","turnId":"`+turn1+`","item":{"type":"userMessage","id":"`+id+`","content":[{"type":"text","text":"hello"}]}}`), t0)
+		for _, event := range events {
+			if event.Kind == agentevents.KindUserMessage {
+				return event
+			}
+		}
+		t.Fatal("missing prompt")
+		return agentevents.Event{}
+	}
+	first, next := prompt("first"), prompt("steer")
+	if first.TurnID != turn1 || next.TurnID != turn1 || first.ID == next.ID || next.ID != prompt("steer").ID {
+		t.Fatalf("admissions: %+v and %+v", first, next)
+	}
+}

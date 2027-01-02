@@ -126,6 +126,7 @@ func observationFromEvents(hub *agentevents.Hub, workerID string) (watcher.Provi
 	if admission := state.Admission; admission != nil {
 		observation.AdmissionStream = stream
 		observation.AdmissionID = admission.ID
+		observation.AdmissionTurnID = admission.TurnID
 		observation.AdmissionCursor = admission.Cursor
 		observation.AdmissionAt = admission.At.UTC()
 		observation.InputSHA256 = admission.InputSHA256
