@@ -109,6 +109,59 @@ def numbers(rows):
 
 
 class ReviewQueueTests(unittest.TestCase):
+    def test_server_error_rechecks_the_exact_build_before_retrying(self):
+        # The submission of 56499 returned 500, but Apple later listed it as approved.
+        class ServerError(FakeClient):
+            def __init__(self, errors):
+                super().__init__([build("b", "56499", "0.5.0", "READY_FOR_BETA_SUBMISSION")], {})
+                self.errors = list(errors)
+                self.accepted = False
+                self.waits = []
+                self.on_wait = lambda: None
+
+            def sleep(self, delay):
+                self.waits.append(delay)
+                self.on_wait()
+
+            def api_request(self, method, path, body=None):
+                if method == "POST" and self.errors:
+                    self.calls.append((method, path, body))
+                    if self.accepted:
+                        self.reviews["b"] = "IN_REVIEW"
+                    raise tf.asc_upload.AppStoreConnectHTTPError(self.errors.pop(0), "server error")
+                return super().api_request(method, path, body)
+
+        client = ServerError([500])
+        client.on_wait = lambda: client.reviews.update(b="APPROVED")
+        result = tf.run(client, APP, GROUP)
+        self.assertFalse(tf.failed(result))
+        self.assertIn("confirmed APPROVED after HTTP 500", tf.markdown(result))
+        self.assertEqual((client.waits, len(client.writes())), ([600], 1))
+
+        client = ServerError([500])
+        client.accepted = True
+        self.assertFalse(tf.failed(tf.run(client, APP, GROUP)))
+        self.assertEqual((client.waits, len(client.writes())), ([], 1))
+
+        client = ServerError([503, 502])
+        result = tf.run(client, APP, GROUP)
+        self.assertFalse(tf.failed(result))
+        self.assertEqual((client.waits, len(client.writes())), ([600, 600], 3))
+
+        client = ServerError([500] * 4)
+        self.assertTrue(tf.failed(tf.run(client, APP, GROUP)))
+        self.assertEqual((client.waits, len(client.writes())), ([600] * 3, 4))
+
+        client = ServerError([500])
+
+        def newer_build():
+            client.builds.insert(0, build("new", "56599", "0.5.0", "READY_FOR_BETA_SUBMISSION"))
+            client.in_group.add("new")
+
+        client.on_wait = newer_build
+        self.assertTrue(tf.failed(tf.run(client, APP, GROUP)))
+        self.assertEqual(client.writes(), [("POST", "/betaAppReviewSubmissions")])
+
     def test_today_keeps_the_build_in_review_and_does_nothing_else(self):
         client = FakeClient(NOW, NOW_REVIEWS)
         result = tf.run(client, APP, GROUP)

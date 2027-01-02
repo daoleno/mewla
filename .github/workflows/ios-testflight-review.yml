@@ -70,7 +70,8 @@ jobs:
     name: Beta App Review and public link (${{ matrix.app }})
     needs: apps
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Up to three ten-minute waits after a Beta App Review submission gets a 5xx.
+    timeout-minutes: 45
     permissions:
       contents: read
       # The App Store step waits while an ios-release.yml upload is in flight.

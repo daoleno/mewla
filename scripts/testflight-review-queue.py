@@ -14,7 +14,7 @@ next run submits it); a FAILED or INVALID build fails the run with its state nam
 Decided from the app's builds (plan(), no I/O), then applied: POST /v1/betaAppReviewSubmissions for
 the submission, PATCH /v1/builds/{id} expired=true for the superseded ones. With --dry-run only GET
 requests reach App Store Connect. ios-release.yml runs it after each Preview upload and
-ios-testflight-review.yml every hour.
+ios-testflight-review.yml on build events and its daily sweep.
 """
 
 from __future__ import annotations
@@ -52,6 +52,8 @@ UNSUBMITTED_EXTERNAL = frozenset({READY, "MISSING_EXPORT_COMPLIANCE"})
 BROKEN_PROCESSING = frozenset({"FAILED", "INVALID"})
 # Build ids per filter[build] request: keeps the URL short (a build id is a 36-character UUID).
 BATCH = 50
+SUBMIT_RETRIES = 3
+SUBMIT_RETRY_SECONDS = 10 * 60
 
 
 def number(row: dict[str, Any]) -> int | None:
@@ -298,8 +300,12 @@ def submit(client: Any, row: dict[str, Any]) -> dict[str, Any]:
     except asc_upload.AppStoreConnectHTTPError as exc:
         if not_yet(exc):
             return {"status": exc.status, "done": True, "error": None, "not_yet": True}
-        # Another run (the release and the hourly job) may have submitted it a moment ago.
+        # Apple returned 500 for build 56499, then reported it approved.
+        # Check the exact build even on the last attempt.
         state = review_state(client, row["id"])
+        if 500 <= exc.status < 600:
+            done = state in IN_REVIEW or state in APPROVED_REVIEW
+            return {"status": exc.status, "done": done, "error": None if done else exc.detail, "review": state}
         if state is None or exc.status != 409:
             return {"status": exc.status, "done": False, "error": exc.detail}
         return {"status": exc.status, "done": True, "error": None, "review": state}
@@ -324,7 +330,32 @@ def brief(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def run(client: Any, app_id: str, group_name: str, dry_run: bool = False) -> dict[str, Any]:
     reader = ReadOnly(client) if dry_run else client
-    decided = plan(app_builds(reader, app_id, beta_group_id(reader, app_id, group_name)))
+    group_id = beta_group_id(reader, app_id, group_name)
+    decided = plan(app_builds(reader, app_id, group_id))
+    submission = None
+    target = decided["submit"]
+    if target is not None and dry_run:
+        submission = {**brief(target), "status": None, "done": False, "error": None}
+    elif target is not None:
+        for attempt in range(SUBMIT_RETRIES + 1):
+            submission = {**brief(target), **submit(client, target)}
+            status = submission["status"]
+            if (submission["done"] or not 500 <= status < 600 or submission.get("review") is not None
+                    or attempt == SUBMIT_RETRIES):
+                break
+            print(f"Beta App Review HTTP {status} for {label(target)}. Rechecking in {SUBMIT_RETRY_SECONDS}s "
+                  f"before retry {attempt + 1}/{SUBMIT_RETRIES}.", file=sys.stderr, flush=True)
+            client.sleep(SUBMIT_RETRY_SECONDS)
+            # The webhook may have submitted it, or a newer build may have
+            # arrived. Never replay a stale submission or expiration plan.
+            rows = app_builds(reader, app_id, group_id)
+            decided = plan(rows)
+            current = next((r for r in rows if r["id"] == target["id"]), None)
+            if current and (in_review(current) or approved(current)):
+                submission.update(done=True, error=None, review=current["review"] or current["external"])
+                break
+            if decided["submit"] is None or decided["submit"]["id"] != target["id"]:
+                break
     result: dict[str, Any] = {
         "dry_run": dry_run,
         "approved": brief(decided["approved"]),
@@ -333,14 +364,13 @@ def run(client: Any, app_id: str, group_name: str, dry_run: bool = False) -> dic
         "processing": brief(decided["processing"]),
         "broken": ({**brief(decided["broken"]), "processing": decided["broken"].get("processing")}
                    if decided["broken"] else None),
-        "submit": None,
+        "submit": submission,
         "expire": [],
         "above_train": [brief(r) for r in decided["above_train"]],
     }
-    if decided["submit"] is not None:
-        result["submit"] = {**brief(decided["submit"]),
-                            **({"status": None, "done": False, "error": None} if dry_run
-                               else submit(client, decided["submit"]))}
+    if submission and not dry_run and not submission["done"] and 500 <= submission["status"] < 600:
+        # Its delivery is still uncertain. Leave expiration to a later run.
+        return result
     for row in decided["expire"]:
         result["expire"].append({**brief(row),
                                  **({"status": None, "done": False, "error": None} if dry_run
@@ -369,6 +399,8 @@ def outcome(row: dict[str, Any], dry_run: bool, verb: str, done: str) -> str:
     if row.get("not_yet"):
         return f"not yet (HTTP {row['status']}: App Store Connect is still checking the build); the next run submits it"
     if row["done"]:
+        if row.get("review") and 500 <= row["status"] < 600:
+            return f"confirmed {row['review']} after HTTP {row['status']}"
         return f"{done} (HTTP {row['status']})"
     return f"refused (HTTP {row['status']}): {row['error']}"
 
