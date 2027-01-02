@@ -172,11 +172,22 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   page is painted in the system's theme. Screen keeps its black system header,
   wide keeps its own header. With the side rail up (see The side rail) Back and
   the page's controls are the rail's, and the capsule keeps what is left.
-- **Work** opens under the header, which stays usable. Changes, Search,
-  Filter and New Session sit beside the title, above the project tabs.
+- **Work** opens below the header. Its state control stays in place, including
+  when the capsule has collapsed. With Feed on, the cat stays by the composer.
+  Search, Filter and New Session sit beside Work, above the project tabs.
   The header counts the whole current computer. Each section counts the
-  matching rows. Waiting opens in place or directly under its filter.
-  Today and Done keep the project. All Sessions keeps every Session.
+  matching rows. Today and Done keep the project. All Sessions keeps every
+  Session.
+- **Reading a row.** The whole title wraps at 16.5 pt on a phone. Short
+  clauses can wrap together. Below it, use up to two lines for the action
+  and keep a real checklist's ring and fraction together. A group opens
+  its task list and count. A single Session has a separate shortcut.
+  Offline devices have their own button and sheet, using the current
+  computer's Session records. A device ID can establish a count. A name
+  alone can only establish a warning.
+- **Waiting** opens in place or directly under its filter. Group by review,
+  external wait or scheduled check only with evidence from the snapshot.
+  Retain other waits and show check times on the device's clock.
 - **Placement.** `daemon/brain/work_list.go` projects each thing into one
   section of `brain_snapshot.work_list`. A question takes priority, then
   execution on any part, a failure or stall, a wait and finally completion.
@@ -184,11 +195,10 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   The header, cat and widget count the same executing rows. The shared cases
   live in `core/tray/testdata/work-list.json`. An open pane or a result
   returned to Brain does not establish execution.
-- **Changes** uses creation, completion, block and decision times. A new
-  execution following a confirmed reply can show Resumed. Unread groups
-  lead. `ui/tray/rowsSeen.tsx` measures whole rows at rest on the visible
-  page. Leaving commits individual receipts for this device and server.
-  Chat replies keep their own read path (`ui/chat/toldSeen.ts`).
+  Routine maintenance and healthy Trigger checks stay out of the list.
+  Keep real questions and failures. Reading Work leaves Chat receipts
+  unchanged. A Chat reply on screen or its open Work detail can mark it
+  seen (`ui/tray/news.ts`).
 - **A question is answered in its Needs you row** (owner 2026-12-24;
   `ui/tray/NeedsYou.tsx`, `core/tray/leaving.ts`). A row's title is the
   question, two lines at most, with a hand for something only the person can

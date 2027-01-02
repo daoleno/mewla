@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Worker } from "../sessions/workers";
 import type { BrainCurrentWork } from "../work/types";
+import { DateStyle, formatDate } from "../timeline/dates";
 import { listTime } from "../sessions/listRow";
 import { catState } from "../pets/cat";
 import { workListOf, type WorkList } from "../work/list";
@@ -112,7 +113,7 @@ describe("tray model", () => {
 
   test("All quiet with nothing running", () => {
     const m = trayModel(input());
-    expect(m.state).toMatchObject({ kind: "quiet", words: "All quiet", dot: null, ink: false, chevron: true });
+    expect(m.state).toMatchObject({ kind: "quiet", words: "All quiet", dot: null, ink: false });
   });
 
   test("never All quiet while Brain is answering: Working, with the ink mark, until the turn ends", () => {
@@ -126,10 +127,10 @@ describe("tray model", () => {
   });
 
   test("a collapsed capsule says the count for running and need you, the words otherwise (SPEC §11)", () => {
-    expect(stateShortWords({ kind: "running", words: "3 in progress", dot: "ink", ink: true, chevron: true, count: 3 })).toBe("3");
-    expect(stateShortWords({ kind: "needs", words: "2 need you", dot: "seal", ink: true, chevron: true, count: 2 })).toBe("2");
+    expect(stateShortWords({ kind: "running", words: "3 in progress", dot: "ink", ink: true, count: 3 })).toBe("3");
+    expect(stateShortWords({ kind: "needs", words: "2 need you", dot: "seal", ink: true, count: 2 })).toBe("2");
     expect(stateShortWords(trayModel(input()).state)).toBe("All quiet");
-    expect(stateShortWords({ kind: "offline", words: "Offline", dot: "ring", ink: false, chevron: true })).toBe("Offline");
+    expect(stateShortWords({ kind: "offline", words: "Offline", dot: "ring", ink: false })).toBe("Offline");
     expect(trayModel(input({ workers: [worker("a"), worker("b")] })).state.count).toBeUndefined();
   });
 
@@ -165,7 +166,7 @@ describe("tray model", () => {
   test("a computer before the list: a resting Trigger's Work has no row, and a Work shown under another is in its row", () => {
     const item = (work_id: string, status: string, more: Record<string, unknown> = {}) => ({ work_id, title: work_id, status, ...more });
     const out = workListOf({ current_work: [item("fix", "running", { attempt_session_id: "a" }), item("check", "waiting", { shown: { merged_into: "fix" } }), item("rest", "waiting"), item("fired", "running", { attempt_session_id: "b" }), item("asks", "waiting", { question: "Which one?" })] }, ["rest", "fired", "asks"], [worker("a"), worker("b")], NOW);
-    expect(out.progress.map((row) => row.id)).toEqual(["fix", "fired"]);
+    expect(out.progress.map((row) => row.id)).toEqual(["fix"]);
     expect(out.progress[0]!.works).toEqual(["fix", "check"]);
     expect(out.waiting).toEqual([]);
     expect(out.needs.map((row) => row.id)).toEqual(["asks"]);
@@ -228,7 +229,8 @@ describe("tray model", () => {
     expect(m.progress[0]).toMatchObject({ count: 3, end: "Copying", tile: { kind: "brain" } });
     expect(m.progress[0]!.tileTarget).toBeUndefined();
     expect(m.stuck[0]).toMatchObject({ title: "Reply upstream", line: "", end: "18d" });
-    expect(m.waiting.map((r) => r.end)).toEqual(["Tomorrow", "Jan 7", ""]);
+    const time = formatDate(NOW, DateStyle.time);
+    expect(m.waiting.map((r) => r.end)).toEqual([`Tomorrow ${time}`, `Jan 7 ${time}`, ""]);
     expect(m.waiting[0]!.tile).toEqual({ kind: "trigger" });
   });
 
@@ -295,7 +297,7 @@ describe("tray model", () => {
     expect(since.state.words).toBe("Offline since 06:47");
     expect(since.notice).toMatchObject({ kind: "offline", title: "atlas has been offline since 06:47", detail: "Can't reach it" });
     const pair = trayModel(input({ connection: "waiting", pairAgain: true }));
-    expect(pair.state).toMatchObject({ kind: "pair", words: "Pair again", dot: "seal", chevron: false });
+    expect(pair.state).toMatchObject({ kind: "pair", words: "Pair again", dot: "seal" });
     expect(pair.notice).toMatchObject({ kind: "pair", title: "Device not paired" });
   });
 

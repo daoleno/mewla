@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, type NavStackState } from "nsh/base";
 import { setWorkShown } from "../../core/work/brainWork";
 import { rowSections, thingRow, type WorkListRow, type WorkSection } from "../../core/work/list";
@@ -17,7 +17,9 @@ import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAct
 import { haptic } from "../shell/haptics";
 import { capsuleScrollTop, NavPage, PageStack } from "../shell/NavPage";
 import { openSession } from "../shell/nav";
-import { Label, TrayRow } from "../tray/Tray";
+import { Label } from "../tray/Tray";
+import { OfflineSheet } from "../tray/OfflineSheet";
+import { WorkRow } from "../tray/WorkRow";
 import { EditSheet } from "./EditSheet";
 import { workList } from "./state";
 import { SELECTION } from "../chat/TimelineRows";
@@ -35,11 +37,24 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
   const listed = () => Boolean(thingRow(workList(), props.thing));
   const standing = computed(() => (row() && listed() ? rowSections(workList(), row()!) : []));
   const sessions = computed(() => new Map(workers().map((worker) => [worker.id, worker] as const)));
-  /** Here a Work in progress says its sentence, for which the Work page has no room; its few words until it has one. */
+  /** A part can use its own sentence here. The parent keeps its shorter action. */
   const drawn = (section: WorkSection, work: WorkListRow): Row => {
-    const out = sectionRow(section, work, sessions(), clock().now);
-    return section === "progress" && work.line ? { ...out, line: work.line, end: "" } : section === "stuck" ? { ...out, line: work.line ?? "" } : out;
+    const out = sectionRow(section, work, sessions(), clock().now, clock());
+    return section === "progress" && work.line ? { ...out, condition: work.line } : out;
   };
+  const offlineKey = signal("");
+  const offline = computed(() => {
+    const key = offlineKey();
+    if (!key || !props.onTop()) return;
+    for (const group of standing()) {
+      const part = group.rows.find((item) => item.id === key);
+      if (part) {
+        const detail = drawn(group.section, part);
+        if (detail.reading?.offline.length) return detail;
+      }
+    }
+  });
+  effect(() => { if (offlineKey() && !offline()) offlineKey.set(""); });
   const title = () => row()?.title ?? "";
   const state = () => (standing().length ? SECTION[standing()[0]!.section] : "Closed");
   const dot = () => ({ "Needs you": "bg-seal", "In progress": "bg-foreground" } as Record<string, string>)[state()];
@@ -52,7 +67,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
   const renaming = signal(false);
   const name = signal("");
   const pageStack = PageStack();
-  const items = (): MenuItem[] => [...(isMacApp() ? shellMenuItems(pageStack) : []), ...(row() ? [{ id: "rename", label: "Rename" }] : [])];
+  const items = (): MenuItem[] => [...(isMacApp() ? shellMenuItems(pageStack) : []), ...(row() && !row()?.merged ? [{ id: "rename", label: "Rename" }] : [])];
   const menu = async () => {
     const choice = await showMenu({ title: untracked(title), items: untracked(items), anchor: menuAnchor.node(), testID: "work-menu-popover" });
     if (runShellMenuItem(pageStack, choice) || choice !== "rename") return;
@@ -76,7 +91,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
 
   const titleAway = signal(false);
   const more = (
-    <If when={isMacApp()} else={<If when={row()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
+    <If when={isMacApp()} else={<If when={row() && !row()?.merged}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
         <Icon name="more-horizontal" size={22} tone="ink" />
       </Button></If>}><MoreAction ref={menuAnchor.ref} testID="work-menu" label="Work menu" onPress={() => void menu()} /></If>
   );
@@ -93,9 +108,10 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
           <If when={row()} else={<EmptyState testID="work-missing" icon="document" tone="soft" title="Nothing is open here" />}>
             <View class="px-1 pt-3">
               <View selectable><Text testID="thing-title" role="header" class={`text-display font-bold tracking-display ${SELECTION}`}>{title()}</Text></View>
-              <View testID="thing-state" class="mt-2 min-h-[32px] flex-row items-center gap-x-2">
+              <View testID="thing-state" class="mt-2 min-h-[32px] flex-row flex-wrap items-center gap-x-2">
                 <If when={dot()}><View class={`size-2 rounded-full ${dot()}`} /></If>
                 <Text class="text-sub font-semibold">{state()}</Text>
+                <If when={listed() && row()?.parts?.length}><Text testID="thing-tasks" class="text-sub text-muted-foreground">{`${row()!.parts!.length} tasks`}</Text></If>
               </View>
               <If when={listed() && row()?.line}><View selectable><Text testID="thing-line" class={`pt-2 text-body ${SELECTION}`}>{row()!.line}</Text></View></If>
             </View>
@@ -103,7 +119,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
                 <Label title={SECTION[untracked(part).section]} count={part().rows.length} flush />
                 <View class="overflow-hidden rounded-(--radius-group) bg-card">
                   <Each of={part().rows.map((work) => drawn(part().section, work))} key={(work) => work.key}>
-                    {(work, index) => <TrayRow row={work} last={index() === part().rows.length - 1} onPress={() => open(untracked(work).target)} onTile={open} />}
+                    {(work, index) => <WorkRow row={work} onOffline={() => { const target = work().target; if (target.open === "work") offlineKey.set(target.workId); }} last={index() === part().rows.length - 1} onPress={() => open(untracked(work).target)} onTile={open} />}
                   </Each>
                 </View>
               </View>}</Each>
@@ -117,6 +133,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
             </Button>
           </View></If>
       </View>
+      <OfflineSheet row={offline} close={() => offlineKey.set("")} openWork={(item) => open(item.target)} computers={() => props.nav.push({ name: "computer" })} />
       <EditSheet copy={() => (renaming() ? { heading: "Rename", button: "Rename" } : null)} value={name} placeholder={() => "Named by Mewla"} onCancel={() => renaming.set(false)} onSave={() => void rename()} />
     </NavPage>
   );

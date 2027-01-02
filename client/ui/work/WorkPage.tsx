@@ -8,6 +8,7 @@ import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workD
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
+import { serverKey } from "../../core/computer/reach";
 import { threadIsHere } from "../../core/sessions/workers";
 import { deliverablePictures } from "../../core/work/thread";
 import { closedWord, unclaimedDeliverables } from "../../core/work/outcomes";
@@ -22,7 +23,7 @@ import { clock } from "../calendar/clock";
 import { brain, brainThread, connection, current, currentTransport, onTransport, servers, workers } from "../session";
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workList, workSurface } from "./state";
-import { hasThings, moveTargets, rowOfWork, sectionOf } from "../../core/work/list";
+import { hasThings, moveTargets, rowOfWork, sectionOf, waitDay } from "../../core/work/list";
 import { readsNews } from "../tray/news";
 import { Icon } from "../kit/Icon";
 import { ProgressHalo } from "../kit/ProgressHalo";
@@ -202,7 +203,7 @@ function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
   const away = () => Boolean(where()?.away) || (peer() ? !peer()!.online : false);
   const open = () => {
     const id = where()?.daemonId;
-    if (!id) return;
+    if (!id) return push({ name: "computer" });
     // The computer's own page, the same whether this app is paired with it or only the computer in use reaches it.
     push({ name: "peer", key: id.toLowerCase() });
   };
@@ -690,16 +691,27 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   const condition = () => {
     const row = placed();
-    return row?.condition || (sectionOf(workList(), props.workId) === "waiting" ? row?.line || row?.state : undefined);
+    if (!row) return "";
+    if (sectionOf(workList(), props.workId) === "waiting") return row.line || row.state || row.condition;
+    return row.condition;
   };
-  const check = () => {
-    const ms = Date.parse(placed()?.until ?? "");
-    if (!Number.isFinite(ms)) return "";
-    const c = clock();
-    const zone = c.zones.device;
-    const time = c.format.time(ms, zone);
-    return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? time : `${c.format.shortDate(ms, zone)} · ${time}`;
-  };
+  const check = () => waitDay(placed()?.until, clock().now, clock());
+  const devices = computed(() => {
+    const devices = new Map<string, { key?: string; name: string }>();
+    const here = current();
+    for (const line of workerLines()) {
+      if (line.where) devices.set(line.where.daemonId || `session:${line.sessionId}`, { key: line.where.daemonId, name: line.where.name });
+      else if (here && line.listed && !line.sessionId.startsWith("rw-")) devices.set(serverKey(here), { key: serverKey(here), name: here.name });
+    }
+    return [...devices.values()];
+  });
+  // The list limits long secondary text to two lines. Keep the whole
+  // authored line and the live reports available even with a checklist.
+  const fullLines = computed(() => {
+    const row = placed();
+    const texts = [row?.state, row?.line, row?.condition, ...runningLines().map((line) => line.summary)];
+    return [...new Set(texts.filter((text): text is string => Boolean(text && text !== condition() && text !== title())))];
+  });
   const page = () => (
     <View>
       <View class="flex-row items-start">
@@ -736,7 +748,20 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
         </Button>
         <If when={detailsOpen()}>
           <If when={detail()?.objective}><View selectable class="px-1 pb-2"><LinkedText text={detail()?.objective ?? ""} links={handlers} class="text-sub text-muted-foreground" /></View></If>
-          <If when={workerLines().length}><WorkersList lines={workerLines} project={project} onOpen={openSession} reachable={reachable} /></If>
+          <Each of={fullLines()}>{(line) => <View selectable class="px-1 pb-2"><Text testID="work-full-line" class={`text-sub text-muted-foreground ${SELECTION}`}>{line()}</Text></View>}</Each>
+          <If when={devices().length}>
+            <View class="px-1 pt-2"><Text role="header" class="text-caption font-semibold text-muted-foreground">Devices</Text></View>
+            <Each of={devices()}>{(device) => <Button testID="work-device" onPress={() => { const key = device().key; push(key ? { name: "peer", key } : { name: "computer" }); }}
+              class="min-h-[48px] flex-row items-center gap-3 px-1 py-2 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
+              <Icon name="desktop" size={18} tone="soft" />
+              <Text class="min-w-0 flex-1 text-sub">{device().name}</Text>
+              <Icon name="chevron-right" size={16} tone="faint" />
+            </Button>}</Each>
+          </If>
+          <If when={workerLines().length}>
+            <View class="px-1 pt-2"><Text role="header" class="text-caption font-semibold text-muted-foreground">Sessions</Text></View>
+            <WorkersList lines={workerLines} project={project} onOpen={openSession} reachable={reachable} />
+          </If>
           <Button testID="work-full-log" onPress={() => props.nav.push({ name: "workDetail", workId: props.workId, process: true })} class="min-h-[48px] flex-row items-center justify-between px-1 active:opacity-70">
             <Text class="text-body">Full log</Text><Icon name="chevron-right" size={16} />
           </Button>

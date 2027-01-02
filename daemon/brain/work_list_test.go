@@ -246,7 +246,7 @@ func TestExecutionOrWait(t *testing.T) {
 		{"provider", WorkerRef{Status: "running", Updated: last, relaunch: "waiting"}, CurrentWork{}, placeWaiting},
 		{"sleep", WorkerRef{Status: "running", Updated: last, asleepUntil: &next}, CurrentWork{}, placeWaiting},
 		{"awaiting acceptance", WorkerRef{}, CurrentWork{Status: WorkNeedsInput, AttentionSince: &last}, placeWaiting},
-		{"trigger review", WorkerRef{}, CurrentWork{List: WorkListFacts{ReviewSince: &last, Trigger: true}}, placeWaiting},
+		{"routine trigger review", WorkerRef{}, CurrentWork{List: WorkListFacts{ReviewSince: &last, Trigger: true}}, placeNone},
 		{"stopped", WorkerRef{relaunch: "stopped"}, CurrentWork{}, placeStuck},
 		{"failure", WorkerRef{}, CurrentWork{AttentionReason: "turn_failed", AttentionSince: &last}, placeStuck},
 		{"retry", WorkerRef{}, CurrentWork{AttentionReason: "turn_failed", Wake: &WorkWake{Kind: WorkWakeDueRetry, NextAttemptAt: &next}}, placeWaiting},
@@ -263,6 +263,43 @@ func TestExecutionOrWait(t *testing.T) {
 			got := placeWork(tc.work, map[string]WorkerRef{"s": tc.ref}, false, time.Time{}, time.Time{}, now)
 			if got.place != tc.want {
 				t.Fatalf("got %d want %d", got.place, tc.want)
+			}
+		})
+	}
+}
+
+func TestWorkListKeepsQuestionsAndFailuresButNotRoutineChecks(t *testing.T) {
+	now := time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
+	recent := now.Add(-time.Minute)
+	overdue := now.Add(-2 * StuckAfter)
+	for _, prefix := range []string{noOwnerWorkPrefix, overdueWorkPrefix, grantAnswersWorkPrefix, unsortedWorkPrefix,
+		resourcePressureWorkPrefix, noteCompactionPrefix, tReviewPrefix, daemonOutageWorkPrefix, "watch:"} {
+		t.Run(prefix, func(t *testing.T) {
+			check := CurrentWork{ID: prefix + "a", Title: "Check", Status: WorkRunning, UpdatedAt: recent,
+				List: WorkListFacts{Trigger: prefix == "watch:", ReviewSince: &recent}}
+			snapshot := Snapshot{CurrentWork: []CurrentWork{check, {ID: "user", Title: "Works with no owner", Status: WorkWaiting}}}
+			list := NewWorkList(snapshot, now)
+			if len(list.Waiting) != 1 || list.Waiting[0].ID != "user" {
+				t.Fatalf("routine work or a missing personal row: %+v", list)
+			}
+			item := &snapshot.CurrentWork[0]
+			item.WorkerSessions = []WorkWorkerSession{{SessionID: "s", Live: true, State: WorkWorkerRunning}}
+			snapshot.Workers = []WorkerRef{{ID: "s", Status: "running", Updated: recent}}
+			if list = NewWorkList(snapshot, now); len(list.Progress) != 0 {
+				t.Fatalf("routine execution counted: %+v", list)
+			}
+			item.Question = "Keep these files?"
+			if list = NewWorkList(snapshot, now); len(list.Needs) != 1 {
+				t.Fatalf("question lost: %+v", list)
+			}
+			item.Question, item.WorkerSessions = "", nil
+			item.List.ReviewSince = &overdue
+			if list = NewWorkList(snapshot, now); len(list.Stuck) != 1 {
+				t.Fatalf("overdue handoff lost: %+v", list)
+			}
+			item.List.ReviewSince, item.AttentionReason = &recent, "turn_failed"
+			if list = NewWorkList(snapshot, now); len(list.Stuck) != 1 {
+				t.Fatalf("failure lost: %+v", list)
 			}
 		})
 	}

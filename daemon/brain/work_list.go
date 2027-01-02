@@ -66,7 +66,7 @@ type WorkRow struct {
 	At             *time.Time `json:"at,omitempty"`
 	// Until is when a wait is looked at again at the latest.
 	Until *time.Time `json:"until,omitempty"`
-	// Trigger: a Trigger's own Work, on the page only while a firing is open.
+	// Trigger: a Trigger's own Work, shown for a question or failure.
 	Trigger bool `json:"trigger,omitempty"`
 }
 
@@ -315,7 +315,7 @@ const doneListed = 100
 func doneRows(snapshot Snapshot, named map[string]Thing, listed map[string][]listedWork, now time.Time) []WorkRow {
 	latest := map[string]endedWork{}
 	for _, work := range snapshot.Closed {
-		if !work.Done || work.Own || now.Sub(work.At) > doneKept {
+		if !work.Done || work.Own || maintenanceWork(work.ID) || now.Sub(work.At) > doneKept {
 			continue
 		}
 		id := work.ID
@@ -346,6 +346,14 @@ func doneRows(snapshot Snapshot, named map[string]Thing, listed map[string][]lis
 	}
 	slices.SortFunc(rows, func(a, b WorkRow) int { return cmp.Or(b.At.Compare(*a.At), cmp.Compare(a.ID, b.ID)) })
 	return rows[:min(len(rows), doneListed)]
+}
+
+// These IDs belong to the runtime. A person's title, even an identical one,
+// says nothing about who owns the Work. Calendar runs have their own rule.
+func maintenanceWork(id string) bool {
+	return readOnceWork(id) || strings.HasPrefix(id, resourcePressureWorkPrefix) ||
+		strings.HasPrefix(id, noteCompactionPrefix) || strings.HasPrefix(id, tReviewPrefix) ||
+		strings.HasPrefix(id, daemonOutageWorkPrefix)
 }
 
 // placeWork is the section one Work belongs to: the first rule that holds.
@@ -435,9 +443,8 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 	case (asked || strings.TrimSpace(work.Question) != "") && !snoozed:
 		out.place = placeNeeds
 		out.at = work.AttentionSince
-	case strings.HasPrefix(work.ID, resourcePressureWorkPrefix),
-		work.Wake != nil && work.Wake.Kind == WorkWakeCalendarResult:
-		// Brain's own check, and a run Calendar shows.
+	case work.Wake != nil && work.Wake.Kind == WorkWakeCalendarResult:
+		// A run Calendar shows.
 	case snoozed:
 		out.place, out.until = placeWaiting, work.SnoozedUntil
 	case out.executing != "":
@@ -446,7 +453,6 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 		} else {
 			out.place = placeProgress
 		}
-	case work.List.Parked && work.List.Trigger:
 	case work.List.Parked:
 		out.place = placeWaiting
 	case work.ReviewDelivery != nil && work.ReviewDelivery.Exhausted:
@@ -458,9 +464,7 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 	case reason == "turn_failed" || reason == "turn_lost" || reason == "lease_expired":
 		out.place, out.at, out.condition = placeStuck, review, "Worker stopped"
 	case work.Wake != nil && work.Wake.Kind == WorkWakeNamed && work.List.ReviewSince == nil:
-		if !work.List.Trigger {
-			out.place = placeWaiting
-		}
+		out.place = placeWaiting
 	case !failed.IsZero() && !failed.Before(latest) && reason != "turn_done":
 		out.place, out.at, out.condition = placeStuck, &failed, "Worker failed"
 	case work.List.ReviewSince != nil, work.Status == WorkNeedsInput, work.AttentionState != "":
@@ -474,6 +478,11 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 		wait(&work.UpdatedAt, "")
 	default:
 		out.place = placeWaiting
+	}
+	// Routine checks live with their Trigger or Session. Place them first so
+	// questions, exhausted delivery and real stalls still reach the person.
+	if (work.List.Trigger || maintenanceWork(work.ID)) && (out.place == placeProgress || out.place == placeWaiting) && !asked && strings.TrimSpace(work.Question) == "" {
+		out.place = placeNone
 	}
 	if out.place == placeWaiting && out.condition == "" {
 		// A user-input wake can carry internal routing notes. Only a

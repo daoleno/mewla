@@ -443,7 +443,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
-            <If when={feedOn() && !trayOpen()} else={<HomeCat />}><View class="w-2" /></If>
+            <If when={feedOn()} else={<HomeCat />}><View class="w-2" /></If>
             <View class="min-w-0 shrink justify-center">
               <View class="flex-row items-center gap-1.5"><Text role="header" class="text-title font-bold tracking-title">Brain</Text><If when={feedOn()}><ComputerMark /></If></View>
               <If when={current()?.name}><View class="min-w-0 flex-row items-center gap-0.5">
@@ -497,7 +497,7 @@ function macBrainRow(): { paddingLeft: number; paddingRight: number } {
 function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   // With the side rail up the state control and ⋯ are the rail's, and the rail's Brain says where you are: the
   // capsule keeps the cat (the computer page) alone, a 44 circle.
-  const collapsed = () => Boolean(rail()) || (!trayOpen() && props.capsule.collapsed());
+  const collapsed = () => Boolean(rail()) || props.capsule.collapsed();
   // Large text: no computer name line and the state as its dot and number (core/shell/capsule `capsuleLargeText`).
   const large = () => capsuleLargeText(fontScale());
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
@@ -505,7 +505,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
       {/* While the cat lies on the message box (the Feed is on) the title has its place here: the computer page, the list of
           computers when held, and its dot. With the side rail up there is no title, and the computer's own mark stands. */}
-      <If when={feedOn() && !trayOpen()} else={<>
+      <If when={feedOn()} else={<>
         <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={() => trayOpen() ? openCatPage() : openCatSideways()} laptop />
         <If when={!collapsed()}><BrainTitle name={computerName()} /></If>
       </>}>
@@ -811,7 +811,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
   let wasShown = untracked(homeShown);
   effect(() => {
     const shown = homeShown();
-    if (shown && !wasShown) untracked(capsule.expand);
+    if (shown && !wasShown && !untracked(trayOpen)) untracked(capsule.expand);
     wasShown = shown;
   });
   // The composer under the thread, while there is one (a past thread has none): where dropped files go.
@@ -854,8 +854,9 @@ export function Home(props: { perch?: PerchHome } = {}) {
             <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} over={composerOver} perch={Boolean(props.perch)} loadImage={handlers.loadImage} away={away} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
-        <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
         </pull.Page>
+        {/* A sideways pull moves the thread underneath the header. */}
+        <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
         <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard} onShowAsk={showAsk}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);

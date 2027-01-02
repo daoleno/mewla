@@ -29,7 +29,7 @@ export function ProgressHalo(props: { mark: () => ProgressMark; size?: number; t
           const h = s.height;
           const r = (Math.min(w, h) - stroke) / 2;
           cx.lineWidth = stroke;
-          cx.strokeStyle = color("track");
+          cx.strokeStyle = color(mark.kind === "steps" && size <= 16 ? "faint" : "track");
           cx.beginPath();
           cx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
           cx.stroke();

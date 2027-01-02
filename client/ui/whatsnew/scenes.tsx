@@ -1874,14 +1874,13 @@ function LongSleep() {
 function WorkPage() {
   const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.4, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
   const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.46, opacity: 0 }, { offset: 0.52, opacity: 1 }, { offset: 0.95, opacity: 1 }, { offset: 1, opacity: 0 }]);
-  const row = (title: string, percent: number, state: JSX.Element) => (
-    <View class="h-[36px] flex-row items-center gap-2.5 px-3">
-      <View class="relative size-[24px] items-center justify-center">
-        <View class="absolute inset-0"><ProgressHalo mark={() => ({ kind: "percent", percent, tone: "moving" })} size={24} /></View>
-        <Icon name="terminal" size={11} tone="ink" />
+  const row = (title: string, state: JSX.Element, offline = false) => (
+    <View class="gap-0.5 px-3 py-1.5">
+      <Text class="text-[12px] font-semibold text-foreground">{title}</Text>
+      <View class="flex-row items-center gap-1">
+        <View class="flex-1">{state}</View>
+        <If when={offline}><Icon name="wifi-off" size={12} tone="warning" /><Text class="text-[10px] text-warning">1 offline</Text></If>
       </View>
-      <Text class="flex-1 text-[12px] font-semibold text-foreground">{title}</Text>
-      {state}
     </View>
   );
   const word = (text: string) => <Text class="text-[10px] text-muted-foreground">{text}</Text>;
@@ -1889,8 +1888,8 @@ function WorkPage() {
     <View class="w-[244px] gap-1.5">
       <View class="flex-row px-3"><Text class="flex-1 text-[10px] font-semibold text-muted-foreground">In progress</Text>{word("2")}</View>
       <Card class="border border-border">
-        {row("Pricing page", 60, <View class="relative h-[13px] w-[60px]"><View class="absolute right-0" style={before}>{word("Drafting")}</View><View class="absolute right-0" style={after}>{word("In review")}</View></View>)}
-        <View class="border-t border-border">{row("Fix the loader", 35, word("Testing"))}</View>
+        {row("Update the library index", <View class="relative h-[13px] w-[60px]"><View class="absolute right-0" style={before}>{word("Drafting")}</View><View class="absolute right-0" style={after}>{word("In review")}</View></View>)}
+        <View class="border-t border-border">{row("Restore missing illustrations", word("Checking page order"), true)}</View>
       </Card>
       <Card class="mt-1.5 border border-border">
         <View class="h-[34px] flex-row items-center gap-2.5 px-3">

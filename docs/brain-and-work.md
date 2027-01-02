@@ -85,19 +85,23 @@ filter with the × to clear it.
 | **All Sessions** | All the computer’s Sessions, including those you started separately |
 
 A question takes precedence even if a Worker is busy. A thing with one part
-running and another blocked counts once under In progress. Open the thing
-to see its parts. A result waiting for Brain, a scheduled check and an open
-terminal by themselves add nothing to the running count. You can open the
-one active Session directly from the icon on a Work row.
+running and another blocked counts once under In progress. Its title wraps
+above the current action. A ring with **2/5** means two of five checklist
+steps are complete. Tap the title to see all tasks and their count, then a
+task to read its **Activity**. If there is one Session, the Session button
+on the row opens it directly.
 
-**Changes** opens from the history button beside Work. Its blue dot follows
-the current project and status filter. The page lists dated changes from
-the last seven days, with unread groups first. **New** uses the creation
-time. **Resumed** requires a confirmed answer followed by an observed run.
-Marks stay through a trip to detail. Leaving the page records only the
-changes you actually saw, on this device for this computer. You can return
-to read them again. Looking at Changes leaves requests, blocked work and
-unseen chat messages alone.
+Tap **1 offline** to see the device name, affected steps and work still
+running elsewhere. Tap the device to inspect it or **View work** to see the
+task. An offline device may still be working. Use **Filter → Device offline**
+to find affected rows in the selected project.
+
+**Waiting** groups work awaiting review, external conditions and scheduled
+checks when the computer can tell them apart. Other waits stay visible.
+The time shown is when to check again. Completion appears under **Done**.
+Routine maintenance and healthy Trigger checks stay in **Sessions** and
+**Triggers**. Failures and requests for your input still appear in Work.
+Browsing the list leaves unread chat replies alone.
 
 To group related Work, use **⋯ › Move to…** or **Show on its own** in
 [Work detail](#work-detail). A thing of several Works waits for its next
@@ -192,7 +196,7 @@ its Work**. Its head is the title, the state (**Needs you**, **Running**,
 | **Outcomes** | The steps in checklist order. Tap the proof beside a step to open a pull request, document, picture or page. |
 | **Task and reports** | Until outcomes are judged, in their place: the task as you would read it (without the instructions Mewla adds for Workers), the latest report in its Worker's words (marked **Reported** or **Failed**; **More** opens the whole text in place), **Earlier reports (N)** opening the ones before it in place (another Worker's, or why an attempt failed), the Workers that ended without one, and the files it produced. While nothing came back, what its running Workers say they are doing. **Accept** comes after them. |
 | **Latest report** | Once outcomes are judged, under them: the same latest report and earlier ones, and the files no outcome shown names (a report file, what a Worker produced that no proof claims, and the proofs of done outcomes while they are folded; opened, each sits beside its outcome instead). A report the page holds only in part says so: only its first line was kept, or it is shown up to 3,000 characters. A file a Worker wrote on another computer opens from that computer. |
-| **Details** | The brief, Worker Sessions and a shortcut to the full log. |
+| **Details** | Read the full action and brief, open a device or Worker Session, or go to the full log. |
 | **Activity** | Opens in place with one row per round of a Worker (when, what it came back with, why Brain sent it back, the pull requests and files it made). The newest two show, **Earlier (N)** opens the rest. Every row has one text column and its time at the right edge. A row of a Worker opens its report, with its **Open Session**; the running Worker's row, last, has the list's one **Session** button. |
 | **⋯** | **Rename**, **Move to project** (your text sticks; clear it to hand it back: the name Brain gave returns), **Kind**, **Move to…** (the thing it belongs to; **Show on its own** takes it out), **Full log** (the whole thread), and the actions its state allows, such as **Snooze 1 hour**, **Accept**, **Not needed anymore** and **Stop** (closes its Workers and cancels the Work, after you confirm). |
 | **Ask Brain** | Opens Brain's chat with this Work attached; nothing is sent until you send. |

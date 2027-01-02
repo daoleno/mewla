@@ -56,6 +56,8 @@ One projection, `live.State`, from the Brain snapshot:
 - `running` and `waiting` are the In progress and Waiting counts of the Work
   page, from the same list (`brain.NewWorkList`, `brain/work_list.go`): a Work
   with several Workers counts once. A Session on its own contributes only requests.
+  Routine Trigger checks and maintenance are excluded from both counts.
+  Questions and faults still use the ordinary request and failure rules.
   `needs_count` is the open-request count other computers show ("1 needs you"):
   Work questions, a Session’s approvals or prompt and Brain’s own prompt. Requests linked to the same thing count once.
 

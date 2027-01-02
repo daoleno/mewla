@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "0.5.63",
+      "date": "2027-01-02",
+      "highlights": [
+        {
+          "id": "0.5.63-work-rows",
+          "title": "Read full titles in Work",
+          "line": "See the current step below each title. Tap an offline count to see what’s affected.",
+          "media": {
+            "scene": "work-page"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.5.62",
       "date": "2027-01-02",
       "highlights": [

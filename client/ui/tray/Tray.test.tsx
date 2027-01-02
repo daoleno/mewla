@@ -79,7 +79,7 @@ describe("the tray", () => {
     expect(app.shows("id:state-dot-ink")).toBe(false);
   }, 20_000);
 
-  test("an In progress row is one line: its name and where it stands in a word, no line, dot, clock or terminal text", async () => {
+  test("an In progress row keeps its name and a short action, without raw counts or terminal text", async () => {
     const footer = "⏸ manual mode on · ? for shortcuts";
     const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [], work_list: {
       progress: [{ id: "w1", works: ["w1", "w2", "w3"], title: "Move to the new host", running_session: "x", state: "Copying", line: "Half of it is over", sessions: [] }],
@@ -88,7 +88,8 @@ describe("the tray", () => {
     await app.waitFor("text:1 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    for (const said of [ "Move to the new host", "3", "Copying"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
+    expect(app.shows("id:tray-progress >> text:3")).toBe(false);
+    for (const said of ["Move to the new host", "Copying"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
     expect(app.count("id:tray-progress >> id:row-line")).toBe(0);
     expect(app.count("id:tray-progress >> id:row-live")).toBe(0);
     expect(app.texts()).not.toContain("12m");
@@ -102,8 +103,8 @@ describe("the tray", () => {
     const app = await open(HARNESS, { host: { params: { brain, workers: [worker("far", { computer: "Attic", computer_id: "d1", computer_quiet_since: new Date(NOW - 600_000).toISOString() })] } }, platform: "android" });
     await app.waitFor("text:1 in progress");
     await app.press("id:state-control");
-    await app.waitFor("id:tray-progress >> id:row-where");
-    for (const said of ["Sort the slides", "Attic offline"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
+    await app.waitFor("id:tray-progress >> id:row-offline");
+    for (const said of ["Sort the slides", "Sorting", "1 offline"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
   }, 20_000);
 
   test("Blocked is immediate and Waiting always folds, even for short lists", async () => {

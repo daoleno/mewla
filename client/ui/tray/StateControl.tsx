@@ -2,7 +2,6 @@ import { computed, Text, View, type Signal } from "nsh";
 import { CAPSULE_TEXT_MAX } from "../../core/shell/capsule";
 import { stateShortWords, type StateDot } from "../../core/tray/model";
 import { dense } from "../kit/density";
-import { Icon } from "../kit/Icon";
 import { PRESS, PRESSED } from "../kit/press";
 import { trayOpen } from "../shell/nav";
 import { onPhoneLayout, wide } from "../shell/layout";
@@ -50,17 +49,15 @@ export function StateControl(props: {
   return <><If when={!hidden()}><View style={PRESS} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
       accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
       accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}
-      class={props.capsule ? "min-h-[44px] min-w-[44px] shrink-0 justify-center rounded-full active:bg-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" : "min-h-[44px] shrink justify-center active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"}>
-      <If when={props.capsule} else={<View class="h-[36px] flex-row items-center gap-1.5 rounded-full bg-card pl-[13px] pr-[9px]">
+      class={props.capsule ? "min-h-[44px] min-w-[44px] shrink-0 justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring" : "min-h-[44px] shrink justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"}>
+      <If when={props.capsule} else={<View class="h-[36px] flex-row items-center gap-1.5 rounded-full bg-card px-[13px]">
           <StateDotMark dot={state().dot} />
           <Text testID="state-words" class={`text-sub font-semibold line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>{state().words}</Text>
-          <If when={state().chevron} else={<View class="w-1" />}><Icon name={opened() ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
         </View>}>{(capsule) => <View class="h-[44px] flex-row items-center justify-center pl-2 pr-2.5" style={{ gap: size.gap }}>
           <StateDotMark dot={state().dot} small={size.small} />
           <Text testID="state-words" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
             {capsule().short() ? stateShortWords(state()) : state().words}
           </Text>
-          <If when={opened() && state().chevron}><Icon name="chevron-up" size={15} tone="ink" /></If>
         </View>}</If>
     </View></If></>;
 }
