@@ -123,6 +123,18 @@ describe("notes", () => {
 });
 
 describe("releasesFor", () => {
+  test("skipped releases and old Chat lines keep the count without directing people to a retired control", () => {
+    const archive = parseReleases(JSON.parse(readFileSync(join(import.meta.dir, "../../ui/whatsnew/notes.json"), "utf8")));
+    const releases = releasesFor(archive, "ios");
+    const old = releases.find((entry) => entry.version === "0.5.62")!;
+    expect(old.highlights).toEqual([]);
+    expect(old.fixes).toContain("Work counts each active task once.");
+    expect(archive.find((entry) => entry.version === old.version)!.highlights).toHaveLength(1);
+    const pages = pendingPages(releases, { ...record(), baseline: "0.5.61" }, "0.5.63");
+    expect(pages.some((page) => page.media.scene === "work-page")).toBe(true);
+    expect(pages.some((page) => page.id === "0.5.62-active-work")).toBe(false);
+  });
+
   const notes = parseReleases({
     releases: [{
       version: "0.4.20", date: "2026-11-22", fixes: [],

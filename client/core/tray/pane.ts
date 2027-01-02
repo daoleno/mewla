@@ -38,7 +38,6 @@ export function paneStateLine(input: { kind: StateKind; diagnosis?: string; sinc
 /** A row's page, as the stack names it: `session:<id>`, `work:<id>`, `item:<id>`. */
 export function targetKey(target: TrayTarget): string {
   switch (target.open) {
-    case "request": return target.key;
     case "trigger": return `trigger:${target.triggerId}`;
     case "session": return `session:${target.workerId}`;
     case "work": return `work:${target.workId}`;

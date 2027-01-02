@@ -155,6 +155,7 @@ export const tray = computed(() => {
     asks: asksOfSnapshot(snapshot),
     work: workList(),
     today: today(),
+    clock: clock(),
     alerts: openAlerts(calendarItems(), clock().now).map((item) => ({ id: item.id, title: item.title })),
     triggers: triggersNeedingYou(triggers(), clock().now),
     grants: openGrants(),

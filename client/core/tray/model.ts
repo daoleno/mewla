@@ -3,6 +3,7 @@
  * progress, stuck or waiting, today and what is done, all from one pure model so the pill and its rows always agree.
  * Where a Work stands is the computer's to say (core/work/list.ts); a number is how many rows a section has.
  */
+import type { CalendarClock } from "../calendar/model";
 import type { BrainHostProblem, BrainSurface, BrainWorkerRef } from "../brain";
 import { approvalAsk, approvalTitle, promptAsk, elapsedShort, isQuestionApproval, promptTitle, readableSummary } from "../sessions/activity";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
@@ -11,10 +12,11 @@ import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import { questionTitle, type BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
-import { ringMark, SECTIONS, stuckFor, waitDay, type WorkList, type WorkListRow, type WorkSection } from "../work/list";
+import { ringMark, SECTIONS, stuckFor, waitDay, type WorkList, type WorkListRow, type WorkSection, type WaitKind } from "../work/list";
 import { brainWorkSurface, workName } from "../work/surface";
 import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
+import { workReading, type WorkReading } from "./workReading";
 import type { BrainCurrentWork } from "../work/types";
 
 /** The app's connection to the current computer (ui/session `connection`). */
@@ -55,8 +57,6 @@ export interface TrayRequest {
   workId?: string;
   /** Requests on the same thing share a count and a project. All remain answerable. */
   owner?: string;
-  at?: string;
-  createdAt?: string;
   /** What Brain asked in a reply (core/timeline/asks.ts): its row goes to that message. */
   askId?: string;
   itemId?: string;
@@ -89,7 +89,6 @@ export type TrayTile =
 
 /** What a row opens. */
 export type TrayTarget =
-  | { open: "request"; key: string }
   | { open: "trigger"; triggerId: string }
   | { open: "session"; workerId: string }
   | { open: "work"; workId: string }
@@ -107,7 +106,7 @@ export interface TrayRow {
    * while live, else when it last changed; "" when nothing.
    */
   end: string;
-  /** How many Works it is, after its title; absent for one. */
+  /** Number of parts, for the other places that refer to the group. */
   count?: number;
   /** A live 8 pt ink dot before the end (All Sessions, Today). */
   live?: boolean;
@@ -117,12 +116,10 @@ export interface TrayRow {
   target: TrayTarget;
   /** News nobody has seen yet (an ink dot before the end). */
   unread?: boolean;
-  kind?: string;
-  resumedAt?: string;
-  createdAt?: string;
   at?: string;
   until?: string;
   condition?: string;
+  waitKind?: WaitKind;
   summary?: string;
   blocked?: boolean;
   /** Done rows: 400-weight title, the time and a check. */
@@ -142,6 +139,7 @@ export interface TrayRow {
   project?: string;
   /** The other computer its Worker runs on: the row's computer mark; absent for local Work. */
   where?: WorkerWhere;
+  reading?: WorkReading;
 }
 
 /** A Calendar item of today, as the caller reads it with the phone's clock. */
@@ -167,8 +165,6 @@ export interface StateControlModel {
   dot: StateDot;
   /** Ink text, else soft. */
   ink: boolean;
-  /** Pair again has no chevron: its tap goes straight to pairing. */
-  chevron: boolean;
   /** "N need you" and "N running": the N, which a collapsed capsule shows after the dot ("● 3"). */
   count?: number;
 }
@@ -220,12 +216,13 @@ export interface TrayInput {
   /** Where every Work stands (`workListOf`). */
   work?: WorkList;
   today: readonly TrayTodayInput[];
+  clock?: CalendarClock;
   /** Calendar alerts nobody answered (core/calendar/alerts `openAlerts`). */
   alerts: readonly { id: string; title: string }[];
   /** A Mac grant a Worker waits for (Brain's thread's permission card, `m-perm`), while it is open: it needs you. */
   grants?: readonly { id: string; title: string; reason: string; permission?: string }[];
   /** Triggers that need the person (core/triggers `triggersNeedingYou`): failing, or paused themselves. */
-  triggers?: readonly { id: string; title: string; ask: string; workId?: string; at?: string }[];
+  triggers?: readonly { id: string; title: string; ask: string; workId?: string }[];
   /** Requests answered here that the computer has not cleared yet: sealed everywhere at once (§1.1). */
   answered?: ReadonlySet<string>;
   now: number;
@@ -336,10 +333,10 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     const work = ask.work_id ? input.currentWork?.find((item) => item.work_id === ask.work_id) : undefined;
     // The judge's few words for it, while they are of this very ask.
     const short = work?.shown?.ask_of?.trim() === ask.question.trim() ? work.shown.ask?.trim() : undefined;
-    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: short || questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, workId: ask.work_id, at: ask.asked_at, project: work?.shown?.project, ...(ask.todo ? { todo: true as const } : {}) });
+    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: short || questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, workId: ask.work_id, project: work?.shown?.project, ...(ask.todo ? { todo: true as const } : {}) });
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id, opens: true });
-  for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, workId: trigger.workId, at: trigger.at, opens: true });
+  for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, workId: trigger.workId, opens: true });
   for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, question: grant.title, source: "Brain", opens: true, ...(grant.permission ? { permission: grant.permission } : {}) });
   const answered = input.answered;
   return answered?.size ? out.filter((request) => !answered.has(request.key)) : out;
@@ -397,7 +394,7 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
     // A thing keeps its row while which of its Works comes first changes.
     key: row.thing ? `thing:${row.thing}` : `work:${row.id}`,
     title: row.title || "Work",
-    kind: row.kind, createdAt: row.created_at, at: row.at, until: row.until, condition: row.condition, summary: row.line,
+    at: row.at, until: row.until, condition: row.condition, summary: row.line,
     tile: row.trigger ? { kind: "trigger" } : row.provider ? { kind: "agent", agent: agentKindFromProvider(row.provider), flavor: "shell" } : { kind: "brain" },
     target: row.parts && row.thing ? { open: "thing", thing: row.thing } : { open: "work", workId: row.id },
     // The one Worker on it opens its Session from the mark.
@@ -405,17 +402,22 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
     count: row.works?.length,
     project: row.project,
     ...(away ? { where: away } : {}),
+    reading: workReading(row, sessions),
     ...part,
   };
 }
 
 /** A row as its section draws it: where it stands in a word in progress, how long it is stuck, its line and day while it waits, its line and time when it came back. */
-export function sectionRow(section: WorkSection, row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: number): TrayRow {
+export function sectionRow(section: WorkSection, row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: number, clock?: CalendarClock): TrayRow {
   switch (section) {
     case "progress": return workRow(row, sessions, { line: "", end: row.state ?? "", mark: row.steps ?? ringMark(row) });
     case "stuck": return workRow(row, sessions, { line: "", blocked: true, end: row.condition || row.state || stuckFor(row.at, now) || "Blocked" });
     case "fresh": return workRow(row, sessions, { line: row.line ?? "", end: row.at ? listTime(Date.parse(row.at), new Date(now)) : "", tile: { kind: "result" }, unread: true });
-    default: return workRow(row, sessions, { line: row.line ?? "", condition: row.condition || row.state || row.line, end: waitDay(row.until, now) });
+    default: {
+      const condition = row.waitKind === "review" || row.waitKind === "check"
+        ? row.state || row.line || row.condition : row.condition || row.state || row.line;
+      return workRow(row, sessions, { line: row.line ?? "", condition, waitKind: row.waitKind ?? "other", end: waitDay(row.until, now, clock) });
+    }
   }
 }
 
@@ -425,9 +427,9 @@ function doneRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: n
 }
 
 function stateOf(input: TrayInput, needs: number, running: number, waiting: number, blocked: number): StateControlModel {
-  const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean, chevron = true): StateControlModel => ({ kind, words, dot, ink, chevron });
-  if (!input.hasServer) return s("none", "", null, false, false);
-  if (input.pairAgain) return s("pair", "Pair again", "seal", true, false);
+  const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean): StateControlModel => ({ kind, words, dot, ink });
+  if (!input.hasServer) return s("none", "", null, false);
+  if (input.pairAgain) return s("pair", "Pair again", "seal", true);
   // Connecting with requests known: they still wait on the person, so the count stays (craft V16); the cat and Back's
   // mark already say the link is coming back. Without any, the control says Connecting….
   if (input.connection === "connecting") {
@@ -501,7 +503,7 @@ export function trayModel(input: TrayInput): TrayModel {
       issues.set(owner ?? request.key, {
         key: request.key, title: owner?.title ?? request.source, line: "", end: request.triggerId ? request.ask! : "Failed",
         project: owner?.project, tile: request.triggerId ? { kind: "trigger" } : { kind: "agent", agent: request.agent!, flavor: request.flavor ?? "shell" },
-        at: request.at ?? (worker?.updated_at ? new Date(worker.updated_at).toISOString() : undefined), blocked: true, target,
+        blocked: true, target,
       });
       continue;
     }
@@ -509,40 +511,15 @@ export function trayModel(input: TrayInput): TrayModel {
       asked.add(owner);
       request.owner = owner.thing ? `thing:${owner.thing}` : `work:${owner.id}`;
       request.project = owner.project ?? request.project;
-      request.createdAt = owner.created_at;
-      request.at ??= owner.at;
     }
     needs.push(request);
   }
   const free = (row: WorkListRow) => !asked.has(row) && !issues.has(row);
-  // A dated accepted answer followed by a new execution on that same Work.
-  // Neither an optimistic button press nor an unrelated Brain turn resumes it.
-  const current = new Map(input.currentWork?.map((w) => [w.work_id, w]));
-  const replies = new Map<string, number>();
-  for (const ask of input.asks ?? []) {
-    if (ask.work_id && ask.state === "answered" && ask.closed_at) {
-      const at = Date.parse(ask.closed_at);
-      if (at > (replies.get(ask.work_id) ?? 0)) replies.set(ask.work_id, at);
-    }
-  }
-  const progress = work.progress.filter(free).map((row) => {
-    const result = sectionRow("progress", row, sessions, input.now);
-    const item = current.get(row.id);
-    const action = item?.user_action;
-    const reply = action?.kind === "reply" && action.admission === "accepted" ? Date.parse(action.at) : 0;
-    const at = Math.max(reply || 0, replies.get(row.id) ?? 0);
-    const id = row.running_session;
-    if (id && at) {
-      const joined = item?.worker_sessions?.find((w) => w.session_id === id && w.live)?.joined_at;
-      const started = sessions.get(id)?.running_since ?? Date.parse(joined ?? "");
-      if (started >= at && started <= input.now) result.resumedAt = new Date(started).toISOString();
-    }
-    return result;
-  });
+  const progress = work.progress.filter(free).map((row) => sectionRow("progress", row, sessions, input.now));
   const stuck = work.stuck.filter(free).map((row) => sectionRow("stuck", row, sessions, input.now));
   for (const [key, row] of issues) if (typeof key === "string" || !asked.has(key)) stuck.push(row);
-  const waiting = work.waiting.filter(free).map((row) => sectionRow("waiting", row, sessions, input.now));
-  const parts = listed.flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "waiting", part, sessions, input.now));
+  const waiting = work.waiting.filter(free).map((row) => sectionRow("waiting", row, sessions, input.now, input.clock));
+  const parts = listed.flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "waiting", part, sessions, input.now, input.clock));
   const done = (work.done ?? []).filter(free).map((row) => doneRow(row, sessions, input.now));
 
   const todayRows: TrayRow[] = [...input.today]
@@ -593,7 +570,7 @@ export function projectsOf(rows: readonly { project?: string }[]): string[] {
   return [...count].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([name]) => name);
 }
 
-export const WORK_STATES = { needs: "Needs you", stuck: "Blocked", progress: "In progress", waiting: "Waiting", done: "Done" } as const;
+export const WORK_STATES = { needs: "Needs you", stuck: "Blocked", progress: "In progress", waiting: "Waiting", offline: "Device offline", done: "Done" } as const;
 export type WorkState = keyof typeof WORK_STATES;
 export type TrayFilter = { project?: string; status?: WorkState };
 
@@ -602,16 +579,12 @@ export function liveFilter(m: TrayModel, filter: TrayFilter): TrayFilter {
   return filter;
 }
 
-export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, WorkState | "today"> {
-  return scopedTray(m, liveFilter(m, picked));
-}
-
-/** An opened history keeps its original scope even if the last matching
- * project disappears from a newer snapshot. */
-export function scopedTray(m: TrayModel, filter: TrayFilter): Pick<TrayModel, WorkState | "today"> {
-  const take = <T extends { project?: string }>(key: WorkState, rows: readonly T[]) => {
-    if (filter.status && filter.status !== key) return [];
-    return rows.filter((row) => !filter.project || row.project === filter.project);
+export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, Exclude<WorkState, "offline"> | "today"> {
+  const filter = liveFilter(m, picked);
+  const take = <T extends TrayRequest | TrayRow>(key: WorkState, rows: readonly T[]) => {
+    if (filter.status && filter.status !== "offline" && filter.status !== key) return [];
+    return rows.filter((row) => (!filter.project || row.project === filter.project)
+      && (filter.status !== "offline" || ("reading" in row && Boolean(row.reading?.offline.length))));
   };
   return {
     needs: take("needs", m.needs),

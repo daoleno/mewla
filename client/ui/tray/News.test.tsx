@@ -11,8 +11,6 @@ const work = (work_id: string, title: string) => ({ work_id, revision: 1, title,
 const WORKS = [work("w1", "Fix the lamp"), work("w2", "Paint the door")];
 const brain = (work_list: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ host_worker: { id: "brain-host", name: "Brain", status: "running", cwd: "/home/me", command: "claude" }, chat_thread_id: "t1", current_work: WORKS, work_list: { ...LISTS, ...work_list }, ...more });
 const seen = (app: { host: { posts(): unknown[] } }) => framesOf(app.host.posts() as never, "brain_told_seen").map((frame) => (frame as unknown as { told: Record<string, string[]> }).told);
-/** Long enough for a row at rest on screen to count as looked at. */
-const LOOK = 600;
 
 async function app(work_list: Record<string, unknown>, more: Record<string, unknown> = {}) {
   const out = await open(APP, { host: phoneHost({ brain: brain(work_list), ...more }), storage: paired, platform: "android", width: 390, height: 844, network: expoTokenService });
@@ -30,46 +28,29 @@ const list = {
   told: { w1: ["m1"], w2: ["m2"], w3: ["m3"] },
 };
 
-describe("Work and Changes", () => {
-  test("a filter and a project scope the visit, unread groups stay marked until Back, and no chat message is cleared", async () => {
+describe("Work navigation and Chat receipts", () => {
+  test("Work has only search, filter and new. Reading a list never clears a Chat message", async () => {
     const out = await app(list);
     await out.press("id:state-control");
-    await out.waitFor("label:Changes · 5 unread");
+    await out.waitFor("id:tray-search");
+    expect(out.shows("id:tray-new")).toBe(true);
+    expect(out.shows("id:tray-history")).toBe(false);
+    expect(out.shows("id:changes-dot")).toBe(false);
     await out.press("label:Doors");
-    await out.waitFor("label:Changes · 3 unread");
     out.onDialog((dialog) => dialog.buttons.includes("Blocked") ? "Blocked" : null);
     await out.press("id:tray-menu");
     await out.waitFor("label:Clear filter · Blocked");
-    await out.press("id:tray-history");
-    await out.waitFor("id:work-changes");
-    await out.wait(LOOK);
-    expect(out.shows("id:changes-unread")).toBe(true);
-    expect(out.shows("text:Buy hinges")).toBe(false);
-    await out.back();
-    await out.waitFor("label:Changes · 0 unread");
     expect(out.shows("id:tray-stuck >> text:Replace the lock")).toBe(true);
+    expect(out.shows("text:Fix the lamp")).toBe(false);
     await out.press("id:tray-menu");
-    await out.waitFor("label:Changes · 2 unread");
     await out.press("label:All");
-    await out.waitFor("label:Changes · 4 unread");
-    expect(seen(out)).toEqual([]);
-    await out.press("id:tray-history");
-    await out.waitFor("text:Earlier");
-    expect(out.texts().indexOf("Earlier")).toBeLessThan(out.texts().indexOf("Replace the lock"));
-    await out.press("id:changes-New");
-    expect(out.shows("text:Replace the lock")).toBe(false);
-    expect(out.shows("text:Paint the door")).toBe(true);
-    expect(out.shows("text:Primer")).toBe(false);
-    const when = new Date(list.waiting[0]!.created_at);
-    const minute = String(when.getMinutes()).padStart(2, "0");
-    expect(out.texts("id:work-changes >> id:work-action").some((value) => value.includes(`:${minute}`))).toBe(true);
     expect(seen(out)).toEqual([]);
     await out.press("text:Fix the lamp");
     await out.waitFor("id:work-detail");
+    await out.waitUntil(() => seen(out).length > 0);
+    expect(seen(out)).toEqual([{ w1: ["m1"] }]);
     await out.back();
-    await out.waitFor("id:work-changes");
-    expect(out.shows("id:changes-unread")).toBe(true);
-    expect(out.shows("text:Replace the lock")).toBe(false);
+    await out.waitFor("id:tray-search");
     expect(seen(out).every((entry) => !entry.w2 && !entry.w3)).toBe(true);
   }, 30_000);
 
@@ -105,40 +86,19 @@ describe("Work and Changes", () => {
     expect(out.shows("id:tray-all-sessions")).toBe(true);
   }, 30_000);
 
-  test("changing server drops the open history and filter, even when both computers use the same row IDs", async () => {
+  test("changing server drops search and project even when both computers use the same row IDs", async () => {
     const out = await open(APP, { host: phoneHost({ brain: brain(list) }), storage: pairedTwo, platform: "android", width: 390, height: 844, network: expoTokenService });
     await out.waitFor("text:1 in progress");
     await out.press("id:state-control");
     await out.press("label:Doors");
-    await out.press("id:tray-history");
-    await out.waitFor("id:work-changes");
-    await out.wait(LOOK);
+    await out.press("id:tray-search");
+    await out.type("id:work-search", "Primer");
+    await out.waitUntil(() => out.count("id:tray-row") === 1);
     await out.host.send("links.open", { url: "mewla://sessions?serverId=s2" });
     await out.waitUntil(() => out.storage()["mewla:v1:current_server_id"] === "s2");
-    await out.waitFor("label:Changes · 5 unread");
-    expect(out.shows("id:work-changes")).toBe(false);
+    await out.waitFor("text:Fix the lamp");
+    expect(out.shows("id:work-search")).toBe(false);
     expect(seen(out)).toEqual([]);
-  }, 30_000);
-
-  test("a row below the fold or arriving under detail is unread on the next visit", async () => {
-    const many = { ...list, done: Array.from({ length: 30 }, (_, i) => ({ id: "d" + i, title: "D" + i, at: at(i + 1) })) };
-    const out = await app(many);
-    await out.press("id:state-control");
-    await out.press("id:tray-history");
-    await out.waitFor("id:work-changes");
-    await out.wait(LOOK);
-    await out.press("text:Fix the lamp");
-    await out.waitFor("id:work-detail");
-    await push(out, { ...many, stuck: [...many.stuck, { id: "after", title: "Another job", at: at(1) }] });
-    await out.wait(LOOK);
-    await out.back();
-    await out.waitFor("id:tray-back");
-    await out.press("id:tray-back");
-    await out.waitFor("id:changes-dot");
-    await out.press("id:tray-history");
-    await out.waitFor("id:work-changes");
-    expect(out.shows("text:Earlier")).toBe(true);
-    expect(out.texts().indexOf("Another job")).toBeLessThan(out.texts().indexOf("Earlier"));
   }, 30_000);
 
   test("the reply that told it, on screen in Chat, is seen there: only the Works it told of", async () => {

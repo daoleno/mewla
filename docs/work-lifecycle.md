@@ -969,21 +969,22 @@ then no words are shown on it, and the acceptance read takes none from it. That
 reading keeps the words it cannot place, and asks again. A Work closed longer ago
 is not read again and shows the words it holds, as before.
 
-**What is new** (`brain/told.go`, `state/told.json`, 12-25). A Work is under New
-while a reply of Brain's in Chat told of it and the person has not seen that
-reply; with several, until every one is seen. A reply tells of a Work when it
-links it (`mewla://brain/work/<id>`) and its part about it says more than an
-ask; the turn it was written in is no evidence, as one turn answers several
-things. A Work just handed out with nothing back is not news. When it is
-unsure whether the person saw something, it stays New: an answer of theirs
-since is no evidence, and an app reports only what was really in front of them.
-Seen is one state for all apps, kept per reply: `brain_told_seen` names the
-replies (`told`, by Work) that were on screen in Chat, whose row was wholly on
-screen under New, or whose Work's page was open on top. `brain_work_read` from
-an app that does not say news itself (`says_news`) settles all of that Work's.
-An unseen reply lasts 30 days, and one seen is remembered as long, so a
-timeline read again never brings it back. The list's `done` is the Works that ended in the last 7 days,
-100 at most; a thing is there once, and only when it is finished.
+**Work placement and unread replies** (`brain/work_list.go`, `brain/told.go`).
+The Work index counts a thing once when a Worker is executing one or more
+parts. Routine Trigger checks and the runtime's maintenance lists stay out
+of those counts. Questions, failures and stalled handoffs remain visible.
+A scheduled check is a time to look again. Only a recorded completion
+puts an item in Done, which keeps up to 100 items from the last seven days.
+
+A reply about a Work can be unread in Chat independently of its placement.
+Brain can link several Works in a single reply. Each link
+(`mewla://brain/work/<id>`) with more than a question about that Work can
+carry its own receipt. The computer keeps them in `state/told.json`.
+`brain_told_seen` names the replies (`told`, by Work) visible in Chat or
+covered by an open Work detail page in the foreground. Browsing the index
+sends no receipt. For an older app without `says_news`, `brain_work_read`
+settles all replies about that Work. Unseen replies and receipts each
+last 30 days.
 
 **The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
 and how much checking is enough differs per person and per Work, so the

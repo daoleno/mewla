@@ -1,4 +1,4 @@
-import { effect, lifecycle, signal, Storage, untracked } from "nsh";
+import { effect, lifecycle, untracked } from "nsh";
 import { toldSeen } from "../../core/work/brainWork";
 import { newsOf, type News } from "../../core/work/list";
 import { current, currentTransport, connection } from "../session";
@@ -7,7 +7,7 @@ import { pageVisible } from "../web/pageVisible";
 import { workList } from "../work/state";
 
 /** The app is in front of the person. */
-export const inFront = () => lifecycle() === "active" && pageVisible();
+const inFront = () => lifecycle() === "active" && pageVisible();
 
 /** When each reply about a Work was said to be seen: once, again only if the computer still calls it unseen a while later. */
 const said = new Map<string, number>();
@@ -35,31 +35,4 @@ export function readsNews(workId: string, looking: () => boolean): void {
     const news = newsOf(workList(), [workId]);
     if (Object.keys(news).length) untracked(() => sawNews(news));
   });
-}
-
-/** A device-local receipt per dated change. Never acknowledges a message,
- * clears a question or moves Work. A server switch cannot retarget a write. */
-const receipts = new Map<string, ReturnType<typeof changeReceipts>>();
-
-function changeReceipts(server: string) {
-  const key = `mewla.work.changes.${server}`;
-  const read = signal<ReadonlySet<string>>(new Set());
-  let saving = Storage.getItem(key).then((raw) => {
-    const saved = JSON.parse(raw ?? "[]");
-    if (Array.isArray(saved)) read.set(new Set([...saved.filter((id) => typeof id === "string"), ...untracked(read)]));
-  }).catch(() => {});
-  const mark = (ids: string[]) => {
-    const before = untracked(read);
-    if (!ids.some((id) => !before.has(id))) return;
-    read.set(new Set([...before, ...ids].slice(-2048)));
-    saving = saving.then(() => Storage.setItem(key, JSON.stringify([...untracked(read)]))).catch(() => {});
-  };
-  return { read, mark };
-}
-
-export function currentReceipts() {
-  const id = current()?.id;
-  if (!id) return;
-  if (!receipts.has(id)) receipts.set(id, changeReceipts(id));
-  return receipts.get(id);
 }

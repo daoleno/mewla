@@ -489,6 +489,7 @@ export const MEWLA_GLYPHS = {
       ),
     ],
   },
+  "wifi-off": { strokes: ["M2,2L22,22", "M9,5.75A17,17 0 0 1 22,8.75M2,8.75A17,17 0 0 1 5.5,6.75", "M5,12.5A12,12 0 0 1 9,10.5M15,10.5A12,12 0 0 1 19,12.5", "M8.5,16A6,6 0 0 1 15,15.75"], fills: [dot(12, 19.75, 1)] },
   "cloud-offline": { strokes: [CLOUD, "M3.75,3.75L20.25,20.25"] },
   "cloud-upload": {
     strokes: [
@@ -1245,7 +1246,6 @@ export const MEWLA_GLYPHS = {
       "M20.75,11.75V18.5",
     ],
   },
-  history: { strokes: ["M3,4V10H9", "M3.4,9.6A9,9 0 1 1 4.5,17", "M12,7V12L15.5,14"] },
   time: {
     strokes: [
       RING,

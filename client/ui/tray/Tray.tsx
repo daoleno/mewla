@@ -1,7 +1,8 @@
-import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
+import { cleanup, computed, createMotion, effect, keymap, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
 import { openPermissions } from "../permissions/jump";
 import type { PermissionItem } from "../../core/permissions/items";
-import { ProgressHalo } from "../kit/ProgressHalo";
+import { WorkRow } from "./WorkRow";
+import { OfflineSheet } from "./OfflineSheet";
 import { PRESS, PRESSED } from "../kit/press";
 import { motion } from "../../core/motion/tokens";
 import { animateLayout, curve } from "../kit/moves";
@@ -15,12 +16,12 @@ import { delayed, Rows, Spinner } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
-import { filterTray, liveFilter, scopedTray, WORK_STATES, type WorkState, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
+import { filterTray, liveFilter, WORK_STATES, type WorkState, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
 import { Icon, type IconName } from "../kit/Icon";
 import { PillButton, SearchField } from "../kit/kit";
-import { sheetsOpen } from "../shell/AppSheet";
 import { clock } from "../calendar/clock";
-import { catOpen, homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
+import { sheetsOpen } from "../shell/AppSheet";
+import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
 import { rowKey } from "../../core/tray/pane";
 import { chatTextLinks } from "../chat/LinkedText";
@@ -32,11 +33,8 @@ import { servicesOpen } from "../sessions/ServicesSheet";
 import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
-import { progressMarkLabel } from "../../core/work/judgedProgress";
-import { changesOf, searchWork, type Change } from "../../core/tray/news";
-import { currentReceipts } from "./news";
-import { Changes } from "./Changes";
-import { tray, wantedRequest } from "./state";
+import { searchWork } from "../../core/tray/search";
+import { tray } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
 export type TrayOpeners = {
@@ -116,9 +114,9 @@ export function Label(props: { title: string; count?: number; flush?: boolean })
   const mac = MacPane();
   const color = () => props.title === "Blocked" ? "text-warning" : props.title === "Needs you" ? "text-seal-ink" : "text-muted-foreground";
   return (
-    <View class={`${mac ? "mb-1 mt-2 min-h-[15px]" : "mb-2 mt-4 min-h-[18px]"} ${props.flush ? "px-1" : "px-2"} flex-row items-center gap-2`}>
-      <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold ${color()}`}>{props.title}</Text>
-      <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-caption"} ${color()}`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
+    <View class={`${mac ? "mb-1 mt-2 min-h-[15px]" : "mb-[9px] mt-[15px] min-h-[21px]"} ${props.flush ? "px-1" : "px-2"} flex-row items-center gap-2`}>
+      <Text role="header" class={`${mac ? "text-mac-small" : "text-work-label"} font-semibold ${color()}`}>{props.title}</Text>
+      <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-work-label"} ${color()}`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
     </View>
   );
 }
@@ -128,32 +126,18 @@ export function Group(props: { children: JSX.Element; testID?: string }) {
   return <View testID={props.testID} class={MacPane() ? "" : "overflow-hidden rounded-(--radius-group) bg-sheet-surface"}>{props.children}</View>;
 }
 
-/**
- * A tray row (SPEC §11 Tray row): 68 pt with a line under its title, 50 without (In progress, Stuck: the end says where
- * it stands); a 28 pt tile, the end. A Work its one Worker runs has two targets: the row opens the Work, the Worker's
- * logo (with its ring) opens its Session (owner 11-19 16:10). `plain`: under a fold, no tile, its title where the others' are.
- */
-export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; compact?: boolean; plain?: boolean }) {
+/** Today retains Calendar's time and live Session presentation. */
+function CalendarRow(props: { row: () => Row; onPress: () => void; selected?: boolean; last?: boolean }) {
   const row = props.row;
   const mac = MacPane();
-  if (props.compact) return <WorkRow {...props} />;
-  /** A sentence on a thing's page. */
-  const whole = () => (row().target.open === "work" || row().target.open === "thing") && !!row().line;
-  const size = () => (mac ? `${MAC_ROW} ${row().line || row().where ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line || row().where ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().where?.away ? `${row().where!.name}, offline` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
-      class={`${size()} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
+      class={`${mac ? MAC_ROW + " min-h-[40px]" : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
       <If when={props.selected}><SelectedWell /></If>
-      {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
-      <If when={mac && row().tile.kind === "calendar"} else={<>
-        {/* The Mac's pane: one target per row (the row opens the Work in the inspector, its Workers' Sessions from there). */}
-        <If when={mac || props.plain ? undefined : row().tileTarget} else={<If when={!props.plain}><RowTile tile={() => row().tile} mark={() => row().mark} /></If>}>
-          {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-            <RowTile tile={() => row().tile} mark={() => row().mark} />
-          </Button>}
-        </If>
-        <RowText row={row} whole={whole()} />
-        <If when={!whole()}><RowEnd row={row} /></If>
+      <If when={mac} else={<>
+        <RowTile tile={() => row().tile} />
+        <RowText row={row} />
+        <RowEnd row={row} />
       </>}>
         <Text testID="tray-today-time" class="text-mac-small text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>
         <Text class="min-w-0 flex-1 text-mac-row font-semibold line-clamp-1">{row().title}</Text>
@@ -164,58 +148,18 @@ export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (t
   );
 }
 
-/** A single line with a bounded trailing action. The Session mark remains
- * a distinct shortcut. The accessible name keeps the unabridged condition. */
-const TASK_ICONS: Record<string, IconName> = { build: "code", fix: "construct", review: "checks", research: "book", ops: "layers", release: "cloud-upload", design: "image" };
-
-function WorkRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean }) {
-  const row = props.row;
-  const mac = MacPane();
-  const end = () => row().where?.away ? `${row().where!.name} offline` : row().condition && !row().blocked ? row().condition : row().end;
-  const date = () => row().until && !row().blocked ? row().end : "";
-  const steps = () => {
-    const mark = row().mark;
-    return mark?.kind === "steps" ? `${mark.done}/${mark.total}` : "";
-  };
-  const glyph = (): IconName => row().blocked ? "alert-circle" : row().tile.kind === "trigger" ? "eye" : row().done ? "check-circle" : row().count ? "layers" : row().tile.kind === "calendar" ? "calendar" : TASK_ICONS[row().kind ?? ""] ?? "document";
-  return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" selected={props.selected} onPress={props.onPress}
-      accessibilityLabel={[row().title, row().project, row().count ? `${row().count} tasks` : "", row().blocked ? "Blocked" : "", end(), date(), row().summary, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")}
-      class={`${mac ? MAC_ROW + " min-h-[34px]" : "min-h-[50px] gap-3.5 px-4 py-2"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}>
-      <If when={props.selected}><SelectedWell /></If>
-      <If when={mac ? undefined : row().tileTarget} else={<Icon name={glyph()} size={mac ? 16 : 21} tone={row().blocked ? "warning" : "ink"} />}>
-        {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} hitSlop={2} class="-m-2 size-10 items-center justify-center rounded-full active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-          <Icon name={glyph()} size={21} tone="ink" />
-        </Button>}
-      </If>
-      <View class="min-w-0 flex-1 flex-row items-center gap-1">
-        <Text testID="row-title" class={`min-w-0 shrink font-semibold line-clamp-1 ${mac ? "text-mac-row" : "text-body"}`}>{row().title}</Text>
-        <If when={row().count}><Text testID="row-count" class="text-caption text-muted-foreground">{String(row().count)}</Text></If>
-      </View>
-      <View testID="row-end" class="max-w-[48%] flex-row items-center gap-1.5">
-        <If when={end() && (end() !== date() || !date())}><Text testID={row().where?.away ? "row-where" : "work-action"} class={`min-w-0 shrink line-clamp-1 ${mac ? "text-mac-small" : "text-caption"} ${row().blocked || row().where?.away ? "text-warning" : "text-muted-foreground"}`}>{end()}</Text></If>
-        <If when={date()}><Text class={`${mac ? "text-mac-small" : "text-caption"} text-muted-foreground line-clamp-1`}>{date()}</Text></If>
-        <If when={row().mark}>{(mark) => <ProgressHalo mark={mark} size={15} />}</If>
-        <If when={steps()}><Text class={mac ? "text-mac-small" : "text-caption"}>{steps()}</Text></If>
-        <If when={row().blocked}><Icon name="chevron-right" size={14} tone="warning" /></If>
-      </View>
-      <If when={!(mac || props.selected || props.last)}><RowHair left={() => 51} /></If>
-    </Button>
-  );
-}
-
-function Shortcut(props: { id: string; label: string; icon: IconName; onPress: () => void; count?: number; expanded?: boolean; hint?: string; last?: boolean; selected?: boolean }) {
+function Shortcut(props: { id: string; label: string; icon: IconName; onPress: () => void; count?: number; expanded?: boolean; last?: boolean; selected?: boolean }) {
   const mac = MacPane();
   return (
     <Button style={PRESS} activeStyle={PRESSED} testID={props.id} selected={props.selected} onPress={props.onPress}
-      accessibilityLabel={[props.label, props.count, props.hint].filter((item) => item !== undefined && item !== "").join(", ")} accessibilityState={{ expanded: props.expanded }}
-      class={`${mac ? MAC_ROW + " min-h-[32px]" : "min-h-[50px] gap-3.5 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}>
+      accessibilityLabel={[props.label, props.count].filter((item) => item !== undefined && item !== "").join(", ")} accessibilityState={{ expanded: props.expanded }}
+      class={`${mac ? MAC_ROW + " min-h-[32px]" : "min-h-[54px] gap-4 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring`}>
       <If when={props.selected}><SelectedWell /></If>
-      <Icon name={props.icon} size={mac ? 16 : 21} tone="soft" />
-      <Text class={mac ? "text-mac-row" : "text-body"}>{props.label}</Text>
+      <Icon name={props.icon} size={mac ? 16 : 22} tone="soft" />
+      <Text class={mac ? "text-mac-row" : "text-work-link font-medium"}>{props.label}</Text>
       <If when={props.count !== undefined && props.expanded !== undefined}><Text class="text-caption text-muted-foreground">{String(props.count)}</Text></If>
       <View class="min-w-0 flex-1 items-end">
-        <Text class={`${mac ? "text-mac-small" : "text-caption"} text-muted-foreground line-clamp-1`}>{props.hint ?? (props.count !== undefined && props.expanded === undefined ? String(props.count) : "")}</Text>
+        <Text class={`${mac ? "text-mac-small" : "text-work-label"} text-muted-foreground line-clamp-1`}>{props.count !== undefined && props.expanded === undefined ? String(props.count) : ""}</Text>
       </View>
       <Icon name={props.expanded === undefined ? "chevron-right" : props.expanded ? "chevron-up" : "chevron-down"} size={16} tone="faint" />
       <If when={!mac && !props.last}><RowHair left={() => 51} /></If>
@@ -255,14 +199,12 @@ export type TrayBodyProps = TrayProps & {
   pane?: boolean;
   /** The person has it open: the pane when it is not hidden, the phone's tray until it closes. */
   opened?: () => boolean;
-  /** Nothing lies over it: no page pushed from it, no other overlay of home's. */
-  onTop?: () => boolean;
   /** The phone's tray brought sideways: the swipe that closes it and, with project chips, moves between them. */
   swipe?: SideDismiss;
   onBack?: (handle: () => boolean) => void;
 };
 
-type WorkPage = "Work" | "Changes" | "Search" | "Done" | "Today";
+type WorkPage = "Work" | "Search" | "Done" | "Today";
 
 /** The same Work index on the phone and the permanent left pane. */
 export function TrayBody(props: TrayBodyProps) {
@@ -272,8 +214,8 @@ export function TrayBody(props: TrayBodyProps) {
   // What opens in place, not kept.
   const page = signal<WorkPage>("Work");
   const waitingOpen = signal(false);
+  const offlineKey = signal("");
   const query = signal("");
-  const historyScope = signal<TrayFilter>({});
   const filter = signal<TrayFilter>({});
   const busy = signal("");
   const said = signal("");
@@ -282,7 +224,6 @@ export function TrayBody(props: TrayBodyProps) {
   const keyboard = keyboardLift();
   const openRow = (row: Row) => openTarget(row.target);
   const openTarget = (target: TrayTarget) => {
-    if (target.open === "request") return wantedRequest.set(target.key);
     if (target.open === "trigger") return props.open.trigger(target.triggerId);
     if (target.open === "session") return props.open.session(target.workerId);
     if (target.open === "work") return props.open.work(target.workId);
@@ -338,26 +279,30 @@ export function TrayBody(props: TrayBodyProps) {
   let scroll: ScrollRef | null = null;
   let waitingBox: ViewRef | null = null;
   let savedY = 0;
-  let restoreY = 0;
   let y = 0;
   const open = () => props.opened?.() ?? true;
   const m = tray;
   const home = () => page() === "Work";
   const go = (next: WorkPage) => {
     if (home()) savedY = y;
-    const returning = page() === "Changes";
-    if (next === "Changes") historyScope.set(shown());
-    if (returning) restoreY = savedY;
     query.set("");
     page.set(next);
-    if (!returning && next !== "Changes") scroll?.scrollTo({ y: next === "Work" ? savedY : 0, animated: false });
+    scroll?.scrollTo({ y: next === "Work" ? savedY : 0, animated: false });
   };
   const back = () => {
+    if (offlineKey()) {
+      offlineKey.set("");
+      return true;
+    }
     if (home()) return false;
     go("Work");
     return true;
   };
   props.onBack?.(back);
+  effect(() => {
+    if (!platform.desktop || !open() || !homeShown() || sheetsOpen() || (props.pane && home())) return;
+    keymap.bind("escape", () => { if (!back()) props.onLeave?.(); }, { when: "always" });
+  });
   if (props.pane) onAndroidBack(() => open() && homeShown() && back());
   let server = untracked(current)?.id;
   effect(() => {
@@ -365,6 +310,7 @@ export function TrayBody(props: TrayBodyProps) {
     if (server === id) return;
     server = id;
     untracked(() => {
+      offlineKey.set("");
       filter.set({});
       waitingOpen.set(false);
       busy.set("");
@@ -419,11 +365,6 @@ export function TrayBody(props: TrayBodyProps) {
   // filter. The shortcut's count and the destination read this same list.
   const project = computed(() => filterTray(m(), { project: shown().project }));
   const scoped = computed(() => filterTray(m(), shown()));
-  const events = computed(() => changesOf(page() === "Changes" ? scopedTray(m(), historyScope()) : scoped(), clock().now));
-  const unread = computed(() => {
-    const read = currentReceipts()?.read();
-    return events().filter((event) => !read?.has(event.id)).length;
-  });
   const f = computed(() => {
     settled();
     const lists = page() === "Search" ? searchWork(scoped(), query()) : scoped();
@@ -433,6 +374,7 @@ export function TrayBody(props: TrayBodyProps) {
   });
   const pick = (next: TrayFilter) => {
     filter.set(next);
+    savedY = 0;
     waitingOpen.set(false);
     scroll?.scrollTo({ y: 0, animated: false });
   };
@@ -450,20 +392,10 @@ export function TrayBody(props: TrayBodyProps) {
     if (action === "services") return servicesOpen.set(true);
     pick({ project, status: action === "all" ? undefined : action as WorkState });
   };
-  const openChange = ({ row }: Change) => {
-    if ("target" in row) return openRow(row);
-    if (row.workId) return props.open.work(row.workId);
-    go("Work");
-    wantedRequest.set(row.key);
-  };
   const toggleWaiting = () => {
     animateLayout();
     waitingOpen.set(!waitingOpen());
-    if (waitingOpen()) setTimeout(() => { if (waitingOpen() && home()) waitingBox?.reveal({ vertical: "nearest" }); }, 80);
-  };
-  const waitHint = () => {
-    const row = f().waiting[0];
-    return waitingOpen() || !row ? "" : [row.condition, row.end].filter(Boolean).join(" ");
+    if (waitingOpen()) setTimeout(() => { if (waitingOpen() && home()) waitingBox?.reveal({ vertical: "start" }); }, 80);
   };
   const today = (at?: string) => {
     const c = clock();
@@ -488,10 +420,39 @@ export function TrayBody(props: TrayBodyProps) {
   const listed = () => m().needs.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
+  // Keep only the key while the sheet is open. Reconnection, a changed
+  // scope, or the end of the Work must not leave a stale action behind.
+  const offline = computed(() => {
+    const key = offlineKey();
+    if (!key || !open()) return;
+    const lists = page() === "Today" ? checkedToday() : [...f().progress, ...f().stuck, ...f().waiting];
+    return lists.find((row) => rowKey(row) === key && row.reading?.offline.length);
+  });
+  effect(() => { if (offlineKey() && !offline()) offlineKey.set(""); });
   const rows = (list: () => readonly Row[]) => (
     <Each of={list()} key={rowKey}>
-      {(item, index) => <TrayRow row={item} compact={item().tile.kind !== "calendar"} selected={selected(rowKey(item()))} last={index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} />}
+      {(item, index) => <If when={item().tile.kind === "calendar"} else={
+        <WorkRow row={item} selected={selected(rowKey(item()))} last={index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} onOffline={() => offlineKey.set(rowKey(item()))} />
+      }>
+        <CalendarRow row={item} selected={selected(rowKey(item()))} last={index() === list().length - 1} onPress={() => openRow(item())} />
+      </If>}
     </Each>
+  );
+  const waits = computed(() => {
+    const groups = [
+      ["review", "Awaiting review"], ["external", "Waiting on others"], ["check", "Scheduled checks"], ["other", "Other waits"],
+    ] as const;
+    return groups.map(([kind, title]) => ({ kind, title, rows: f().waiting.filter((row) => row.waitKind === kind) })).filter((group) => group.rows.length);
+  });
+  const waitingRows = () => (
+    <Each of={waits()} key={(group) => group.kind}>{(group, index) => <View testID={`wait-${group().kind}`}>
+      <If when={group().kind !== "other" || waits().length > 1}>
+        <View class={`${index() > 0 && !mac ? "border-t border-border" : ""} ${mac ? "px-2 pt-2" : "px-4 pt-3"}`}>
+          <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{group().title}</Text>
+        </View>
+      </If>
+      {rows(() => group().rows)}
+    </View>}</Each>
   );
   const section = (key: string, title: string, list: () => readonly Row[]) => (
     <If when={list().length}><View testID={`tray-${key}`}>
@@ -499,7 +460,7 @@ export function TrayBody(props: TrayBodyProps) {
       <Group>{rows(list)}</Group>
     </View></If>
   );
-  const bar = mac ? "size-7" : "size-11";
+  const bar = mac ? "size-7" : "size-[46px]";
   const direct = () => Boolean(shown().status) || page() === "Search";
   const active = () => shown().status;
   const empty = () => !f().needs.length && !f().progress.length && !f().stuck.length && !f().waiting.length && (direct() ? !f().done.length : !project().done.length);
@@ -516,12 +477,8 @@ export function TrayBody(props: TrayBodyProps) {
           <View class="w-[76px]" />
         </View>
       }>
-        <View class={`flex-row items-center ${mac ? "min-h-[37px] pl-[14px] pr-1.5 pt-1.5" : "pb-2 pl-4 pr-2 pt-3"}`}>
+        <View class={`flex-row items-center ${mac ? "min-h-[37px] pl-[14px] pr-1.5 pt-1.5" : "pb-1 pl-4 pr-2 pt-3"}`}>
           <Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-display font-bold tracking-display"}`}>Work</Text>
-          <Button style={PRESS} activeStyle={PRESSED} testID="tray-history" accessibilityLabel={`Changes · ${unread()} unread`} onPress={() => go("Changes")} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}>
-            <Icon name="history" size={mac ? 16 : 23} tone="ink" />
-            <If when={unread()}><View testID="changes-dot" class={`absolute size-[11px] rounded-full border-2 border-sheet bg-meter ${mac ? "right-0 top-0" : "right-[7px] top-[7px]"}`} /></If>
-          </Button>
           <Button style={PRESS} activeStyle={PRESSED} testID="tray-search" accessibilityLabel="Search work" onPress={() => go("Search")} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}><Icon name="search" size={mac ? 16 : 23} tone="ink" /></Button>
           <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel={active() ? `Clear filter · ${WORK_STATES[active()!]}` : "Filter"} onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring`}>
             <Icon name="options" size={mac ? 16 : 23} tone="ink" />
@@ -531,17 +488,11 @@ export function TrayBody(props: TrayBodyProps) {
         </View>
       </If>
       <If when={page() === "Search"}><View class="mb-3 px-4"><SearchField testID="work-search" value={query()} onChange={(value) => query.set(value)} placeholder="Search work" autoFocus /></View></If>
-      <If when={page() !== "Changes"}><ProjectChips filter={shown} onPick={pick} /></If>
-      {swiped(<If when={page() === "Changes"} else={
+      <ProjectChips filter={shown} onPick={pick} />
+      {swiped(
         <View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}>
           <Scroll ref={(node) => { scroll = node; }} testID="tray-scroll"
-            onLayout={() => {
-              if (restoreY > 0) {
-                const offset = restoreY;
-                restoreY = 0;
-                scroll?.scrollTo({ y: offset, animated: false });
-              }
-            }} onScroll={(event) => { y = event.offset.y; touch(); }} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
+            onScroll={(event) => { y = event.offset.y; touch(); }} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
             <If when={m().notice}><Notice onAction={noticeAction} /></If>
             <If when={firstRead()}><View testID="tray-placeholder" class="mt-4"><Rows count={3} /></View></If>
             <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
@@ -565,11 +516,11 @@ export function TrayBody(props: TrayBodyProps) {
                 {section("progress", "In progress", () => f().progress)}
                 <If when={direct()} else={
                   <If when={f().waiting.length}><View ref={(ref) => { waitingBox = ref; }} testID="tray-waiting" class={gap}><Group>
-                    <Shortcut id="tray-waiting-toggle" label="Waiting" icon="waiting" count={f().waiting.length} expanded={waitingOpen()} hint={waitHint()} onPress={toggleWaiting} last={!waitingOpen()} />
-                    <If when={waitingOpen()}>{rows(() => f().waiting)}</If>
+                    <Shortcut id="tray-waiting-toggle" label="Waiting" icon="waiting" count={f().waiting.length} expanded={waitingOpen()} onPress={toggleWaiting} last={!waitingOpen()} />
+                    <If when={waitingOpen()}>{waitingRows()}</If>
                   </Group></View></If>
                 }>
-                  {section("waiting", "Waiting", () => f().waiting)}
+                  <If when={f().waiting.length}><View testID="tray-waiting"><Label title="Waiting" count={f().waiting.length} /><Group>{waitingRows()}</Group></View></If>
                   {section("done-list", "Done", () => f().done)}
                 </If>
                 <If when={empty() && workersHydrated() && !m().notice}>{message(direct() ? "No matching work" : "No open work")}</If>
@@ -582,7 +533,8 @@ export function TrayBody(props: TrayBodyProps) {
             </View>
           </Scroll>
         </View>
-      }><Changes events={events} filter={historyScope} looking={() => open() && page() === "Changes" && (props.onTop?.() ?? true)} onOpen={openChange} /></If>)}
+      )}
+      <OfflineSheet row={offline} close={() => offlineKey.set("")} openWork={openRow} computers={props.open.computer} />
     </MacPane.Provider>
   );
 }
@@ -595,8 +547,8 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
     return (
       <Button style={PRESS} activeStyle={PRESSED} testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={label} selected={on()} hitSlop={{ top: 6, bottom: 6 }}
         onPress={() => props.onPick({ ...props.filter(), project: name })}
-        class={`h-8 max-w-[240px] shrink-0 flex-row items-center rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
-        <Text class={`shrink text-sub font-semibold line-clamp-1 ${on() ? "text-background" : ""}`}>{label}</Text>
+        class={`min-h-[34px] max-w-[240px] shrink-0 flex-row items-center rounded-full px-[13px] active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
+        <Text class={`shrink text-work-project font-medium line-clamp-1 ${on() ? "text-background" : ""}`}>{label}</Text>
       </Button>
     );
   };
@@ -622,7 +574,7 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
   });
   const placed = (key: string) => ({ bounds }: { bounds: { origin: { x: number }; size: { width: number } } }) => places.set(key, { x: bounds.origin.x, width: bounds.size.width });
   return (
-    <Scroll testID="tray-projects" ref={(node) => (row = node)} horizontal scrollbar={false} keyboardShouldPersistTaps="handled" class="max-h-[44px] grow-0" contentClass="flex-row items-center gap-1.5 px-4 pb-1.5"
+    <Scroll testID="tray-projects" ref={(node) => (row = node)} horizontal scrollbar={false} keyboardShouldPersistTaps="handled" class="max-h-[44px] grow-0" contentClass="flex-row items-center gap-1.5 px-4 py-[5px]"
       onScroll={({ offset, size }) => { scrolled = offset.x; viewport = size.width; }} scrollEventThrottle={32}>
       <View class="shrink-0" onLayout={placed("")}>{chip(undefined, "All")}</View>
       <Each of={m().projects} key={(project) => project}>{(project) => <View class="shrink-0" onLayout={placed(untracked(project))}>{chip(untracked(project), untracked(project))}</View>}</Each>
@@ -673,7 +625,7 @@ export function Tray(props: TrayProps & { /** Its own open state (the Mac's perc
   // Read in the JSX: a component runs once.
   return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "box-none" }}>
       <TrayScrim top={props.top} leaving={leaving} onPress={close} />
-      <TrayPanel {...props} onBack={(handle) => { childBack = handle; }} opened={() => opened()} onTop={() => Boolean(props.opened) || (homeShown() && !catOpen())} onClose={close} leaving={leaving} onGone={gone} />
+      <TrayPanel {...props} onBack={(handle) => { childBack = handle; }} opened={() => opened()} onClose={close} leaving={leaving} onGone={gone} />
     </View></If></>;
 }
 
@@ -691,7 +643,7 @@ function TrayScrim(props: { top?: () => number; leaving: () => boolean; onPress:
 }
 
 /** The panel: made each time the tray opens, so it rises once per opening and not when a pushed page pops back to it. */
-function TrayPanel(props: TrayProps & Pick<TrayBodyProps, "opened" | "onTop" | "onBack"> & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
+function TrayPanel(props: TrayProps & Pick<TrayBodyProps, "opened" | "onBack"> & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
   const travel = untracked(() => windowSize().height - top());
   // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way;

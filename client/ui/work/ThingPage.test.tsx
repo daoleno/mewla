@@ -28,18 +28,19 @@ async function page(work_list: unknown = list, current_work: unknown[] = []) {
 }
 
 describe("a thing of several Works", () => {
-  test("takes one row with how many it has; the row opens the thing, and a Work there its own page", async () => {
+  test("shows the task count on the thing and opens every part on its own page", async () => {
     const app = await page();
     expect(app.count("id:tray-row")).toBe(2);
-    expect(app.texts()).toContain("3");
+    expect(app.shows("id:tray-progress >> text:3")).toBe(false);
     await app.press("text:The garden shed");
     await app.waitFor("id:work-thing");
+    expect(app.texts("id:thing-tasks")).toEqual(["3 tasks"]);
     expect(app.count("id:thing-progress >> id:tray-row")).toBe(2);
     expect(app.count("id:thing-waiting >> id:tray-row")).toBe(1);
     expect(app.texts()).toContain("The frame stands; the roof is next.");
-    expect(app.texts()).toContain("Waits for a dry week");
+    expect(app.texts()).toContain("Waits for a dry week.");
     // Room for the sentence here; the few words only until there is one.
-    expect(app.texts()).toContain("Two posts to go");
+    expect(app.texts()).toContain("Two posts to go.");
     expect(app.count("id:thing-progress >> text:Building")).toBe(0);
     expect(app.texts()).toContain("Comparing");
     await app.press("text:Order the roof");

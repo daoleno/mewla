@@ -108,11 +108,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "dark",
-      "commit": "d905d8f806d0+dirty",
+      "commit": "25924ea2a4d7+dirty",
       "taken": "2027-01-02",
-      "sha256": "e500d610f133805c0f4fda6a6b7441c9eecb96db7d4c3dae1fbc04574ff981e9",
+      "sha256": "df8b827019ba6adbeb36963aa912c9f67c7b3c571c7706954c5fe45c5fe962dd",
       "render": "android-phone-work-dark",
-      "render_print": "d2421d93a8cac888"
+      "render_print": "1539925d4da1dd28"
     },
     "site/shots/gallery/android-light.webp": {
       "lane": "android",
@@ -121,11 +121,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "light",
-      "commit": "d905d8f806d0+dirty",
+      "commit": "25924ea2a4d7+dirty",
       "taken": "2027-01-02",
-      "sha256": "592a6a62b691d3b32d26136f1772bae0fedab15a6090a749ab15919193f2625e",
+      "sha256": "49fa0d494c6fea81a1567764596b1fced070ff679a1f2e79b85ba605345a5b0e",
       "render": "android-phone-work-light",
-      "render_print": "0c5076f808af2309"
+      "render_print": "1a1564249f6d604d"
     },
     "site/shots/gallery/fold-dark.webp": {
       "lane": "android",
@@ -134,11 +134,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "d905d8f806d0+dirty",
+      "commit": "25924ea2a4d7+dirty",
       "taken": "2027-01-02",
-      "sha256": "b42c242390142d4f43d70cfd7babe9ab96a5965ade0f133b5ef0d94eeab78f9b",
+      "sha256": "dcf60e32773fb529daf938f2b48f58fcbc78fb4940a606c93dd2a73dfb582d56",
       "render": "android-fold-brain-dark",
-      "render_print": "7df9bc1fdbc6d8d8"
+      "render_print": "10fa44a88338e36b"
     },
     "site/shots/gallery/fold-light.webp": {
       "lane": "android",
@@ -147,11 +147,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "d905d8f806d0+dirty",
+      "commit": "25924ea2a4d7+dirty",
       "taken": "2027-01-02",
-      "sha256": "b60accca7c7da8104e08ebba3314de7c05807e40ee0c01690672e8b169234b04",
+      "sha256": "4c5968ac011c1cd1155c9b356fc1693ea49eb12e7fc0a0061b98996e779430fd",
       "render": "android-fold-brain-light",
-      "render_print": "1ded766c21e1b669"
+      "render_print": "9be658f7cf805fe2"
     },
     "site/shots/gallery/iphone-dark.webp": {
       "lane": "web-phone",

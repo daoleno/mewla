@@ -71,7 +71,7 @@ describe("a Trigger's row", () => {
     expect(triggerLine(paused, NOW)).toBe("Paused");
     expect(triggerAttention(paused, NOW)).toBeNull();
     expect(triggerAttention({ ...failing, paused: true, state: "paused" }, NOW)).toBeNull();
-    expect(triggersNeedingYou([failing, paused], NOW)).toEqual([{ id: "a", title: "a", ask: "Check keeps failing", workId: "w", at: failing.failing_since }]);
+    expect(triggersNeedingYou([failing, paused], NOW)).toEqual([{ id: "a", title: "a", ask: "Check keeps failing", workId: "w" }]);
   });
 
   test("a gap shows for a day after it ended", () => {

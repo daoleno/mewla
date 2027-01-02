@@ -90,7 +90,16 @@ function parseHighlight(raw: unknown): WhatsNewHighlight | null {
 
 /** The releases as a person on `os` has them: a highlight of other platforms only is left out (see `platforms`). */
 export function releasesFor(releases: WhatsNewRelease[], os: string): WhatsNewRelease[] {
-  return releases.map((release) => ({ ...release, highlights: release.highlights.filter((h) => !h.platforms || h.platforms.includes(os)) }));
+  return releases.map((release) => {
+    // Keep the shipped note in the archive. Its clock no longer exists in
+    // this client, including when reopening that release from a Chat line.
+    const highlights = release.highlights.filter((h) => !h.platforms || h.platforms.includes(os));
+    return {
+      ...release,
+      highlights: highlights.filter((h) => h.id !== "0.5.62-active-work"),
+      fixes: highlights.some((h) => h.id === "0.5.62-active-work") ? ["Work counts each active task once.", ...release.fixes] : release.fixes,
+    };
+  });
 }
 
 /** A notes bundle (`{releases: [...]}`), read leniently: a malformed release or highlight is left out. */
